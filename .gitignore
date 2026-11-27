@@ -1,0 +1,12 @@
+# 参考项目源码，不纳入版本管理
+DS-Bot/
+
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+
+# 环境与日志
+.env
+.env.*
+*.log
