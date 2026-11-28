@@ -1,0 +1,38 @@
+{
+  "name": "qoderbot-desktop",
+  "productName": "QoderBot",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "src/main.mjs",
+  "engines": { "node": ">=24.15.0" },
+  "scripts": {
+    "test": "node --test --test-timeout=15000 test/*.test.mjs",
+    "test:package": "node --test test/package.integration.mjs",
+    "test:startup": "node --test test/startup.smoke.mjs",
+    "build": "npm --prefix ../web run build && node scripts/prepare-runtime.mjs",
+    "start": "npm run build && electron .",
+    "pack": "npm run build && electron-builder --dir --publish never",
+    "dist": "npm run build && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "local.qoderbot.desktop",
+    "productName": "QoderBot",
+    "directories": { "output": "dist-pack" },
+    "files": ["src/**", "package.json"],
+    "extraResources": [
+      { "from": "build/frontend", "to": "frontend" },
+      { "from": "build/runtime", "to": "runtime" },
+      { "from": "../server", "to": "server", "filter": ["**/*.mjs", "package.json", "!test/**", "!node_modules/**", "!**/.env*", "!**/*.sqlite*", "!**/*.log"] },
+      { "from": "../server/node_modules", "to": "server/node_modules", "filter": ["**/*", "!**/.env*", "!**/.npmrc", "!**/*.sqlite*", "!**/*.log"] }
+    ],
+    "win": { "target": "nsis" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowElevation": false },
+    "mac": { "target": "zip", "category": "public.app-category.productivity" }
+  }
+}

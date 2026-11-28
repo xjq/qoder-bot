@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mockCloud, cloudAgent } from './helpers.mjs';
+
+async function withCache(fn) {
+  const dir = await mkdtemp(join(tmpdir(), 'qoderbot-sync-test-'));
+  let cache;
+  try {
+    const { openPatCache } = await import('../cache-store.mjs');
+    cache = openPatCache({ cacheDir: dir, pat: 'sync-test-pat' });
+    return await fn(cache);
+  } finally { cache?.close(); await rm(dir, { recursive: true, force: true }); }
+}
+
+async function sync(cloud, cache, isCurrent = () => true) {
+  const { createQcaClient } = await import('../qca-client.mjs');
+  const { syncMetadata } = await import('../sync-service.mjs');
+  return syncMetadata(createQcaClient({ fetchImpl: cloud.fetch, pat: 'sync-test-pat' }), cache, { isCurrent });
+}
+
+test('metadata sync gathers every Agent page before commit and never downloads message history', async () => {
+  const cloud = mockCloud();
+  cloud.agents.splice(0, cloud.agents.length, ...Array.from({ length: 101 }, (_, i) => cloudAgent(`agent_${i}`)));
+  await withCache(async cache => {
+    const result = await sync(cloud, cache);
+    assert.equal(result.status, 'ready');
+    assert.equal(cache.listBots().length, 101);
+    assert.equal(cloud.calls.filter(call => call.path === '/agents').length, 2);
+    assert.equal(cloud.calls.some(call => call.path.endsWith('/events')), false);
+  });
+});
+
+test('later pagination failure does not delete or partially replace committed metadata', async () => {
+  const cloud = mockCloud();
+  await withCache(async cache => {
+    cache.applyMetadata([{ id: 'agent_old', name: 'old', avatar: { shape: 'star', color: 'blue' } }], [], '2026-01-01T00:00:00Z');
+    cloud.agents.splice(0, cloud.agents.length, ...Array.from({ length: 101 }, (_, i) => cloudAgent(`agent_${i}`)));
+    cloud.hooks.set('GET /agents', call => new URL(call.url).searchParams.has('page') ? cloud.error(503) : undefined);
+    await assert.rejects(sync(cloud, cache));
+    assert.deepEqual(cache.listBots().map(item => item.id), ['agent_old']);
+  });
+});
+
+test('obsolete candidate cannot commit metadata into a cache after configuration changed', async () => {
+  const cloud = mockCloud();
+  await withCache(async cache => {
+    await assert.rejects(sync(cloud, cache, () => false), error => error.code === 'CONFIG_CHANGED');
+    assert.equal(cache.listBots().length, 0);
+  });
+});

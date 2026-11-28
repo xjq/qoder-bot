@@ -1,0 +1,8 @@
+node_modules/
+.expo/
+coverage/
+dist/
+*.tsbuildinfo
+npm-debug.log*
+.env
+.env.*

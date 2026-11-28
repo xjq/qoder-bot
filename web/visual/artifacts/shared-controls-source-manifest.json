@@ -1,0 +1,517 @@
+{
+  "schemaVersion": 1,
+  "fixture": "DS-Bot original picker/icons plus source-DOM message/composer adapters; not the complete app",
+  "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+  "repository": "DS-Bot",
+  "extraction": "git -C DS-Bot show <fixed-commit>:<path>",
+  "license": "Apache-2.0",
+  "licenseFile": "web/licenses/DS-Bot-Apache-2.0.txt",
+  "copyright": "Copyright 2026 Fei2411 and the DS Bot contributors",
+  "changes": [
+    "Original component functions and helper/data bodies retained; imports restricted to local pure excerpts and existing React.",
+    "t is identity for original English aria-label/title strings.",
+    "CreateBot container DOM retained with business siblings removed; local controlled shape/color state replaces actions.",
+    "Complete app.css, SHELL_CSS, CONVERSATION_CSS, BOT_SETTINGS_CSS, and default themeCss evaluated from frozen source in original order.",
+    "Fixture-only 480px picker and 960px chat hosts chosen independently of target measurements; picker card remains source max-width 400px.",
+    "?capture=avatars uses the original CharacterGrid in bt-create-looks without labels or other scenes; shared host width 400px comes from the source card, max-width calc(100% - 48px) and margin 24px auto are host-only viewport layout.",
+    "?capture=messages independently hosts ReferenceTranscript with one synthetic assistant plain paragraph, 从一个小目标开始。; the source scroll/column/flow framework is retained, with no original Bubbles or Markdown business library.",
+    "?capture=composer independently hosts ReferenceComposer with initial 你好, placeholder 输入消息…, commonOnly true and onChange local state in main.reference-capture > div.dsb-main > div.dsb-chat > div.dsb-composer-root; it is a common-parts adapter, not the full source composer or a claim of Stop parity.",
+    "Messages/composer are explicitly labelled source-DOM adapters, not complete source functions; full-controls and commonOnly scenes remain separate.",
+    "Light mode forced by absence of data-ds-dark-theme; static picker BotMark defaults live/gaze false."
+  ],
+  "limits": [
+    "No API, DSH package, backend, user data, cloud resource, browser automation, baseline image, or pixel-match claim.",
+    "Source CSS retains original media queries and transitions; capture only after these have settled.",
+    "Fixture host/CSP and local state are not part of the original DS-Bot app."
+  ],
+  "cssOrder": [
+    "app/ui/src/app.css",
+    "SHELL_CSS",
+    "CONVERSATION_CSS",
+    "BOT_SETTINGS_CSS",
+    "DEFAULT_THEME_CSS"
+  ],
+  "components": {
+    "ShapeRing": {
+      "path": "ds-bot/src/client/bot-settings.js",
+      "start": 103,
+      "end": 110
+    },
+    "CharacterGrid": {
+      "path": "ds-bot/src/client/bot-settings.js",
+      "start": 113,
+      "end": 127
+    },
+    "BotMark": {
+      "path": "ds-bot/src/client/mark.js",
+      "start": 83,
+      "end": 113
+    },
+    "PlusIcon": {
+      "path": "ds-bot/src/client/icons.js",
+      "start": 3,
+      "end": 5
+    },
+    "ArrowUpIcon": {
+      "path": "ds-bot/src/client/icons.js",
+      "start": 18,
+      "end": 20
+    },
+    "MicIcon": {
+      "path": "ds-bot/src/client/icons.js",
+      "start": 21,
+      "end": 25
+    },
+    "WaveIcon": {
+      "path": "ds-bot/src/client/icons.js",
+      "start": 27,
+      "end": 30
+    }
+  },
+  "adapters": {
+    "ReferenceMessage": {
+      "kind": "fixture-adapter",
+      "sourceDom": [
+        {
+          "path": "ds-bot/src/client/cells.js",
+          "start": 100,
+          "end": 126
+        },
+        {
+          "path": "ds-bot/src/client/cells.js",
+          "start": 512,
+          "end": 521
+        },
+        {
+          "path": "app/ui/src/primitives.js",
+          "start": 64,
+          "end": 65
+        }
+      ],
+      "changes": [
+        "One plain paragraph supplied under the original compact Markdown container; no rich Markdown, mentions, fold, toolbar, images or timestamp.",
+        "Only source wrapper classes/attributes retained; not the original Bubbles, Bubble or EarlierUser function."
+      ]
+    },
+    "ReferenceTranscript": {
+      "kind": "fixture-adapter",
+      "sourceDom": [
+        {
+          "path": "app/ui/src/chat.js",
+          "start": 335,
+          "end": 340
+        }
+      ],
+      "changes": [
+        "Source scroll/column/flow hierarchy retained with synthetic feed label; header, history loading, timers and stream are omitted."
+      ]
+    },
+    "ReferenceComposer": {
+      "kind": "fixture-adapter",
+      "sourceDom": [
+        {
+          "path": "app/ui/src/chat.js",
+          "start": 251,
+          "end": 299
+        },
+        {
+          "path": "ds-bot/src/client/composer.js",
+          "start": 93,
+          "end": 104
+        },
+        {
+          "path": "ds-bot/src/client/composer.js",
+          "start": 210,
+          "end": 214
+        }
+      ],
+      "changes": [
+        "Source textarea/card attributes and pure icons retained; local controlled text replaces hooks/actions, with no send, dictation, voice or menu transport.",
+        "commonOnly removes the entire plus/tools and mic/voice slots in a separately labelled fixture; it is not the full source composer.",
+        "No bt-nc-card class or stop button is added: neither occurs in this source desktop Composer."
+      ]
+    }
+  },
+  "sources": {
+    "ds-bot/src/client/bot-settings.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "c9cf9edb6fad779f5a7ef3b2dfb941b003925cd1",
+      "sha256": "afc97d4b623a9d3670d9b96ba982f02899d0b42d3990f82f6664abdfee1bfb31",
+      "excerpts": [
+        {
+          "label": "BOT_SETTINGS_CSS",
+          "start": 295,
+          "end": 327,
+          "sha256": "43d7865994de465ef4ac618d076ca540697574add46a7a48985cf7a7baec6fbe"
+        },
+        {
+          "label": "verbatim ShapeRing including source comment",
+          "start": 102,
+          "end": 110,
+          "sha256": "3657989fb465fbab2ff40a664fc4e1234468f298788618d38bb5a0bfb2b9b1ca"
+        },
+        {
+          "label": "verbatim CharacterGrid including source comment",
+          "start": 112,
+          "end": 127,
+          "sha256": "180380fa76db561478f139bfc243d9f6aa8d162ed01c230ceed7418526e91888"
+        },
+        {
+          "label": "original capitalize helper",
+          "start": 18,
+          "end": 18,
+          "sha256": "b0910cc590a41f80e465b0176cee86a8b8e4d169e6d3d6ee6e46906c7d2b8aa5"
+        }
+      ]
+    },
+    "ds-bot/src/client/mark.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "2c11b4c570ec10f34a86690ab6e3421d5a2d392f",
+      "sha256": "6a830112fed908b40901b47078e5db613106a448794745e17fdc4f589b02a158",
+      "excerpts": [
+        {
+          "label": "original STATES constant",
+          "start": 11,
+          "end": 14,
+          "sha256": "9a2942a2233d1d50dd46c9c9f1f366aa04d07321d859631e64fc97048bdada80"
+        },
+        {
+          "label": "verbatim useGaze, FIDGETS and BotMark",
+          "start": 20,
+          "end": 113,
+          "sha256": "becfb12dbfba80134474559eac1c720ca12ef2bc627a7706de7b7be905b6413c"
+        }
+      ]
+    },
+    "ds-bot/src/client/characters.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "b9507288e4bdff62d46f8d9173f73fabe4bc1742",
+      "sha256": "d0c6ded534e8db5cc87bad32d2aca3872733a0b459bc76a643382b2eeeadf954",
+      "excerpts": [
+        {
+          "label": "complete original data, SVG and mask helpers",
+          "start": 1,
+          "end": 136,
+          "sha256": "d0c6ded534e8db5cc87bad32d2aca3872733a0b459bc76a643382b2eeeadf954"
+        }
+      ]
+    },
+    "ds-bot/src/client/inks.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "f46f0f05037276020ebb64241968498da864a98a",
+      "sha256": "f5c9d5a288a6eda1f24a3cd263346dd84e5b052fd90f92338f8b2af9492ba00b",
+      "excerpts": [
+        {
+          "label": "complete original data and pure helpers",
+          "start": 1,
+          "end": 27,
+          "sha256": "f5c9d5a288a6eda1f24a3cd263346dd84e5b052fd90f92338f8b2af9492ba00b"
+        }
+      ]
+    },
+    "ds-bot/src/client/styles.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "748aa1387037762d67c6414dde733e9e4fa47f0d",
+      "sha256": "0a62d4a862c7b5779dacbf286e526d529ab0cb2f55a43601460fe0a4336edd33",
+      "excerpts": [
+        {
+          "label": "SHELL_CSS",
+          "start": 16,
+          "end": 1400,
+          "sha256": "28c1407ac6d9dbc97e063950a4e74203d689a3bfef991ecba2c4ffc269ef82de"
+        },
+        {
+          "label": "CONVERSATION_CSS",
+          "start": 1402,
+          "end": 1757,
+          "sha256": "a9b5d06f0a80222abe401b2f79142d67c6d40b810b98ddb1821d4d23c5dd011f"
+        }
+      ]
+    },
+    "ds-bot/src/client/motion.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "2fe74e75dd9d2c7d8046dcbac30944ee60b32877",
+      "sha256": "bde599e925e88ad30082256dc886219c8db7e8182b8a82bfa6f955f7a9ef11b4",
+      "excerpts": [
+        {
+          "label": "effectsTier/reducedMotion/reducedEffects",
+          "start": 3,
+          "end": 8,
+          "sha256": "0e2f33d4fed09fb61701773b57269e683bf8c21de20234b8cbd2d8b194c635c1"
+        },
+        {
+          "label": "springEasing and original spring constants",
+          "start": 33,
+          "end": 74,
+          "sha256": "583f5037374f4026a1f55e72944f476f7a955e26d881c251222d719c7f69bfe5"
+        }
+      ]
+    },
+    "ds-bot/src/client/themes.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "a195b72f47487d64aa5b2fd16bc2702681c898d6",
+      "sha256": "95d6b434551c753063968c5e4c0b72bffc1e6bc06c23b963671c57ba7c97fe04",
+      "excerpts": [
+        {
+          "label": "built-in palettes and complete pure theme CSS helpers",
+          "start": 9,
+          "end": 71,
+          "sha256": "e72c9c32d5abf439fd775a799d8266c4ffb59017726e2d8f69aaa049f495ec63"
+        }
+      ]
+    },
+    "ds-bot/src/client/text.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "1807c572826e59808de54f2fc96bf0ee7a01976f",
+      "sha256": "8e329b3b864614f17914a98ee4b6473a15fc98166717d850058ebc4977ca0166",
+      "excerpts": [
+        {
+          "label": "MENTION_ORIGIN",
+          "start": 6,
+          "end": 6,
+          "sha256": "9fd09fe5baaf81fafe99fa875db717350de1dde70a2318f8d66645b217ce7ae8"
+        }
+      ]
+    },
+    "ds-bot/src/client/frame-layout.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "e06087c14688505be3e78fd8c5c328d2f9759e74",
+      "sha256": "bd72380f5b3dbdfc5708dc6da0f9d3b831ef37c42ff7921b3b07de0e80eaf04b",
+      "excerpts": [
+        {
+          "label": "DSH_NARROW",
+          "start": 13,
+          "end": 13,
+          "sha256": "0139b03c42d5c279b4987fd267c5ddcfe9be341f127b9c36bc443f1a6340bea9"
+        }
+      ]
+    },
+    "ds-bot/src/client/create-bot.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "25b82754e052074695c67e5b1da25db7a0f90a92",
+      "sha256": "1af9e9376ec6d6352ac66b3808426a8e634d2ae825c45de4a2b4c7f8ddd03b85",
+      "excerpts": [
+        {
+          "label": "fixture DOM opening: bt-create",
+          "start": 120,
+          "end": 120,
+          "sha256": "fb31d64ab8cb95f43bd6d7e4e9d779038784f89bdbfd4a014c266f1d510f868c"
+        },
+        {
+          "label": "fixture DOM opening: bt-create-body",
+          "start": 125,
+          "end": 125,
+          "sha256": "f5be86f9e763e3b2c1ed0b9a81cde339d06ccf16e26d96b365e7170fb7e4617f"
+        },
+        {
+          "label": "fixture DOM opening: bt-create-card",
+          "start": 73,
+          "end": 73,
+          "sha256": "9d450dee40bc581f75ae6a10926e750f7922ac26d23f6c27c23115a6a4454cb3"
+        },
+        {
+          "label": "fixture DOM opening: bt-create-looks",
+          "start": 81,
+          "end": 81,
+          "sha256": "a9f6dd135834d727cec876213e2116b36ff0c7e75bd8cb41b6eb0377b5a7e4e4"
+        }
+      ]
+    },
+    "ds-bot/src/client/cells.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "68adb94b8bb40bb37f2e5cf330af02f663967c09",
+      "sha256": "9da890fe9f561254638098ea241c83d23aad07925271397c772a20345076ecdf",
+      "excerpts": [
+        {
+          "label": "source DOM for short, unfolded assistant message adapter",
+          "start": 100,
+          "end": 126,
+          "sha256": "a7b2fb9a41e79ec2e40a7642b2371c1896bb05a3ecaf196055d7b5039f7658b0"
+        },
+        {
+          "label": "source DOM for short, unfolded desktop user message adapter",
+          "start": 512,
+          "end": 521,
+          "sha256": "8d626e48c8d1140b5c7c74becbadd9d069ec7935dc348075ce8644e84c73fdc6"
+        }
+      ]
+    },
+    "ds-bot/src/client/icons.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "e49be4496feb3b8dd255c637e3378e53b4aa6868",
+      "sha256": "789d9f24b843b4aa51c4471e7e468c5419c831087452399e0cfc4c7cec3f55d7",
+      "excerpts": [
+        {
+          "label": "verbatim PlusIcon",
+          "start": 3,
+          "end": 5,
+          "sha256": "fa5ee500ecb9c3081e430fd33f0f6b27cb4699a78008225c0cf9c62eeeda0aad"
+        },
+        {
+          "label": "verbatim ArrowUpIcon",
+          "start": 18,
+          "end": 20,
+          "sha256": "a098550bc26b8fb088d96cfeb2382aec32788929fa1c7155248a3fb3e000407d"
+        },
+        {
+          "label": "verbatim MicIcon",
+          "start": 21,
+          "end": 25,
+          "sha256": "d8a6d56a1bdd38d352b5b39e9fb7968ae2a75fdc079b2ea3dc9c055763f2e53c"
+        },
+        {
+          "label": "verbatim WaveIcon",
+          "start": 27,
+          "end": 30,
+          "sha256": "016ee38f3da6e88207dd4c657b14f5e7bd1ad4c77b7b08c8a7638fda9b6157f4"
+        }
+      ]
+    },
+    "ds-bot/src/client/composer.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "58d39253b6ff284290c499fe2abb3763fb913265",
+      "sha256": "5554d9822daf22a21af21351969873afb1546c59783126fbbc492e90e6660277",
+      "excerpts": [
+        {
+          "label": "source static mic/voice controls; no dictation or voice calls",
+          "start": 93,
+          "end": 104,
+          "sha256": "f8e2cf7542fc75e6747d9951512098bc9bed21ca83cabc2a1fea8873cf62019e"
+        },
+        {
+          "label": "source static plus control; no menu or actions",
+          "start": 210,
+          "end": 214,
+          "sha256": "12fd0e3c22ae505422557a87be4b764cca2d5af988452abb87cf84dd0b23cb9a"
+        }
+      ]
+    },
+    "app/ui/src/app.css": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "e49271cfae01d2905c2682d93f57af1e5b8a1816",
+      "sha256": "684162e3d9096f1c54af2e0f475eacd69aa625998b99f65a64df53cd38826465",
+      "excerpts": [
+        {
+          "label": "complete original base font/layout CSS",
+          "start": 1,
+          "end": 115,
+          "sha256": "684162e3d9096f1c54af2e0f475eacd69aa625998b99f65a64df53cd38826465"
+        }
+      ]
+    },
+    "app/ui/src/main.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "ddf00c834af418004847cfcf633dad6cf4931f64",
+      "sha256": "61538c3ea604a80b9e5b63474fb1f6e0c681e4f3664802dcb27817cd566b65a0",
+      "excerpts": [
+        {
+          "label": "evidence: app.css then shell/conversation/settings stylesheet order",
+          "start": 1,
+          "end": 67,
+          "sha256": "895d1270b379d9a0635fd99f3eb704fa7ad24dc03545d700b9ef7f914ff02b9c"
+        }
+      ]
+    },
+    "app/ui/src/chat.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "bf6ed9c66d6b1cf872380e7df996fc591828c255",
+      "sha256": "36aff6c5a179356c384ed7b88df3aa5ac48434fa19375254b6991744ecd18f13",
+      "excerpts": [
+        {
+          "label": "source desktop textarea and composer DOM; business hooks omitted in adapter",
+          "start": 251,
+          "end": 299,
+          "sha256": "7268474871372a3cd4b97444a3cd2a39c6186b540718194ec13732acb895edb2"
+        },
+        {
+          "label": "verbatim textarea height effect",
+          "start": 257,
+          "end": 261,
+          "sha256": "36eebd0270b1799035aa033ee1a3caeff9e33881d8384936625eff1f493c185b"
+        },
+        {
+          "label": "source scroll/column/flow context for reference transcript",
+          "start": 335,
+          "end": 340,
+          "sha256": "2ee11274252f340be544e29898be2b6df46b99bfb917f58f84566d3661103f87"
+        }
+      ]
+    },
+    "app/ui/src/primitives.js": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "c6e0ed92c7636aa0ba2d819d74909e4b2d1aa669",
+      "sha256": "ef2b66f663ed182781392619cc810cc736497a68900c5ced907e859d4aa06e08",
+      "excerpts": [
+        {
+          "label": "verbatim Markdown container opening; fixture supplies one plain paragraph",
+          "start": 64,
+          "end": 64,
+          "sha256": "daee4b5c624d2e1b578785711e24a65b5cf4ac4721e62e605dcd288a26b22c32"
+        }
+      ]
+    },
+    "NOTICE": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "d9618dc66b0ac5e0e15b2e29cc4bd9a86259b0b0",
+      "sha256": "7183b18ec5bd153cb7b207c0c0d8c9c8d83dc5f0add15c116f13027b5dd95050",
+      "excerpts": []
+    },
+    "LICENSE": {
+      "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+      "gitBlob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "excerpts": []
+    }
+  },
+  "files": {
+    "web/visual/reference/inks.js": {
+      "kind": "generated",
+      "sha256": "cd1168670eaf37cb2cfb85a1c2778c82893c37f1d85281a1451b8a4343423d34"
+    },
+    "web/visual/reference/characters.js": {
+      "kind": "generated",
+      "sha256": "8180bce7f5cc1d9f10155648810bfd5f0ecf4d43a56e012540e2d2111b67a36f"
+    },
+    "web/visual/reference/motion-data.mjs": {
+      "kind": "generated",
+      "sha256": "b180015f88dd6a24e1757203d1c15d3aac2a7c8b4a35025b97c9f787ffe9b2b3"
+    },
+    "web/visual/reference/generated-source.mjs": {
+      "kind": "generated",
+      "sha256": "f27f94c1ccdbec349e1f1bf4c84fa3dec8043e6a4ad5912221d30e9c7ab31bfb"
+    },
+    "web/visual/reference/source.css": {
+      "kind": "generated",
+      "sha256": "e1604753e7322624213c49ba6549c98ef0efba1e9859df2756467767f85da77c"
+    },
+    "web/visual/reference/index.html": {
+      "kind": "fixture-host",
+      "sha256": "05eeee1b15dfa2af30e69c490284ba79641d2abd44b0b80bd043de6930feb575"
+    },
+    "web/visual/reference/main.jsx": {
+      "kind": "fixture-host",
+      "sha256": "8311315cd475d54bfe6c525452de352d412153c7256a977b5164208550ec8bed"
+    },
+    "web/visual/reference/frame.css": {
+      "kind": "fixture-host",
+      "sha256": "601ac98a4c17bc18afdbb55bc5bf9a3764fda9470bf67fb4ca0df8bb54bf31ba"
+    }
+  },
+  "tooling": {
+    "web/scripts/prepare-reference.mjs": {
+      "sha256": "9120de8bf46185b1e5b93496772e40683b2913696c6727fd39e1d853e4f3fa4d"
+    },
+    "web/scripts/reference.test.mjs": {
+      "sha256": "22db2827c3faf17a8e43aba1a96fc29e52166df1b57603b5fa3ece5d06558247"
+    }
+  },
+  "captureSelectors": {
+    "shapes": ".bt-shapes[role=\"group\"]",
+    "colors": ".bt-colors[role=\"group\"]",
+    "looks": ".bt-create-looks",
+    "assistantBubble": "[data-reference=\"assistant-single\"] .bt-bubble",
+    "userBubble": "[data-reference=\"user-single\"] .bt-ububble",
+    "composer": "[data-reference=\"composer-single\"] .dsb-composer[data-composer-card]",
+    "composerCommonOnly": "[data-reference=\"composer-common-only\"] .dsb-composer[data-composer-card]"
+  }
+}

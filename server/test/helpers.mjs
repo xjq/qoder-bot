@@ -1,0 +1,241 @@
+import { createServer } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { randomInt } from 'node:crypto';
+
+// Fetch rejects some kernel-assigned ports; use the dynamic/private range.
+export async function listenFetchSafe(server) {
+  let port = 0;
+  for (let attempt = 0; attempt < 32; attempt++) {
+    try {
+      server.listen(port, '127.0.0.1');
+      await once(server, 'listening');
+      const selected = server.address().port;
+      if (selected >= 49152 && selected <= 65535) return selected;
+      await new Promise(resolve => server.close(resolve));
+    } catch (error) {
+      if (!['EADDRINUSE', 'EACCES'].includes(error.code)) throw error;
+    }
+    port = randomInt(49152, 65536);
+  }
+  throw new Error('No available Fetch-compatible test port');
+}
+
+export async function reserveFetchPort() {
+  const server = createServer();
+  const port = await listenFetchSafe(server);
+  return { port, release: () => new Promise(resolve => server.close(resolve)) };
+}
+
+export function deferred(timeoutMs = 5000) {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  const timer = setTimeout(() => reject(new Error('Timed out waiting for test barrier')), timeoutMs);
+  timer.unref();
+  promise.catch(() => {});
+  return {
+    promise,
+    resolve(value) { clearTimeout(timer); resolve(value); },
+    reject(error) { clearTimeout(timer); reject(error); },
+  };
+}
+
+export async function withServer(app, fn) {
+  const server = createServer(app);
+  await listenFetchSafe(server);
+  try {
+    return await fn(`http://127.0.0.1:${server.address().port}`, app);
+  } finally {
+    await app.locals.shutdown?.();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+export async function withApp(upstream, fn, options = {}) {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'qoderbot-test-'));
+  try {
+    const { createApp } = await import('../app.mjs');
+    const app = createApp({ fetchImpl: upstream.fetch, cacheDir, ...options });
+    return await withServer(app, origin => fn(origin, app, cacheDir));
+  } finally {
+    await rm(cacheDir, { recursive: true, force: true });
+  }
+}
+
+export async function api(origin, path, { method = 'GET', body, revision, headers = {}, signal } = {}) {
+  const response = await fetch(`${origin}${path}`, {
+    method, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
+    headers: {
+      ...(method !== 'GET' ? { 'Content-Type': 'application/json', 'X-QoderBot-Client': 'web' } : {}),
+      ...(revision ? { 'X-QoderBot-Revision': revision } : {}), ...headers,
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = response.status === 204 ? null : await response.json();
+  return { status: response.status, headers: response.headers, data };
+}
+
+export function cloudAgent(id = 'agent_demo', overrides = {}) {
+  return {
+    id, type: 'agent', name: 'qoderbot_demo', description: '{"shape":"star","color":"blue"}',
+    model: 'auto', system: 'TEST ONLY', tools: [], mcp_servers: [], skills: [], metadata: {},
+    version: 1, archived_at: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+export function cloudSession(id = 'sess_demo', botId = 'agent_demo', overrides = {}) {
+  return {
+    id, type: 'session', agent: cloudAgent(botId), environment_id: 'env_old', status: 'idle',
+    title: 'TEST ONLY', archived_at: null, created_at: '2026-01-02T00:00:00Z', updated_at: '2026-01-02T00:00:00Z',
+    metadata: {}, environment_variables: {}, resources: [], vault_ids: [], outcome_evaluations: [],
+    stats: { active_seconds: 0, duration_seconds: 0 }, ...overrides,
+  };
+}
+
+export function mockCloud() {
+  const state = {
+    agents: [cloudAgent()], sessions: [cloudSession()], events: new Map([['sess_demo', []]]),
+    environments: [{ id: 'env_default', type: 'environment', name: 'qoder-bot-env', config: { type: 'cloud' }, archived_at: null, created_at: '2026-01-01T00:00:00Z' }],
+    models: [{ id: 'auto', type: 'model', display_name: 'Auto', is_enabled: true, max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] }],
+    calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0,
+  };
+  const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
+  const error = (status, message = 'TEST ONLY upstream secret must not escape') => json({ error: { type: 'api_error', message } }, status);
+  const page = (items, url) => {
+    const offset = Number((url.searchParams.get('page') ?? 'offset:0').split(':')[1]);
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? 100), 100);
+    const data = items.slice(offset, offset + limit);
+    return json({ data, has_more: offset + limit < items.length, next_page: offset + limit < items.length ? `offset:${offset + limit}` : null, first_id: data[0]?.id ?? null, last_id: data.at(-1)?.id ?? null });
+  };
+  const frameId = event => event.type === 'event_start' ? event.event.id
+    : event.type === 'event_delta' ? event.event_id : event.id;
+  const encodeFrame = event => new TextEncoder().encode(`${frameId(event) ? `id: ${frameId(event)}\n` : ''}event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+  function emit(sessionId, event, { persist = true } = {}) {
+    const incremental = ['event_start', 'event_delta'].includes(event.type);
+    const id = frameId(event), history = state.events.get(sessionId) ?? [];
+    let retained = state.retainedFrames.get(sessionId) ?? [];
+    if (incremental && !history.some(item => item.id === id)) {
+      retained.push({ event, anchor: history.at(-1)?.id ?? null });
+    } else if (!incremental && id) {
+      retained = retained.filter(item => frameId(item.event) !== id);
+    }
+    state.retainedFrames.set(sessionId, retained);
+    if (persist && !incremental && event.id) {
+      const items = state.events.get(sessionId) ?? [];
+      const index = items.findIndex(item => item.id === event.id);
+      if (index < 0) items.push(event); else items[index] = event;
+      state.events.set(sessionId, items);
+    }
+    for (const controller of state.subscribers.get(sessionId) ?? []) controller.enqueue(encodeFrame(event));
+  }
+  async function fetchImpl(input, init = {}) {
+    const url = new URL(input);
+    if (url.origin !== 'https://api.qoder.com') throw new Error('Mock blocked unexpected upstream origin');
+    const method = init.method ?? 'GET';
+    const headers = new Headers(init.headers);
+    const path = url.pathname.replace('/api/v1/cloud', '');
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    const call = { url: url.toString(), path, method, headers, body, signal: init.signal };
+    state.calls.push(call);
+    if (!headers.get('authorization')?.startsWith('Bearer ')) return error(401);
+    if (headers.get('authorization') === 'Bearer invalid-test-pat') return error(401);
+    if (init.signal?.aborted) throw init.signal.reason;
+    const hook = state.hooks.get(`${method} ${path}`) ?? state.hooks.get('*');
+    if (hook) {
+      const result = await hook(call, state);
+      if (result !== undefined) return result;
+    }
+    if (path === '/models' && method === 'GET') return json({ data: state.models, has_more: false });
+    if (path === '/environments' && method === 'GET') return page(state.environments.filter(env => !env.archived_at), url);
+    if (path === '/environments' && method === 'POST') {
+      const env = { ...body, id: `env_${state.environments.length + 1}`, archived_at: null, created_at: '2026-01-01T00:00:00Z' };
+      state.environments.push(env); return json(env);
+    }
+    if (path === '/agents' && method === 'GET') return page(state.agents.filter(agent => !agent.archived_at), url);
+    if (path === '/agents' && method === 'POST') {
+      const key = `${headers.get('authorization')}:${headers.get('idempotency-key')}`;
+      if (state.idempotency.has(key)) return json(state.idempotency.get(key));
+      const agent = cloudAgent(`agent_${state.agents.length + 1}`, body);
+      state.agents.push(agent); state.idempotency.set(key, agent); return json(agent);
+    }
+    const agentMatch = path.match(/^\/agents\/([^/]+)(\/archive)?$/);
+    if (agentMatch) {
+      const agent = state.agents.find(item => item.id === decodeURIComponent(agentMatch[1]));
+      if (!agent) return error(404);
+      if (method === 'GET' && !agentMatch[2]) return json(agent);
+      if (method === 'POST' && agentMatch[2]) { agent.archived_at = '2026-02-01T00:00:00Z'; return json(agent); }
+    }
+    if (path === '/sessions' && method === 'GET') {
+      const agentId = url.searchParams.get('agent_id');
+      const items = state.sessions.filter(item => (!agentId || item.agent.id === agentId) && (url.searchParams.get('include_archived') === 'true' || !item.archived_at));
+      items.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      return page(items, url);
+    }
+    if (path === '/sessions' && method === 'POST') {
+      const session = cloudSession(`sess_${state.sessions.length + 1}`, body.agent, { environment_id: body.environment_id });
+      state.sessions.push(session); state.events.set(session.id, []); return json(session);
+    }
+    const sessionMatch = path.match(/^\/sessions\/([^/]+)(\/events\/stream|\/events|\/cancel)?$/);
+    if (sessionMatch) {
+      const id = decodeURIComponent(sessionMatch[1]);
+      const session = state.sessions.find(item => item.id === id);
+      if (!session) return error(404);
+      const suffix = sessionMatch[2] ?? '';
+      if (method === 'GET' && !suffix) return json(session);
+      if (suffix === '/cancel' && method === 'POST') {
+        const status = session.status === 'idle' ? 200 : 202;
+        session.status = 'idle'; return json({ id, type: 'session', status: 'canceling' }, status);
+      }
+      if (suffix === '/events' && method === 'GET') {
+        const events = [...(state.events.get(id) ?? [])];
+        if (url.searchParams.get('order') === 'desc') events.reverse();
+        return page(events, url);
+      }
+      if (suffix === '/events' && method === 'POST') {
+        if (session.status !== 'idle') return error(409);
+        const event = { ...body.events[0], id: `evt_user_${++state.eventSequence}`, processed_at: '2026-01-03T00:00:00Z' };
+        emit(id, event); session.status = 'running';
+        emit(id, { id: `evt_running_${++state.eventSequence}`, type: 'session.status_running' });
+        return json({ data: [event] });
+      }
+      if (suffix === '/events/stream' && method === 'GET') {
+        const cursor = headers.get('last-event-id');
+        const history = state.events.get(id) ?? [], retained = state.retainedFrames.get(id) ?? [];
+        const position = history.findIndex(event => event.id === cursor);
+        if (cursor && position < 0 && !retained.some(item => frameId(item.event) === cursor)) return error(404);
+        const replay = [];
+        if (cursor && position >= 0) {
+          // Full cursors replay subsequent events; retained starts/deltas are
+          // interleaved after the complete anchor at which each was produced.
+          for (let index = position; index < history.length; index++) {
+            if (index > position) replay.push(history[index]);
+            replay.push(...retained.filter(item => item.anchor === history[index].id).map(item => item.event));
+          }
+        }
+        // A retained delta ID is not a complete cursor: it only receives future
+        // frames and final. No cursor also receives only future events.
+        const subscribers = state.subscribers.get(id) ?? new Set();
+        state.subscribers.set(id, subscribers);
+        let current;
+        const cleanup = () => { subscribers.delete(current); init.signal?.removeEventListener('abort', onAbort); };
+        const onAbort = () => { cleanup(); try { current.close(); } catch {} };
+        const stream = new ReadableStream({
+          start(controller) {
+            current = controller; subscribers.add(controller);
+            for (const event of replay) controller.enqueue(encodeFrame(event));
+            init.signal?.addEventListener('abort', onAbort, { once: true });
+            if (init.signal?.aborted) onAbort();
+          },
+          cancel() { cleanup(); },
+        });
+        return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
+      }
+    }
+    throw new Error(`Mock blocked unimplemented upstream request: ${method} ${path}`);
+  }
+  return { ...state, state, fetch: fetchImpl, emit, error, json };
+}

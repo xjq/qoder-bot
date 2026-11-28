@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-11-28",
+  "scope": "Formal Playwright browser startup prerequisite; no screenshot baseline generated",
+  "playwright": "1.65.1",
+  "node": "24.22.3",
+  "browser": "Chrome for Testing and Headless Shell 159.0.8154.6, Chromium revision 1255",
+  "installation": {
+    "mode": "PLAYWRIGHT_BROWSERS_PATH=0",
+    "location": "web/node_modules/playwright-core/.local-browsers",
+    "ignoredProjectCacheOnly": true,
+    "osDependenciesInstalled": false,
+    "globalConfigurationChanged": false
+  },
+  "launch": {
+    "headless": true,
+    "chromiumSandbox": true,
+    "noSandboxFlagPresent": false,
+    "timeoutMs": 10000,
+    "intendedContext": { "width": 1280, "height": 800, "deviceScaleFactor": 1, "locale": "zh-CN", "colorScheme": "light", "reducedMotion": "reduce" },
+    "result": "Browser exited before a page/context was created",
+    "error": "Target page, context or browser has been closed",
+    "exitCode": 2147483651,
+    "exitHex": "0x80000003",
+    "ownedPid": 17624,
+    "playwrightReportedProcessExitAndTemporaryDirectoryCleanup": true
+  },
+  "testConfigurationGuard": {
+    "file": "web/playwright.config.js",
+    "launchOptions": { "chromiumSandbox": true },
+    "regression": "Observed one failing test before explicit sandbox setting; 35 reference tests passed afterwards",
+    "testVisualList": "Loads successfully and lists two tests; not a screenshot pass"
+  },
+  "limitations": [
+    "No launch retry with sandbox disabled or modified token/ACL/integrity level",
+    "The existing Chromium 150 in-app DPR2 captures are not substitutes for Chromium 159 DPR1 baselines",
+    "No desktop GUI, installation or Android/iOS/macOS acceptance claim"
+  ]
+}

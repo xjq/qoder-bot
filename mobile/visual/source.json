@@ -1,0 +1,65 @@
+{
+  "repository": "https://github.com/Fei2411/DS-Bot",
+  "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+  "retrieval": "git show <commit>:<path>; never the working tree",
+  "sources": [
+    {
+      "path": "ds-bot/src/client/characters.js",
+      "sha256": "d0c6ded534e8db5cc87bad32d2aca3872733a0b459bc76a643382b2eeeadf954"
+    },
+    {
+      "path": "ds-bot/src/client/inks.js",
+      "sha256": "f5c9d5a288a6eda1f24a3cd263346dd84e5b052fd90f92338f8b2af9492ba00b"
+    },
+    {
+      "path": "ds-bot/src/client/themes.js",
+      "sha256": "95d6b434551c753063968c5e4c0b72bffc1e6bc06c23b963671c57ba7c97fe04"
+    },
+    {
+      "path": "mobile/src/ui/tokens.ts",
+      "sha256": "6ae3e5f64163841d334fbf5071c5074f047e9173c17fce5d97d9423e07f56ba2"
+    },
+    {
+      "path": "mobile/src/ui/icons.tsx",
+      "sha256": "f8eee5f1256ecf46f5a9bf14435206bc327a4354c230d8ca683fbbc1501a572d"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "NOTICE",
+      "sha256": "7183b18ec5bd153cb7b207c0c0d8c9c8d83dc5f0add15c116f13027b5dd95050"
+    },
+    {
+      "path": "mobile/src/ui/marks.tsx",
+      "sha256": "7e4cbb34bfc651dab14479817c05d7ca78b6b5cb536ad0490b41e07b87c14407"
+    },
+    {
+      "path": "mobile/src/screens/chat/composer.tsx",
+      "sha256": "84467c55d389ad3a170dc7def1292921df6973f041e872110c42c91011eefaaa"
+    },
+    {
+      "path": "mobile/src/screens/chat/items.tsx",
+      "sha256": "bce7088a5dad425adbfeadc1deb4563304d09d9ba0038973dfbd070ac79a7240"
+    }
+  ],
+  "changes": {
+    "characters.js": "Unchanged original trusted SVG path data and generator",
+    "inks.js": "Unchanged original inks and gradient data",
+    "themes.js": "Static THEMES extracted; browser registry and CSS APIs excluded",
+    "tokens.ts": "Original native palette/type/radius/shadow; imports localized",
+    "icons.tsx": "Only six non-brand native icons; FishLogo excluded",
+    "marks.tsx": "Native SvgXml; only source picker shape/color allowlists; image and custom color excluded; per-instance mask IDs",
+    "components": "Native source dimensions retained; controlled pure-text, no photos/network/haptics/optimistic draft clear"
+  },
+  "expoCompatibility": {
+    "source": "expo@58.1.0/bundledNativeModules.json",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-svg": "15.16.0",
+    "react-native-safe-area-context": "~5.11.1",
+    "jest-expo": "~58.0.16"
+  },
+  "stage": "Visual components only; no App entry, transport or standalone backend"
+}

@@ -1,0 +1,29 @@
+{
+  "project": "DS-Bot",
+  "commit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+  "sources": {
+    "ds-bot/src/client/characters.js": "d0c6ded534e8db5cc87bad32d2aca3872733a0b459bc76a643382b2eeeadf954",
+    "ds-bot/src/client/inks.js": "f5c9d5a288a6eda1f24a3cd263346dd84e5b052fd90f92338f8b2af9492ba00b",
+    "ds-bot/src/client/icons.js": "789d9f24b843b4aa51c4471e7e468c5419c831087452399e0cfc4c7cec3f55d7",
+    "ds-bot/src/client/bot-settings.js": "afc97d4b623a9d3670d9b96ba982f02899d0b42d3990f82f6664abdfee1bfb31",
+    "ds-bot/src/client/motion.js": "bde599e925e88ad30082256dc886219c8db7e8182b8a82bfa6f955f7a9ef11b4",
+    "ds-bot/src/client/styles.js": "0a62d4a862c7b5779dacbf286e526d529ab0cb2f55a43601460fe0a4336edd33",
+    "app/ui/src/app.css": "684162e3d9096f1c54af2e0f475eacd69aa625998b99f65a64df53cd38826465",
+    "ds-bot/src/client/themes.js": "95d6b434551c753063968c5e4c0b72bffc1e6bc06c23b963671c57ba7c97fe04",
+    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  },
+  "outputs": {
+    "src/dsbot-ui/characters.js": "194f867f25028f88390f685aa5479c7aae263ff24e5ef0cc145216ce2b27efa4",
+    "src/dsbot-ui/inks.js": "6162565c05dfed61d6c911befc994b12851edc8b0d21bdb26cd4a67ad63eb99e",
+    "src/dsbot-ui/icons.jsx": "9afc32fead88656e6741ac781b549f2a06d5fe2a4fdad7a31c28130f8c9fe96e",
+    "src/dsbot-ui/base.css": "0e7a68da9669ddcf613acd1cbfb54e0d75db8049737a1410fbe9bb97681cd827",
+    "src/dsbot-ui/chat.css": "47028067bb9691e8e1c72b63744ee146a9b1fece7a063d8c4d65825518a63a3c",
+    "src/dsbot-ui/frame.css": "e5f314da3eaa7d78d586dc748ad409e57901d411d74fff11da5d0e3c7db6835e",
+    "src/dsbot-ui/tokens.js": "fe08c415c43c7049d380e8b61f537b855e6c72122f37cfb9857c3726137c8a8d",
+    "licenses/DS-Bot-Apache-2.0.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "THIRD_PARTY_NOTICES.txt": "50ca5d88c4b5d686faec54cce037cdc5d2b4c8f4c51a24d67d2f2f11fc94f7b0",
+    "licenses/React-MIT.txt": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
+  },
+  "theme": "deepseek.light",
+  "extractedAt": "2026-11-28T03:14:59.642Z"
+}

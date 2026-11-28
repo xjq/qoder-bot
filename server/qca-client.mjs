@@ -1,0 +1,132 @@
+import { AppError, asAppError } from './errors.mjs';
+
+const DEFAULT_BASE = 'https://api.qoder.com/api/v1/cloud';
+const BODY_NETWORK_CODES = new Set(['UND_ERR_SOCKET', 'UND_ERR_BODY_TIMEOUT', 'ECONNRESET', 'ETIMEDOUT']);
+const unknownCode = (operation) => ({
+  createAgent: 'CREATE_OUTCOME_UNKNOWN', createSession: 'CREATE_OUTCOME_UNKNOWN',
+  createEnvironment: 'ENVIRONMENT_CREATE_UNKNOWN', sendMessage: 'SEND_OUTCOME_UNKNOWN',
+  cancelSession: 'CANCEL_OUTCOME_UNKNOWN', archiveAgent: 'DELETE_OUTCOME_UNKNOWN',
+})[operation];
+
+function segment(value) {
+  if (typeof value !== 'string' || !value || value === '.' || value === '..') throw new AppError('INVALID_INPUT');
+  try { return encodeURIComponent(value); } catch { throw new AppError('INVALID_INPUT'); }
+}
+
+function pagination(page, extra = {}) {
+  const params = new URLSearchParams({ limit: '100', ...extra });
+  if (page !== undefined && page !== null) {
+    if (typeof page !== 'string') throw new AppError('INVALID_INPUT');
+    params.set('page', page);
+  }
+  return `?${params}`;
+}
+
+function httpError(response, operation, resource) {
+  const status = response.status;
+  if (status === 401) return new AppError('PAT_INVALID');
+  if (status === 403) return new AppError('CLOUD_FORBIDDEN');
+  if (status === 404) return new AppError(resource === 'agent' ? 'BOT_NOT_FOUND'
+    : resource === 'session' ? 'SESSION_NOT_FOUND' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
+  if (status === 429) return new AppError('CLOUD_RATE_LIMIT', { retryAfter: response.headers?.get('retry-after') });
+  if (status === 400) return new AppError('INVALID_INPUT');
+  if (status === 409) return new AppError(operation === 'sendMessage' ? 'SESSION_BUSY'
+    : operation === 'archiveAgent' ? 'BOT_BUSY' : resource === 'session' ? 'SESSION_UNAVAILABLE'
+      : resource === 'environment' ? 'DEFAULT_ENVIRONMENT_UNAVAILABLE' : 'CLOUD_ERROR');
+  if (status >= 500 && status <= 599) {
+    const unknown = unknownCode(operation);
+    return unknown ? new AppError(unknown) : new AppError('CLOUD_ERROR', { retryable: true });
+  }
+  return new AppError('CLOUD_ERROR');
+}
+
+export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat, signal, timeoutMs = 30000 } = {}) {
+  let base;
+  try {
+    const parsed = new URL(baseUrl);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new Error();
+    }
+    base = parsed.href.replace(/\/+$/, '');
+    if (typeof fetchImpl !== 'function' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error();
+  } catch { throw new AppError('INVALID_INPUT'); }
+
+  async function request(path, { operation, resource, method = 'GET', input, operationId, stream = false, cursor } = {}) {
+    if (typeof pat !== 'string' || !pat.trim()) throw new AppError('PAT_REQUIRED');
+    if (signal?.aborted) throw new AppError('CONFIG_CHANGED');
+    const controller = new AbortController();
+    const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    let timedOut = false;
+    let submitted = false;
+    let phase = 'fetch';
+    const abortError = () => submitted && unknownCode(operation) ? new AppError(unknownCode(operation))
+      : new AppError(timedOut ? 'CLOUD_TIMEOUT' : 'CONFIG_CHANGED');
+    let onAbort;
+    const interrupted = new Promise((resolve, reject) => {
+      onAbort = () => reject(abortError());
+      requestSignal.addEventListener('abort', onAbort, { once: true });
+    });
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+    try {
+      const headers = new Headers({ authorization: `Bearer ${pat}`, accept: stream ? 'text/event-stream' : 'application/json' });
+      if (input !== undefined) headers.set('content-type', 'application/json');
+      if (operationId !== undefined) headers.set('idempotency-key', operationId);
+      if (cursor !== undefined && cursor !== null) headers.set('last-event-id', cursor);
+      const init = { method, headers, signal: requestSignal, redirect: 'error' };
+      if (input !== undefined) init.body = JSON.stringify(input);
+      return await Promise.race([interrupted, (async () => {
+        submitted = true;
+        const response = await fetchImpl(base + path, init);
+        if (!response.ok) {
+          // Never read or retain error bodies; they may contain credentials or user payloads.
+          const error = httpError(response, operation, resource);
+          try { Promise.resolve(response.body?.cancel()).catch(() => {}); } catch { /* The safe HTTP error wins. */ }
+          throw error;
+        }
+        if (stream) return response;
+        phase = 'body';
+        const data = await response.json();
+        return operation === 'cancelSession' ? { status: response.status, data } : data;
+      })()]);
+    } catch (error) {
+      if (error instanceof AppError) throw asAppError(error);
+      if (requestSignal.aborted) throw abortError();
+      if (submitted && unknownCode(operation)) throw new AppError(unknownCode(operation));
+      const retryable = submitted && (phase === 'fetch' || (method === 'GET'
+        && !(error instanceof SyntaxError) && BODY_NETWORK_CODES.has(error?.cause?.code)));
+      throw new AppError(submitted ? 'CLOUD_ERROR' : 'INVALID_INPUT', { retryable });
+    } finally {
+      clearTimeout(timer);
+      requestSignal.removeEventListener('abort', onAbort);
+      // For SSE, the composed signal remains connected to the caller after headers arrive.
+    }
+  }
+
+  return Object.freeze({
+    listModels: () => request('/models', { operation: 'listModels' }),
+    listEnvironments: async (page) => request('/environments' + pagination(page), { resource: 'environment' }),
+    createEnvironment: (input) => request('/environments', { operation: 'createEnvironment', resource: 'environment', method: 'POST', input }),
+    listAgents: async (page) => request('/agents' + pagination(page), { resource: 'agent' }),
+    createAgent: (input, { operationId } = {}) => request('/agents', { operation: 'createAgent', resource: 'agent', method: 'POST', input, operationId }),
+    getAgent: async (id) => request('/agents/' + segment(id), { resource: 'agent' }),
+    archiveAgent: async (id) => request('/agents/' + segment(id) + '/archive', { operation: 'archiveAgent', resource: 'agent', method: 'POST' }),
+    listSessions: async (agentId, page, { includeArchived = false } = {}) => {
+      if (typeof agentId !== 'string' || !agentId) throw new AppError('INVALID_INPUT');
+      return request('/sessions' + pagination(page, { agent_id: agentId, order: 'desc', include_archived: String(includeArchived === true) }),
+        { resource: 'session' });
+    },
+    createSession: (agentId, environmentId) => request('/sessions', { operation: 'createSession', resource: 'session', method: 'POST',
+      input: { agent: agentId, environment_id: environmentId } }),
+    getSession: async (id) => request('/sessions/' + segment(id), { resource: 'session' }),
+    listEvents: async (sessionId, page) => request('/sessions/' + segment(sessionId) + '/events' + pagination(page, { order: 'desc' }),
+      { resource: 'session' }),
+    sendMessage: async (sessionId, text) => request('/sessions/' + segment(sessionId) + '/events', {
+      operation: 'sendMessage', resource: 'session', method: 'POST', input: { events: [{ type: 'user.message', content: [{ type: 'text', text }] }] },
+    }),
+    cancelSession: async (sessionId) => request('/sessions/' + segment(sessionId) + '/cancel',
+      { operation: 'cancelSession', resource: 'session', method: 'POST' }),
+    openStream: async (sessionId, cursor) => request('/sessions/' + segment(sessionId) + '/events/stream?'
+      + new URLSearchParams({ 'event_deltas[]': 'agent.message' }),
+      { resource: 'session', stream: true, cursor }),
+  });
+}

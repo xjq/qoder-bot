@@ -1,0 +1,69 @@
+const DEFINITIONS = Object.freeze({
+  INVALID_INPUT: [400, '输入参数无效'],
+  PAT_REQUIRED: [401, '请先配置 PAT'],
+  PAT_INVALID: [401, 'PAT 无效或已过期'],
+  FORBIDDEN_ORIGIN: [403, '不允许此来源访问'],
+  CLOUD_FORBIDDEN: [403, '没有访问云端资源的权限'],
+  BOT_NOT_FOUND: [404, 'Bot 不存在或不可访问'],
+  SESSION_NOT_FOUND: [404, '会话不存在或不可访问'],
+  DEFAULT_ENVIRONMENT_UNAVAILABLE: [409, '默认环境不可用，请核对云端状态'],
+  SESSION_UNAVAILABLE: [409, '会话当前不可用'],
+  SESSION_BUSY: [409, '会话正在处理任务，请等待或先打断'],
+  BOT_BUSY: [409, 'Bot 有在途任务，暂时不能归档'],
+  CONFIG_CHANGED: [409, '配置已变更，请核对当前连接'],
+  MODEL_UNAVAILABLE: [409, '默认模型不可用'],
+  CONTEXT_WINDOW_UNSUPPORTED: [409, '默认模型不支持所需的上下文窗口'],
+  BOT_ARCHIVED: [410, 'Bot 已归档'],
+  CLOUD_RATE_LIMIT: [429, '云端请求过于频繁，请稍后再试'],
+  CLOUD_ERROR: [502, '云端请求失败'],
+  SYNC_FAILED: [502, '云端同步失败'],
+  ENVIRONMENT_CREATE_UNKNOWN: [502, '环境创建结果未知，请先核对云端状态'],
+  CANCEL_OUTCOME_UNKNOWN: [502, '打断结果未知，请先核对会话状态'],
+  CREATE_OUTCOME_UNKNOWN: [502, '创建结果未知，请先同步并核对云端状态'],
+  DELETE_OUTCOME_UNKNOWN: [502, '归档结果未知，请先核对 Bot 状态'],
+  SEND_OUTCOME_UNKNOWN: [502, '发送结果未知，请先核对会话历史与状态'],
+  CACHE_ERROR: [503, '本地缓存不可用'],
+  CLOUD_TIMEOUT: [504, '云端请求超时，请稍后再试'],
+});
+const TRANSIENT_CODES = new Set(['CLOUD_ERROR', 'SYNC_FAILED', 'CLOUD_RATE_LIMIT', 'CLOUD_TIMEOUT']);
+const DEFAULT_TRANSIENT = new Set(['CLOUD_RATE_LIMIT', 'CLOUD_TIMEOUT']);
+
+function safeRetryAfter(value) {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
+  if (typeof value !== 'string') return undefined;
+  if (/^\d{1,10}$/.test(value)) return value;
+  if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value)
+    && Number.isFinite(Date.parse(value))) return value;
+  return undefined;
+}
+
+export class AppError extends Error {
+  constructor(code, { status, message, retryable, retryAfter } = {}) {
+    const known = Object.hasOwn(DEFINITIONS, code);
+    const safeCode = known ? code : 'CLOUD_ERROR';
+    const [mappedStatus, defaultMessage] = DEFINITIONS[safeCode];
+    // Custom messages are local-only; public envelopes always use canonical messages.
+    super(known && typeof message === 'string' && message ? message : defaultMessage);
+    this.name = 'AppError';
+    this.code = safeCode;
+    // An override cannot change the v5 HTTP contract.
+    this.status = status === mappedStatus ? status : mappedStatus;
+    this.retryable = known && TRANSIENT_CODES.has(safeCode)
+      && (retryable === undefined ? DEFAULT_TRANSIENT.has(safeCode) : retryable === true);
+    this.retryAfter = safeRetryAfter(retryAfter);
+  }
+}
+
+export function asAppError(error) {
+  if (!(error instanceof AppError)) return new AppError('CLOUD_ERROR');
+  return new AppError(error.code, { retryable: error.retryable, retryAfter: error.retryAfter });
+}
+
+export function errorEnvelope(error) {
+  const safe = asAppError(error);
+  return { error: { code: safe.code, message: safe.message, retryable: safe.retryable } };
+}
+
+export function isTransient(error) {
+  return asAppError(error).retryable;
+}

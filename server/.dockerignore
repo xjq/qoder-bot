@@ -1,0 +1,14 @@
+node_modules
+test
+.git
+.env
+.env.*
+*.log
+**/*.sqlite
+**/*.sqlite-*
+**/*.db
+**/*.db-*
+**/*-wal
+**/*-shm
+cache
+data

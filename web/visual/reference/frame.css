@@ -1,0 +1,14 @@
+/* Fixture host only; component layout/DOM styles are exclusively in generated source.css.
+   DS-Bot original components: Apache-2.0, Copyright 2026 Fei2411 and the DS Bot contributors.
+   Changes: labelled 480px/960px hosts and a shared capture host using the source 400px card limit.
+   Capture host only sets width and viewport margin, never target-derived component measurements.
+   No bt-* selectors, descendant resets, font overrides or animation overrides. */
+.reference-page{display:flex;flex-direction:column;align-items:center;padding:24px 0}
+.reference-label{width:480px;max-width:100%;box-sizing:border-box;padding:0 16px;font-size:12px;line-height:18px;color:var(--bt-ink-2)}
+.reference-label h1{margin:0 0 8px;font-size:16px;line-height:22px;color:var(--bt-ink)}
+.reference-label p{margin:4px 0;overflow-wrap:anywhere}
+.reference-label a{color:var(--bt-ink-2)}
+.reference-frame{width:480px;max-width:100%}
+.reference-chat-frame{width:960px;max-width:100%;margin:16px 0}
+.reference-section-title{margin:0 16px 8px;font-size:12px;line-height:18px;color:var(--bt-ink-2)}
+.reference-capture{width:400px;max-width:calc(100% - 48px);margin:24px auto}

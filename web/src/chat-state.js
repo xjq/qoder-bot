@@ -1,0 +1,119 @@
+export const initialChatState = {
+  messages: [], draft: '', status: 'idle', connection: 'loading', error: null,
+  cursor: null, recoveryAnchor: null, hasAnchor: false, anchors: {}, seenIds: [], terminatedIds: [],
+  nextPage: null, cache: null, submitting: false, turnPending: false,
+  canceling: false, cancelHttp: false, completedSinceSend: false, statusKnown: false,
+};
+
+const upsert = (messages, message) => {
+  const index = messages.findIndex(item => item.id === message.id);
+  if (index < 0) return [...messages, message];
+  return messages.map((item, at) => at === index ? message : item);
+};
+
+const temporary = message => message.streaming || message.interrupted;
+
+const mergeHistory = (current, items, first, hasHistory) => {
+  const historyById = new Map(items.map(item => [item.id, item]));
+  const messages = current.map(item => temporary(item) && historyById.has(item.id) ? historyById.get(item.id) : item);
+  const positions = new Map(messages.map((item, index) => [item.id, index]));
+  if (!first || !items.some(item => positions.has(item.id))) {
+    const additions = items.filter(item => !positions.has(item.id));
+    return first && hasHistory ? [...messages, ...additions] : [...additions, ...messages];
+  }
+  // Shared IDs locate the page without sorting opaque IDs or moving existing live messages.
+  const merged = [];
+  let offset = 0;
+  for (const item of items) {
+    const index = positions.get(item.id);
+    if (index === undefined) merged.push(item);
+    else if (index >= offset) {
+      merged.push(...messages.slice(offset, index + 1));
+      offset = index + 1;
+    }
+  }
+  return [...merged, ...messages.slice(offset)];
+};
+
+export function chatReducer(state, action) {
+  switch (action.type) {
+    case 'reset': return { ...initialChatState, status: action.status || 'idle' };
+    case 'draft.changed': return { ...state, draft: action.draft };
+    case 'history.loaded': {
+      const page = action.payload;
+      const messages = mergeHistory(state.messages, page.items, action.first, state.cache !== null);
+      const anchors = { ...state.anchors };
+      for (const item of page.items) delete anchors[item.id];
+      return {
+        ...state, messages, nextPage: page.nextPage, cache: page.cache,
+        anchors, hasAnchor: Object.keys(anchors).length > 0, recoveryAnchor: Object.values(anchors)[0] ?? null,
+        cursor: action.first && state.cursor === null && !state.hasAnchor ? page.latestEventId : state.cursor,
+        status: action.first && !state.statusKnown ? page.session.status : state.status,
+        seenIds: [...new Set([...state.seenIds, ...page.items.map(item => item.id)])],
+        terminatedIds: state.terminatedIds.filter(id => !page.items.some(item => item.id === id)),
+      };
+    }
+    case 'connection.changed': return {
+      ...state, connection: action.connection, error: action.error === undefined ? state.error : action.error,
+      messages: ['reconnecting', 'error'].includes(action.connection) ? state.messages.filter(message => !temporary(message)) : state.messages,
+    };
+    case 'error.changed': return { ...state, error: action.error };
+    case 'status.synced': return { ...state, status: action.status, statusKnown: true, turnPending: action.status === 'idle' && action.releasePending ? false : state.turnPending };
+    case 'send.started': return { ...state, submitting: true, turnPending: true, completedSinceSend: false, error: null };
+    case 'send.accepted': return {
+      ...state, submitting: false,
+      messages: state.messages.some(item => item.id === action.message.id && !temporary(item)) ? state.messages : upsert(state.messages, action.message),
+      draft: state.draft === action.draft ? '' : state.draft,
+      turnPending: !state.completedSinceSend,
+    };
+    case 'send.failed': return { ...state, submitting: false, turnPending: action.unknown === true, error: action.error };
+    case 'cancel.started': return { ...state, canceling: true, cancelHttp: false, error: null };
+    case 'cancel.accepted': return { ...state, cancelHttp: true };
+    case 'cancel.confirmed': {
+      if (!state.cancelHttp || action.status !== 'idle') return state;
+      // Remember unfinished IDs even after disconnect removed their bubbles; they are not final/seen IDs.
+      const terminatedIds = [...new Set([...state.terminatedIds, ...Object.keys(state.anchors), ...state.messages.filter(temporary).map(message => message.id)])];
+      return {
+        ...state, canceling: false, cancelHttp: false, turnPending: false, status: 'idle',
+        messages: state.messages.filter(message => !temporary(message) || message.text.length > 0)
+          .map(message => temporary(message) ? { ...message, streaming: false, interrupted: true } : message),
+        terminatedIds, anchors: {}, hasAnchor: false, recoveryAnchor: null,
+      };
+    }
+    case 'cancel.failed': return { ...state, canceling: action.unknown === true, error: action.error };
+    case 'stream.event': {
+      const { event, frameId } = action.payload;
+      if (frameId && state.seenIds.includes(frameId)) return state;
+      let next = frameId ? { ...state, cursor: frameId, seenIds: [...state.seenIds, frameId] } : state;
+      switch (event.type) {
+        case 'ready': return { ...next, connection: 'ready', error: null };
+        case 'message.start': case 'message.delta': {
+          if (state.seenIds.includes(event.messageId) || state.terminatedIds.includes(event.messageId)) return state;
+          const previous = state.messages.find(item => item.id === event.messageId);
+          const text = event.type === 'message.start' ? '' : (previous?.text || '') + event.text;
+          const anchors = Object.hasOwn(state.anchors, event.messageId)
+            ? { ...state.anchors }
+            : { ...state.anchors, [event.messageId]: state.hasAnchor ? state.recoveryAnchor : state.cursor };
+          return {
+            ...next, anchors, hasAnchor: true, recoveryAnchor: Object.values(anchors)[0],
+            messages: upsert(state.messages, { id: event.messageId, sessionId: event.sessionId, role: 'assistant', text, createdAt: null, streaming: true }),
+            turnPending: true,
+          };
+        }
+        case 'message.complete': {
+          const anchors = { ...state.anchors };
+          delete anchors[event.message.id];
+          return { ...next, messages: upsert(state.messages, event.message), anchors, hasAnchor: Object.keys(anchors).length > 0, recoveryAnchor: Object.values(anchors)[0] ?? null, terminatedIds: state.terminatedIds.filter(id => id !== event.message.id) };
+        }
+        case 'session.status': return {
+          ...next, status: event.archived ? 'unavailable' : event.status, statusKnown: true,
+          turnPending: event.status === 'idle' ? false : state.turnPending,
+          completedSinceSend: event.status === 'idle' && state.turnPending ? true : state.completedSinceSend,
+        };
+        case 'error': return { ...next, error: event.error, connection: event.error.code === 'CACHE_ERROR' ? state.connection : event.error.retryable ? 'reconnecting' : 'error' };
+        default: return next;
+      }
+    }
+    default: return state;
+  }
+}

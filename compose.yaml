@@ -1,0 +1,23 @@
+services:
+  server:
+    build:
+      context: ./server
+    environment:
+      HOST: 0.0.0.0
+      PORT: "4000"
+      QODERBOT_CACHE_DIR: /data/cache/pats
+    expose:
+      - "4000"
+    volumes:
+      - qoderbot-cache:/data/cache
+    init: true
+  web:
+    build:
+      context: ./web
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - server
+volumes:
+  qoderbot-cache:
+    name: qoderbot-cache

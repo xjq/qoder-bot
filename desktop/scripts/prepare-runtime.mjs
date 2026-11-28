@@ -1,0 +1,22 @@
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+if (Number(process.versions.node.split('.')[0]) !== 24) throw new Error('Desktop packaging requires Node 24');
+const root = fileURLToPath(new URL('../', import.meta.url));
+const web = fileURLToPath(new URL('../../web/', import.meta.url));
+const node = realpathSync(process.execPath);
+const license = join(dirname(node), 'LICENSE');
+if (!existsSync(license)) throw new Error('The Node distribution license is required');
+const runtime = join(root, 'build', 'runtime');
+const frontend = join(root, 'build', 'frontend');
+mkdirSync(runtime, { recursive: true });
+rmSync(frontend, { recursive: true, force: true });
+cpSync(join(web, 'dist'), frontend, { recursive: true });
+cpSync(join(web, 'licenses'), join(frontend, 'licenses'), { recursive: true });
+copyFileSync(join(web, 'THIRD_PARTY_NOTICES.txt'), join(frontend, 'THIRD_PARTY_NOTICES.txt'));
+copyFileSync(node, join(runtime, process.platform === 'win32' ? 'node.exe' : 'node'));
+copyFileSync(license, join(runtime, 'Node-LICENSE.txt'));
+writeFileSync(join(runtime, 'manifest.json'), JSON.stringify({ version: process.version, platform: process.platform, arch: process.arch, sha256: createHash('sha256').update(readFileSync(node)).digest('hex') }, null, 2) + '\n');
+console.log(`Prepared desktop frontend and Node ${process.version} (${process.platform}/${process.arch})`);

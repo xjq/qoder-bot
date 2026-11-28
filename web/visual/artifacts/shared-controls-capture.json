@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "capturedOn": "2026-11-28",
+  "scope": "Windows in-app Chromium component fixtures only: one plain assistant paragraph and the idle common-only composer",
+  "sourceCommit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+  "sourceManifest": "shared-controls-source-manifest.json",
+  "sourceManifestSha256": "a7c594aeaa62a61ab34320a262931e7ba1d8dfd59aa3711031825cb80e8e7c83",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Qoder/0.5.21 Chrome/150.0.7871.250 Electron/43.8.4 Safari/537.36",
+    "viewport": { "width": 856, "height": 793, "deviceScaleFactor": 2 },
+    "locale": "zh-CN",
+    "colorScheme": "light",
+    "reducedMotion": false
+  },
+  "method": "Native Browser viewport PNGs cropped at each independently measured element rectangle; exact RGBA comparison with Pillow 12.3.0; no resizing or tolerance",
+  "isolation": "Separate Source and Target HTML/style dependency graphs; Target imports real production components. Source rendering is an explicitly limited source-DOM adapter, not a complete business component",
+  "components": {
+    "assistantBubble": {
+      "sourceDocument": "http://127.0.0.1:5173/visual/reference/index.html?capture=messages",
+      "targetDocument": "http://127.0.0.1:5173/visual/target/index.html?capture=messages",
+      "text": "从一个小目标开始。",
+      "sourceViewport": "source-message-viewport.png",
+      "targetViewport": "target-message-viewport.png",
+      "source": "aligned-source-assistant-bubble.png",
+      "target": "aligned-target-assistant-bubble.png",
+      "diff": "aligned-diff-assistant-bubble.png",
+      "cssBounds": { "x": 238, "y": 84, "width": 150, "height": 38 },
+      "pixelCrop": [476, 168, 776, 244],
+      "pngPixels": { "width": 300, "height": 76 },
+      "sourceSha256": "db7dd09466693ece8de7d4880c0c44e43dcb2e807d95c3fe2b3847174d9e392f",
+      "targetSha256": "db7dd09466693ece8de7d4880c0c44e43dcb2e807d95c3fe2b3847174d9e392f",
+      "changedPixels": 0
+    },
+    "composer": {
+      "sourceDocument": "http://127.0.0.1:5173/visual/reference/index.html?capture=composer",
+      "targetDocument": "http://127.0.0.1:5173/visual/target/index.html?capture=composer",
+      "draft": "你好",
+      "sourceVariant": "commonOnly true; plus, microphone and voice slots removed; no original Stop counterpart",
+      "sourceViewport": "source-composer-viewport.png",
+      "targetBeforeViewport": "target-composer-before-viewport.png",
+      "targetViewport": "target-composer-after-viewport.png",
+      "source": "aligned-source-composer.png",
+      "target": "aligned-target-composer.png",
+      "diff": "aligned-diff-composer.png",
+      "beforeDiff": "aligned-diff-composer-before.png",
+      "beforeChangedPixels": 7919,
+      "cssBounds": { "x": 238, "y": 24, "width": 373, "height": 48 },
+      "pixelCrop": [476, 48, 1222, 144],
+      "pngPixels": { "width": 746, "height": 96 },
+      "sourceSha256": "d0ccda6d98d07215c81b55cdd0bee796d82f211ccbe01c9c3b48a8e701717f51",
+      "targetSha256": "d0ccda6d98d07215c81b55cdd0bee796d82f211ccbe01c9c3b48a8e701717f51",
+      "changedPixels": 0
+    }
+  },
+  "targetFiles": {
+    "web/src/components/MessageList.jsx": "e9a38c1411e5adbbb81a13daa01fd1d70ea99646fd8b4300a51193f21cff9613",
+    "web/src/components/Composer.jsx": "3e9fc1ff9d3e415b126ad023fa1e68f6d9d0306106aa2dca75c840120e29d8de",
+    "web/src/styles.css": "a37ad63f6bc8e1a39b9db2dabca7f2aaf00c8515da771b078b22e66717074d3f",
+    "web/src/dsbot-ui/base.css": "0e7a68da9669ddcf613acd1cbfb54e0d75db8049737a1410fbe9bb97681cd827",
+    "web/scripts/extract-dsbot.mjs": "8468f8c0022095617aced0b06f03b8a2de05745c25d9c000abd56dd5f3373353"
+  },
+  "functionalEdgeObservations": {
+    "threeLineDraft": { "newlines": 2, "rows": 1, "renderedInputHeight": 80 },
+    "oversizedDraft": { "length": 20001, "preserved": true, "renderedInputHeight": 172, "cssContentMaxHeight": 168, "sendDisabled": true },
+    "clearedOversizedError": { "draft": "你好", "renderedInputHeight": 32, "sendDisabled": false, "errorVisible": false }
+  },
+  "limitations": [
+    "No claim of full original Markdown, fold, toolbar, voice, attachment or Stop implementation",
+    "Only the captured text/draft states and environment are pixel-equal; not all message/input states",
+    "Not the configured Playwright 1280x800 DPR1 environment, desktop executable GUI or macOS/Android/iOS acceptance"
+  ]
+}

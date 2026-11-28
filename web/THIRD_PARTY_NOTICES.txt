@@ -1,0 +1,9 @@
+QoderBot visual elements adapted from DS-Bot
+Copyright 2026 Fei2411 and the DS Bot contributors
+Source commit: d104d9ca18d69a35460f14e15dff4d553181433a
+License: Apache License 2.0; see licenses/DS-Bot-Apache-2.0.txt.
+
+Changes: selected visual modules and CSS rules are extracted; QoderBot provides its own state, API and accessible component composition. No DSH engine, pairing, Relay, brand logos or user data are included.
+Source and extracted-file hashes are in visual/source.json.
+
+React and React DOM: MIT, Copyright Meta Platforms, Inc. and affiliates.

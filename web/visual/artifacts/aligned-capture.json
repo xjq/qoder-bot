@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "capturedOn": "2026-11-28",
+  "scope": "Two component fixtures in Windows Qoder in-app Chromium; not the complete application or four-platform acceptance",
+  "sourceCommit": "d104d9ca18d69a35460f14e15dff4d553181433a",
+  "sourceManifest": "aligned-source-manifest.json",
+  "sourceManifestSha256": "2fdcbb24a6b755ee488d514c84e600812b95ed33a331e4cfb91bc26dbfc34a5c",
+  "sourceDocument": "http://127.0.0.1:5173/visual/reference/index.html?capture=avatars",
+  "targetDocument": "http://127.0.0.1:5173/visual/target/index.html",
+  "isolation": "Separate HTML documents and visual dependency graphs; shared CSS contains only fixture-host layout, no component rules",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Qoder/0.5.21 Chrome/150.0.7871.250 Electron/43.8.4 Safari/537.36",
+    "viewport": { "width": 856, "height": 793, "deviceScaleFactor": 2 },
+    "locale": "zh-CN",
+    "sourceDocumentLanguage": "en",
+    "targetDocumentLanguage": "zh-CN",
+    "colorScheme": "light",
+    "reducedMotion": false,
+    "avatar": { "shape": "star", "color": "blue" }
+  },
+  "method": "Native Browser element screenshots; exact RGBA comparison using Pillow 12.3.0; no image resizing, antialias exclusion or tolerance",
+  "components": {
+    "avatarGrid": {
+      "source": "aligned-source-avatar-grid.png",
+      "target": "aligned-target-avatar-grid.png",
+      "diff": "aligned-diff-avatar-grid.png",
+      "cssBounds": { "x": 233, "y": 35, "width": 378, "height": 301.625 },
+      "pngPixels": { "width": 756, "height": 602 },
+      "sourceSha256": "b050446f87631d04867d1b54c8d316da2c803ba8f9547493c50ec67a6713f487",
+      "targetSha256": "b050446f87631d04867d1b54c8d316da2c803ba8f9547493c50ec67a6713f487",
+      "changedPixels": 0
+    },
+    "colorGrid": {
+      "source": "aligned-source-color-grid.png",
+      "target": "aligned-target-color-grid.png",
+      "diff": "aligned-diff-color-grid.png",
+      "cssBounds": { "x": 233, "y": 346.625, "width": 378, "height": 64.5 },
+      "pngPixels": { "width": 756, "height": 128 },
+      "sourceSha256": "88fd335149f08613a2d5b151f3d23bfd834cc5873968557301bd8748c73880ca",
+      "targetSha256": "88fd335149f08613a2d5b151f3d23bfd834cc5873968557301bd8748c73880ca",
+      "changedPixels": 0
+    }
+  },
+  "targetFiles": {
+    "web/src/components/AvatarPicker.jsx": "a4cf945353988c2fec12ca4e9129616554fecb4df2ba4b17a229b2a7ce450dec",
+    "web/src/components/BotAvatar.jsx": "1d4bfd329298d8a9452df16f9106b239bcbd76b01b51bfdbede149f1f072dba9",
+    "web/src/components/ShapeRing.jsx": "176d3a6a251d25eed780247611881d3ad6752109a25ab07b139673f31139e780",
+    "web/src/avatar.js": "2be4957d760be3069f6e18ecff7b834e0a934ffd2e9cfa097c5cc70e697e586f",
+    "web/src/styles.css": "c81eb4a6a81ceae82c3fd59c167932499bea835e8816e40d014af7a353d23a4d",
+    "web/visual/target/main.jsx": "273c06762f4b63b91dd064912f95f85fa32a566d917643a6e6b414c43886b19c",
+    "web/visual/target/index.html": "02438d73b378fff1b64025d835fcd34dde1f4bab8c4e333e174e13463c95abf8"
+  },
+  "limitations": [
+    "Not the configured Playwright 1280x800 DPR1 golden environment; these images are not silently installed as those baselines",
+    "Creation-dialog geometry verified separately at a 400px card width; earlier different-position screenshots retain 423 eye and 489 Aurora raster differences",
+    "No claim for message bubbles, composer, other states, desktop GUI or macOS/Android/iOS pixel fidelity"
+  ]
+}

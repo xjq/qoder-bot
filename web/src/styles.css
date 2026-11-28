@@ -1,0 +1,88 @@
+@import './dsbot-ui/base.css';
+@import './dsbot-ui/chat.css';
+@import './dsbot-ui/frame.css';
+
+html, body, #root { min-height: 100%; }
+body { margin: 0; }
+* { box-sizing: border-box; }
+button, input, textarea { font-family: inherit; }
+button:disabled { cursor: not-allowed; }
+button:focus-visible { outline: 2px solid var(--bt-accent); outline-offset: 3px; }
+::selection { background: color-mix(in srgb, var(--bt-accent) 24%, transparent); }
+textarea { caret-color: var(--bt-accent); }
+.dsb-composer-input textarea[data-composer-input] { box-sizing: content-box; }
+.dsb-frame { height: 100dvh; }
+.bt-pill { cursor: default; }
+.bt-msg-line { display: flex; width: 100%; }
+.bt-msg { width: 100%; }
+.bt-astack { width: 100%; }
+.qb-plaintext { white-space: pre-wrap; }
+.qb-interrupted { margin-top: 6px; color: var(--bt-ink-2); font-size: 11px; line-height: 16px; }
+.qb-side-top { display: flex; align-items: center; gap: 8px; min-height: 54px; padding: 6px 0; }
+.qb-side-top .bt-brand { padding-left: 0; }
+.dsb-frame[data-rail] .qb-side-top { flex-direction: column; }
+.qb-bot-row { position: relative; }
+.qb-bot-menu { position: absolute; top: 15px; right: 8px; width: 24px; height: 24px; border: 0; border-radius: 6px; padding: 4px; color: var(--bt-ink-2); background: transparent; }
+.qb-bot-menu:hover { background: var(--bt-hover); }
+.qb-bot-menu svg { width: 16px; height: 16px; }
+.qb-bot-row .bt-row { padding-right: 34px; }
+.dsb-frame[data-rail] .qb-bot-row .bt-row { padding: 8px 0; justify-content: center; }
+.qb-side-empty { padding: 30px 6px; text-align: center; font-size: 13px; color: var(--bt-ink-2); }
+.qb-sidebar-error { padding: 8px; }
+.qb-connected { display: flex; align-items: center; gap: 6px; color: var(--bt-ink-2); font-size: 12px; margin-right: auto; }
+.qb-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bt-green); }
+.dsb-frame[data-rail] .dsb-side-foot { flex-direction: column; }
+.qb-welcome, .qb-session-start { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 32px; text-align: center; gap: 16px; }
+.qb-welcome svg { color: var(--bt-accent); }
+.qb-welcome h1 { font-size: 24px; font-weight: 600; margin: 0; }
+.qb-welcome p { color: var(--bt-ink-2); font-size: 14px; margin: 0 0 8px; }
+.qb-session-start h2 { font-size: 20px; font-weight: 500; margin: 0; }
+.qb-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(20,20,20,.18); display: grid; place-items: center; padding: 24px; }
+.qb-dialog { width: min(440px, 100%); max-height: calc(100dvh - 48px); overflow-y: auto; border: .5px solid var(--bt-line-2); border-radius: 16px; background: var(--bt-card); box-shadow: var(--bt-dialog-shadow); }
+.qb-create-dialog { width: min(480px, 100%); }
+.qb-create-dialog .qb-form { width: 100%; max-width: 400px; margin-inline: auto; }
+.qb-dialog h2 { margin: 0; }
+.qb-dialog .bt-create-head { padding: 12px 18px; min-height: 58px; }
+.qb-dialog-body { padding: 22px; font-size: 14px; line-height: 22px; }
+.qb-form { display: flex; flex-direction: column; gap: 18px; }
+.qb-note { color: var(--bt-ink-2); font-size: 12px; line-height: 18px; margin: 0; }
+.qb-primary, .qb-secondary, .qb-danger-button { min-height: 36px; padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 500; border: 1px solid var(--bt-line-2); }
+.qb-primary { background: var(--bt-accent); color: #fff; border-color: transparent; }
+.qb-primary:disabled, .qb-danger-button:disabled { opacity: .45; }
+.qb-secondary { background: var(--bt-card); color: var(--bt-ink); }
+.qb-secondary:hover { background: var(--bt-hover); }
+.qb-danger-button { color: var(--bt-danger); background: var(--bt-card); border-color: color-mix(in srgb, var(--bt-danger) 25%, transparent); }
+.qb-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.qb-disconnect { border-top: .5px solid var(--bt-line); padding-top: 16px; display: flex; flex-direction: column; gap: 14px; }
+.qb-error { color: var(--bt-danger); font-size: 12px; line-height: 18px; margin: 0; overflow-wrap: anywhere; }
+.qb-boot { display: grid; place-items: center; min-height: 100dvh; font-size: 14px; color: var(--bt-ink-2); }
+.qb-boot-retry { position: fixed; z-index: 110; bottom: 20px; right: 20px; }
+.qb-chat-status { position: absolute; top: 45px; right: 20px; left: 20px; text-align: center; font-size: 11px; line-height: 16px; color: var(--bt-ink-2); pointer-events: none; z-index: 9; }
+.qb-chat-error { padding: 65px 20px 10px; display: flex; align-items: center; justify-content: center; gap: 12px; border-bottom: .5px solid var(--bt-line); }
+.qb-chat-error + .dsb-chat .dsb-scroll { padding-top: 12px; }
+.qb-environment-error { margin: 8px 16px; }
+.qb-load-older { padding: 8px 12px; border: 0; border-radius: 8px; color: var(--bt-ink-2); background: transparent; font-size: 12px; align-self: center; }
+.qb-load-older:hover { background: var(--bt-hover); }
+.qb-empty-chat { padding: 30px 0; text-align: center; color: var(--bt-ink-2); font-size: 13px; }
+.dsb-send:disabled { display: inline-grid; opacity: .3; }
+.qb-stop { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; border-radius: 14px; border: 0; background: var(--bt-accent); color: #fff; padding: 6px 10px; font-size: 11px; }
+.qb-stop:disabled { opacity: .45; }
+.qb-composer-note { color: var(--bt-ink-2); font-size: 10px; line-height: 14px; text-align: center; margin: 6px 0 0; }
+.qb-mock-panel { position: fixed; bottom: 8px; left: 8px; z-index: 150; font-size: 11px; background: var(--bt-card); padding: 6px 8px; border: 1px solid var(--bt-line-2); border-radius: 8px; }
+.qb-mock-panel select { max-width: 135px; margin-left: 6px; background: var(--bt-card); color: var(--bt-ink); }
+
+@media (max-width: 700px) {
+  .dsb-frame { grid-template-columns: 56px minmax(0, 1fr); }
+  .dsb-main { grid-column: 2; }
+  .dsb-frame:not([data-rail]) .dsb-side { position: fixed; inset: 0 auto 0 0; width: min(280px, 85vw); z-index: 30; box-shadow: 8px 0 24px rgba(0,0,0,.1); }
+  .qb-overlay { padding: 12px; }
+  .qb-dialog { max-height: calc(100dvh - 24px); }
+  .qb-dialog-body { padding: 18px; }
+  .qb-chat-error { flex-direction: column; gap: 6px; }
+  .bt-bubble { max-width: 100%; }
+  .dsb-scroll { padding-inline: 12px; }
+  .dsb-composer-root { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0s !important; transition-duration: 0s !important; }
+}

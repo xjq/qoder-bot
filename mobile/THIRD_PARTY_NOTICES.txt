@@ -1,0 +1,34 @@
+Qoder Bot mobile visual stage - third-party attribution
+
+DS Bot
+Copyright 2026 Fei2411 and the DS Bot contributors
+Apache License, Version 2.0
+Source commit: d104d9ca18d69a35460f14e15dff4d553181433a
+Source repository: https://github.com/Fei2411/DS-Bot
+
+Derived material: local character paths and inks, static theme eight-color
+light/dark data, native tokens, selected non-brand icons, avatar rendering,
+composer and message bubble dimensions. Source files were retrieved via
+ git show at the pinned commit, not copied from working-tree edits.
+
+Changes: native imports localized; browser registries excluded from themes;
+only picker shape/color allowlists accepted; image/custom SVG/URL descriptions
+excluded; each native SVG instance uses its own mask/gradient IDs; composer
+and lists are controlled pure-text components; photos, haptics, transport,
+optimistic clearing and DSH integration removed. New configuration/create
+screens delegate all operations to their owner callbacks.
+
+The full original LICENSE and NOTICE are preserved in
+licenses/DS-Bot-LICENSE.txt and licenses/DS-Bot-NOTICE.txt.
+Per-source SHA-256 values and extraction details: visual/source.json.
+The upstream NOTICE describes upstream products; those products are not
+bundled here. FishLogo and official brand marks are explicitly excluded.
+No affiliation or endorsement is implied.
+
+Installed runtime libraries retain their package licenses:
+Expo (MIT, 650 Industries), React and React Native (MIT, Meta Platforms),
+react-native-svg (MIT, contributors), react-native-safe-area-context
+(MIT, contributors). Copies of direct runtime licenses are under licenses/.
+Transitive dependencies retain their licenses in their npm packages.
+This package provides visual components only: no application entry, network
+transport, backend, device pairing, Relay, or production mock is included.

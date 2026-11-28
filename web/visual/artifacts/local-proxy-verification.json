@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-11-28",
+  "scope": "No-credential local Node backend and normal Vite proxy; not authenticated cloud or native application acceptance",
+  "frontend": "http://127.0.0.1:5174/",
+  "backend": "http://127.0.0.1:4000",
+  "node": "24.22.3",
+  "cache": "Owned isolated temporary directory; no PAT submitted or PAT cache opened",
+  "frontendMode": "development, not mock",
+  "screenshot": "local-backend-config.png",
+  "browserObservations": {
+    "configurationGetStatus": 200,
+    "passwordInputType": "password",
+    "passwordEmpty": true,
+    "connectDisabled": true,
+    "mockPanelPresent": false,
+    "serviceWorkerControlled": false,
+    "applicationUnhandledErrorsObserved": false,
+    "hostInjectedWarning": "js-profiling document policy violation from arms-rum-browser.js"
+  },
+  "proxyRequests": [
+    { "path": "/api/health", "status": 200, "contentType": "application/json; charset=utf-8", "cacheControl": "no-store" },
+    { "path": "/api/config", "status": 200, "contentType": "application/json; charset=utf-8", "cacheControl": "no-store", "configured": false, "patFieldPresent": false },
+    { "path": "/api/bots", "status": 401, "contentType": "application/json; charset=utf-8", "cacheControl": "no-store", "error": "PAT_REQUIRED" },
+    { "path": "/api/sessions/no-credentials/stream", "accept": "text/event-stream", "status": 401, "contentType": "application/json; charset=utf-8", "cacheControl": "no-store", "error": "PAT_REQUIRED" }
+  ],
+  "emptyWriteBoundaryRequests": [
+    { "path": "/api/config", "method": "POST", "body": {}, "origin": "http://127.0.0.1:5174", "status": 403, "error": "FORBIDDEN_ORIGIN" },
+    { "path": "/api/config", "method": "POST", "body": {}, "origin": "http://127.0.0.1:5173", "status": 400, "error": "INVALID_INPUT" }
+  ],
+  "configurationAfterChecks": { "configured": false, "credentialSubmitted": false },
+  "limits": [
+    "5173 was occupied by the owned mock preview; normal proxy used 5174 without changing backend allowed origins",
+    "5174 is not a permitted write Origin; no authenticated frontend write path was claimed",
+    "No Agent, Session, environment, cancellation, archive or cloud request was performed"
+  ]
+}

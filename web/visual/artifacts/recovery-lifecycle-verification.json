@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-11-28",
+  "scope": "Frontend cache recovery, unresolved mutation notices and same-identity configuration refresh; not cloud or native application acceptance",
+  "actualBrowserBeforeFix": {
+    "scenario": "cache-stale",
+    "cacheWarningShown": true,
+    "inputDisabled": true,
+    "sendDisabled": true,
+    "streamNotOpenedFromStaleHistory": true,
+    "screenshot": "cache-stale-readonly.png",
+    "recoveryBug": "Fresh history, GET status and stream reached ready, but old offline-cache alert remained",
+    "bugScreenshot": "cache-recovered-old-alert-before.png",
+    "messageSendCancelOrSessionCreationOnRecovery": 0
+  },
+  "fixes": {
+    "explicitErrorClear": "Reducer treats omitted error as preserve and explicit null as clear",
+    "writeNoticePreservation": "Ready keeps unresolved outcome and CACHE_ERROR notices. Session-owned actionError is assigned when a send/cancel/cache warning is produced, including persistent stream errors, so any later connection or manual reconciliation read error cannot erase its ownership; it is cleared only when the user starts a new send/cancel or a new context is created",
+    "guardSemantics": "No pending/cancelHttp/canceling/cursor confirmation rule is released by error clearing",
+    "sameIdentityRefresh": "Same opaque revision and configured identity only update configuration metadata, keeping list, selection, draft and existing stream",
+    "controllerOwnership": "Configuration bootstrap cleanup aborts its own read/config request, not unrelated list/session reads; their effects and cross-revision activation retain owned cleanup"
+  },
+  "automatedEvidence": {
+    "cacheRegression": "Observed reducer and real App/MSW recovery failures before fix; fresh ready removes connection alert with no automatic message/cancel/session POST",
+    "outcomeRegressions": "SEND_OUTCOME_UNKNOWN, CANCEL_OUTCOME_UNKNOWN and CACHE_ERROR each tested through EOF, network error and failed manual reconciliation read followed by EOF to a new ready/GET idle without an idle event: nine branches retain the exact original notice object and guards, with POST count remaining one",
+    "newTurnRegression": "After explicit read reconciliation and a new user send, old notice does not reappear on a later reconnect",
+    "configurationRefreshRegressions": "Observed two failures before fix: current chat/draft/stream removed by same-revision read, and pending list response canceled into a stuck loading state. Both pass after scoped identity/cleanup changes",
+    "webTests": 229,
+    "webTestFailures": 0,
+    "sourceAndSandboxGuardTests": 35,
+    "productionBuild": "passed"
+  },
+  "physicalRetestLimitations": [
+    "The first attempted retest raced an automatic state transition and its referenced node detached; no after-fix screenshot was produced by that call",
+    "Later activation returned NATIVE_BROWSER_VIEWPORT_UNAVAILABLE; no scripted click or alternative browser was used to bypass it",
+    "The current page subsequently showed the safe mock API 503 gate after lost worker activation; this external/worker lifecycle aspect remains distinct from the verified App same-revision reset defect",
+    "Archive-unknown physical interaction has not been completed in this run"
+  ],
+  "unchangedBoundaries": [
+    "No backend, PAT storage, phone transport, permissions, token integrity or sandbox weakening changes",
+    "No claim of Windows GUI, installation, macOS/Android/iOS or full goal completion"
+  ]
+}

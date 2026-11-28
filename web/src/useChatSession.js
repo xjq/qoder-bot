@@ -1,0 +1,204 @@
+import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { apiRequest } from './api.js';
+import { chatReducer, initialChatState } from './chat-state.js';
+import { subscribeSession } from './sse.js';
+
+const delay = (milliseconds, signal) => new Promise(resolve => {
+  const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
+  const timer = setTimeout(done, milliseconds);
+  signal.addEventListener('abort', done, { once: true });
+  if (signal.aborted) done();
+});
+const unknown = error => error.code?.endsWith('OUTCOME_UNKNOWN') || !error.status || error.status >= 500 || (error.status >= 200 && error.status < 300);
+const outcome = (code, message) => Object.assign(new Error(message), { code, retryable: false });
+const persistentError = error => error?.code?.endsWith('OUTCOME_UNKNOWN') || error?.code === 'CACHE_ERROR';
+
+export function useChatSession(session, revision, blocked = false) {
+  const blockedRef = useRef(blocked);
+  blockedRef.current = blocked;
+  const [state, dispatch] = useReducer(chatReducer, initialChatState);
+  const stateRef = useRef(state);
+  const current = useRef(null);
+  const generation = useRef(0);
+  const commit = useCallback(action => {
+    stateRef.current = chatReducer(stateRef.current, action);
+    dispatch(action);
+  }, []);
+  const active = context => current.current === context && !context.controller.signal.aborted;
+  const request = (context, path, options = {}) => apiRequest(path, { ...options, signal: context.controller.signal, revision: context.revision });
+  const sessionPath = context => `/api/sessions/${encodeURIComponent(context.session.id)}`;
+
+  const confirmCancellation = async context => {
+    if (!active(context) || context.confirming || !stateRef.current.cancelHttp) return;
+    context.confirming = true;
+    const statusEpoch = ++context.statusEpoch;
+    try {
+      const { session: latest } = await request(context, sessionPath(context));
+      if (active(context) && context.statusEpoch === statusEpoch && stateRef.current.cancelHttp) {
+        const status = latest.archived ? 'unavailable' : latest.status;
+        commit({ type: 'status.synced', status });
+        commit({ type: 'cancel.confirmed', status });
+      }
+    } catch (error) {
+      if (active(context) && context.statusEpoch === statusEpoch) commit({ type: 'error.changed', error });
+    } finally { context.confirming = false; }
+  };
+
+  useEffect(() => {
+    const context = { session, revision, generation: ++generation.current, controller: new AbortController(), confirming: false, statusEpoch: 0, actionError: null };
+    current.current = context;
+    commit({ type: 'reset', status: session?.status });
+    if (!session || !revision) return () => { context.controller.abort(); };
+    const start = async () => {
+      let attempt = 0;
+      let cursorReset = false;
+      while (active(context)) {
+        try {
+          const history = await request(context, `${sessionPath(context)}/messages`);
+          if (!active(context)) return;
+          if (history.session.archived || history.session.status === 'unavailable') throw outcome('SESSION_UNAVAILABLE', '该会话已不可用，历史仍保留');
+          commit({ type: 'history.loaded', payload: history, first: true });
+          if (history.cache?.stale) throw Object.assign(new Error('当前显示离线缓存，请恢复网络后同步'), { code: 'CLOUD_ERROR', retryable: true, status: 502 });
+          const streamController = new AbortController();
+          const abortStream = () => streamController.abort();
+          context.controller.signal.addEventListener('abort', abortStream, { once: true });
+          let readyPromise;
+          let readyFailure;
+          const cursor = cursorReset ? history.latestEventId : stateRef.current.hasAnchor ? stateRef.current.recoveryAnchor : stateRef.current.cursor;
+          try {
+            await subscribeSession(session.id, {
+              cursor, revision, signal: streamController.signal,
+              onEvent(payload) {
+                if (!active(context) || streamController.signal.aborted) return;
+                const event = payload.event;
+                if (event.type === 'ready') {
+                  commit({ type: 'connection.changed', connection: 'syncing' });
+                  const statusEpoch = ++context.statusEpoch;
+                  readyPromise = request(context, sessionPath(context)).then(({ session: latest }) => {
+                    if (!active(context) || streamController.signal.aborted) return;
+                    if (context.statusEpoch === statusEpoch) {
+                      if (latest.archived || latest.status === 'unavailable') throw outcome('SESSION_UNAVAILABLE', '该会话已不可用');
+                      commit({ type: 'status.synced', status: latest.status });
+                    }
+                    const error = stateRef.current.error;
+                    commit({ type: 'connection.changed', connection: 'ready', error: persistentError(error) ? error : context.actionError });
+                    attempt = 0; cursorReset = false;
+                  }).catch(error => { readyFailure = error; streamController.abort(); });
+                  return;
+                }
+                if (['message.start', 'message.delta', 'message.complete', 'session.status'].includes(event.type)) context.statusEpoch++;
+                if (event.type === 'error' && persistentError(event.error)) context.actionError = event.error;
+                commit({ type: 'stream.event', payload });
+                if (event.type === 'session.status' && event.status === 'idle' && stateRef.current.cancelHttp) void confirmCancellation(context);
+                if (event.type === 'error' && event.error.code !== 'CACHE_ERROR') throw Object.assign(new Error(event.error.message), event.error);
+              },
+            });
+            await readyPromise;
+            if (readyFailure) throw readyFailure;
+          } finally {
+            context.controller.signal.removeEventListener('abort', abortStream);
+            streamController.abort();
+          }
+          if (!active(context)) return;
+          commit({ type: 'connection.changed', connection: 'reconnecting' });
+        } catch (error) {
+          if (!active(context)) return;
+          let resyncAllowed = false;
+          if (!cursorReset && [400, 404].includes(error.status) && stateRef.current.cursor) {
+            try {
+              await request(context, sessionPath(context));
+              cursorReset = true;
+              resyncAllowed = true;
+            } catch (sessionError) { error = sessionError; }
+          }
+          if (!active(context)) return;
+          if (error.retryable === false && !resyncAllowed) {
+            commit({ type: 'connection.changed', connection: 'error', error });
+            return;
+          }
+          commit({ type: 'connection.changed', connection: 'reconnecting', error });
+        }
+        await delay(Math.min(1000 * 2 ** attempt++, 15000), context.controller.signal);
+      }
+    };
+    void start();
+    return () => { context.controller.abort(); };
+  }, [session?.id, revision, commit]);
+
+  const send = async () => {
+    const context = current.current;
+    const now = stateRef.current;
+    if (blockedRef.current || !context?.session || !active(context) || now.connection !== 'ready' || now.status !== 'idle' || now.submitting || now.turnPending || now.canceling) return;
+    const draft = now.draft;
+    const text = draft.trim();
+    if (!text || text.length > 20000) return;
+    context.statusEpoch++;
+    context.actionError = null;
+    commit({ type: 'send.started' });
+    try {
+      const response = await request(context, `${sessionPath(context)}/messages`, { method: 'POST', body: { text } });
+      if (active(context)) {
+        commit({ type: 'send.accepted', message: response.userMessage, draft });
+        if (response.cacheWarning) {
+          context.actionError = outcome('CACHE_ERROR', '云端已接收消息，本地缓存写入失败');
+          commit({ type: 'error.changed', error: context.actionError });
+        }
+      }
+    } catch (error) {
+      if (active(context)) {
+        const isUnknown = unknown(error);
+        const failure = isUnknown ? outcome('SEND_OUTCOME_UNKNOWN', '发送结果待确认，请先同步历史，勿直接重发') : error;
+        context.actionError = persistentError(failure) ? failure : null;
+        commit({ type: 'send.failed', unknown: isUnknown, error: failure });
+      }
+    }
+  };
+  const cancel = async () => {
+    const context = current.current;
+    const now = stateRef.current;
+    if (!context?.session || !active(context) || now.connection !== 'ready' || now.canceling || now.submitting || (now.status !== 'running' && !now.turnPending)) return;
+    context.statusEpoch++;
+    context.actionError = null;
+    commit({ type: 'cancel.started' });
+    try {
+      await request(context, `${sessionPath(context)}/cancel`, { method: 'POST', body: {} });
+      if (!active(context)) return;
+      commit({ type: 'cancel.accepted' });
+      await confirmCancellation(context);
+    } catch (error) {
+      if (active(context)) {
+        const isUnknown = unknown(error);
+        const failure = isUnknown ? outcome('CANCEL_OUTCOME_UNKNOWN', '打断结果待确认，请同步会话状态') : error;
+        context.actionError = persistentError(failure) ? failure : null;
+        commit({ type: 'cancel.failed', unknown: isUnknown, error: failure });
+      }
+    }
+  };
+  const loadOlder = async () => {
+    const context = current.current;
+    if (!context?.session || !active(context) || !stateRef.current.nextPage || context.loadingOlder) return;
+    context.loadingOlder = true;
+    try {
+      const history = await request(context, `${sessionPath(context)}/messages?page=${encodeURIComponent(stateRef.current.nextPage)}`);
+      if (active(context)) commit({ type: 'history.loaded', payload: history, first: false });
+    } catch (error) { if (active(context)) commit({ type: 'error.changed', error }); }
+    finally { context.loadingOlder = false; }
+  };
+  const resync = async () => {
+    const context = current.current;
+    if (!context?.session || !active(context)) return;
+    const statusEpoch = ++context.statusEpoch;
+    try {
+      const history = await request(context, `${sessionPath(context)}/messages`);
+      if (!active(context)) return;
+      // History merges by ID even when its status snapshot predates a new turn.
+      commit({ type: 'history.loaded', payload: { ...history, session: { ...history.session, status: stateRef.current.status } }, first: true });
+      const { session: latest } = await request(context, sessionPath(context));
+      if (active(context) && context.statusEpoch === statusEpoch) {
+        commit({ type: 'status.synced', status: latest.archived ? 'unavailable' : latest.status, releasePending: true });
+        if (stateRef.current.cancelHttp) await confirmCancellation(context);
+      }
+    } catch (error) { if (active(context) && context.statusEpoch === statusEpoch) commit({ type: 'error.changed', error }); }
+  };
+  return { ...state, send, cancel, loadOlder, resync, setDraft: draft => commit({ type: 'draft.changed', draft }) };
+}

@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.env
+.env.*
+*.log
+src/test
+visual
+playwright-report
+test-results
+scripts
+public/mockServiceWorker.js

@@ -1,0 +1,82 @@
+import { AppError } from './errors.mjs';
+import { normalizeAgent } from './bot-format.mjs';
+
+export function assertCurrent(context) {
+  if (context.isCurrent && !context.isCurrent()) throw new AppError('CONFIG_CHANGED');
+}
+
+export function cloudPage(response) {
+  if (!response || !Array.isArray(response.data) || typeof response.has_more !== 'boolean'
+    || (response.has_more && (typeof response.next_page !== 'string' || !response.next_page))) throw new AppError('CLOUD_ERROR');
+  return { data: response.data, nextPage: response.has_more ? response.next_page : null };
+}
+
+export async function collectPages(load, context = {}) {
+  const items = [], seen = new Set();
+  let page = null;
+  do {
+    assertCurrent(context);
+    const response = cloudPage(await load(page));
+    assertCurrent(context);
+    items.push(...response.data);
+    page = response.nextPage;
+    if (page && seen.has(page)) throw new AppError('CLOUD_ERROR');
+    if (page) seen.add(page);
+  } while (page);
+  return items;
+}
+
+export function normalizeSession(raw) {
+  const botId = typeof raw?.agent === 'string' ? raw.agent : raw?.agent?.id;
+  if (typeof raw?.id !== 'string' || !raw.id || typeof botId !== 'string' || !botId
+    || typeof raw.environment_id !== 'string' || !raw.environment_id) throw new AppError('CLOUD_ERROR');
+  return { id: raw.id, botId, environmentId: raw.environment_id,
+    status: raw.status === 'idle' ? 'idle' : ['running', 'rescheduling'].includes(raw.status) ? 'running' : 'unavailable',
+    archived: Boolean(raw.archived_at) };
+}
+
+export function normalizeMessage(event, sessionId) {
+  if (!['user.message', 'agent.message'].includes(event?.type)) return null;
+  if (typeof event.id !== 'string' || !event.id || !Array.isArray(event.content)) throw new AppError('CLOUD_ERROR');
+  if (event.content.some(block => block === null || typeof block !== 'object' || Array.isArray(block)
+    || typeof block.type !== 'string' || !block.type.trim())) throw new AppError('CLOUD_ERROR');
+  const blocks = event.content.filter(block => block.type === 'text');
+  if (blocks.some(block => typeof block.text !== 'string')) throw new AppError('CLOUD_ERROR');
+  if (!blocks.length) return null;
+  return { id: event.id, sessionId, role: event.type === 'user.message' ? 'user' : 'assistant',
+    text: blocks.map(block => block.text).join(''),
+    createdAt: typeof event.processed_at === 'string' && Number.isFinite(Date.parse(event.processed_at)) ? event.processed_at : null };
+}
+
+export function cacheGeneration(context) {
+  assertCurrent(context);
+  try { return context.cache.generation; } catch { context.cacheWarning?.(); return null; }
+}
+
+export function writeCache(context, generation, action) {
+  assertCurrent(context);
+  try {
+    if (generation !== null && context.cache.generation === generation) action(context.cache);
+  } catch { context.cacheWarning?.(); }
+}
+
+export async function syncMetadata(client, cache, { signal, isCurrent = () => true } = {}) {
+  const context = { isCurrent: () => isCurrent() && !signal?.aborted };
+  const agents = await collectPages(page => client.listAgents(page), context);
+  const bots = [], sessions = [];
+  for (const agent of agents) {
+    const bot = normalizeAgent(agent);
+    if (agent.archived_at) continue;
+    bots.push(bot);
+    const rawSessions = await collectPages(page => client.listSessions(bot.id, page), context);
+    for (const raw of rawSessions) {
+      const session = normalizeSession(raw);
+      if (session.botId !== bot.id) throw new AppError('CLOUD_ERROR');
+      sessions.push(session);
+    }
+  }
+  assertCurrent(context);
+  const lastSyncedAt = new Date().toISOString();
+  cache.applyMetadata(bots, sessions, lastSyncedAt);
+  return { status: 'ready', lastSyncedAt };
+}
