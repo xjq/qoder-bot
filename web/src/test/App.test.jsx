@@ -53,7 +53,7 @@ beforeEach(() => {
     return json({ session });
   });
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 async function connect() {
   await userEvent.type(await screen.findByLabelText('Qoder PAT'), 'demo-pat-a');
@@ -421,7 +421,7 @@ describe('完整前端流程', () => {
     await userEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(screen.getByRole('button', { name: '打开 Bot 同名' })).toBeInTheDocument();
     expect(await openBotAction('核对归档状态')).not.toBeDisabled();
-    expect(within(screen.getByLabelText('Bot侧栏')).getByText('2026-11-03T10:00:00Z')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Bot侧栏')).queryByText(/上次同步/)).toBeNull();
     expect(posts).toBe(1);
     expect(gets).toBe(1);
     expect(requests.filter(request => request.path.endsWith('/session') && request.method === 'POST')).toHaveLength(0);
@@ -430,7 +430,8 @@ describe('完整前端流程', () => {
     ['list', '2026-11-03T10:00:00Z'], ['list', null],
     ['session', '2026-11-03T10:00:00Z'], ['session', null],
     ['history', '2026-11-03T10:00:00Z'], ['history', null],
-  ])('%s缓存syncedAt=%s可见，无时间明确未同步', async (target, syncedAt) => {
+  ])('%s离线缓存显示相对同步时间，无时间明确未同步', async (target, syncedAt) => {
+    vi.setSystemTime(new Date('2026-11-06T10:00:00Z'));
     const previousFetch = globalThis.fetch;
     vi.stubGlobal('fetch', async (url, options = {}) => {
       const path = new URL(url).pathname;
@@ -444,11 +445,31 @@ describe('完整前端流程', () => {
     await connect();
     if (target !== 'list') await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
     const scope = within(screen.getByLabelText(target === 'list' ? 'Bot侧栏' : '聊天区域'));
-    const time = await scope.findByText(syncedAt || /尚未同步/);
-    if (syncedAt) expect(time).toHaveAttribute('dateTime', syncedAt);
-    else expect(time).toHaveTextContent('尚未同步');
+    expect(scope.getAllByText(/离线缓存/).length).toBeGreaterThan(0);
+    const time = await scope.findByText(syncedAt ? '3天前' : /尚未同步/);
+    if (syncedAt) {
+      expect(time).toHaveAttribute('dateTime', syncedAt);
+      expect(time).toHaveAttribute('title', syncedAt);
+    } else expect(time).toHaveTextContent('尚未同步');
     if (target === 'session') expect(scope.getByRole('button', { name: '开始对话' })).toBeDisabled();
     if (target === 'history') expect(scope.getByRole('textbox', { name: '消息' })).toBeDisabled();
+  });
+  it('在线时聊天状态栏与侧栏都隐藏上次同步时间', async () => {
+    const previousFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url, options = {}) => {
+      const path = new URL(url).pathname;
+      const response = await previousFetch(url, options);
+      if ((options.method || 'GET') !== 'GET' || !['/api/bots', '/api/sessions/s/messages'].includes(path)) return response;
+      const value = await response.json();
+      return json({ ...value, cache: { source: 'cloud', stale: false, syncedAt: '2026-11-03T10:00:00Z' } });
+    });
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await screen.findByText('已有历史');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    expect(screen.queryByText(/上次同步/)).toBeNull();
+    expect(screen.queryByText('2026-11-03T10:00:00Z')).toBeNull();
   });
   it('生产创建使用收到的固定正文，界面不暴露提示词输入', async () => {
     vi.stubEnv('MODE', 'production');

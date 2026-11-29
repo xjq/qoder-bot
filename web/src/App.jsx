@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from './api.js';
 import { useChatSession } from './useChatSession.js';
 import { mergeWelcome } from './chat-state.js';
+import { relativeSyncTime } from './sync-time.js';
 import { StackIcon } from './dsbot-ui/icons.jsx';
 import { BotAvatar } from './components/BotAvatar.jsx';
 import { BotSidebar } from './components/BotSidebar.jsx';
@@ -37,7 +38,7 @@ function ChatView({ session, revision, bot, onError, onBusy, blocked, initializa
   useEffect(() => { if (chat.error) onError(chat.error, revision); }, [chat.error, revision, onError]);
   const connection = { loading: '正在读取历史', syncing: '正在同步会话状态', ready: '云端已连接', reconnecting: '连接中断，正在重新同步', error: '连接不可用' }[chat.connection];
   return <><div className="dsb-head"><div className="bt-head"><div className="bt-pill"><BotAvatar avatar={bot.avatar} size={24} label={`${bot.name}头像`} /><span className="bt-pill-name">{bot.name}</span></div></div></div>
-    <div className="qb-chat-status" role="status">{connection}{chat.cache?.stale && ' · 当前为离线缓存'}{chat.cache && <> · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt}>{chat.cache.syncedAt}</time></> : '尚未同步'}</>}</div>
+    <div className="qb-chat-status" role="status">{connection}{chat.cache?.stale && <> · 当前为离线缓存 · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt} title={chat.cache.syncedAt}>{relativeSyncTime(chat.cache.syncedAt)}</time></> : '尚未同步'}</>}</div>
     {chat.error && <div className="qb-chat-error"><p role="alert" className="qb-error">{chat.error.message}</p><button type="button" className="qb-secondary" onClick={() => void chat.resync()}>同步历史与状态</button></div>}
     {welcomeBlocked && <WelcomeRecovery status={welcome.status} error={initializationError} busy={recovering} blocked={blocked || chat.cache?.stale || chat.status === 'unavailable'} onRecover={async retry => {
       const result = await onRecover(retry);

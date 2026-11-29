@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StackIcon, GearIcon, PlusIcon, SidebarIcon, DotsIcon } from '../dsbot-ui/icons.jsx';
 import { BotAvatar } from './BotAvatar.jsx';
+import { relativeSyncTime } from '../sync-time.js';
 
 export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onMove, onOpenMove, onSettings, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], activeBusy = false, renaming }) {
   const [menu, setMenu] = useState(null);
@@ -98,7 +99,7 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onM
       </button>
       {!folded.includes(key) && entry.bots.map(row)}
     </section>)}
-    {cache && !collapsed && <p className="qb-note" role="status">{cache.syncedAt ? <>上次同步：<time dateTime={cache.syncedAt}>{cache.syncedAt}</time></> : '尚未同步'}</p>}
+    {cache?.stale && !collapsed && <p className="qb-note" role="status">离线缓存 · {cache.syncedAt ? <>上次同步：<time dateTime={cache.syncedAt} title={cache.syncedAt}>{relativeSyncTime(cache.syncedAt)}</time></> : '尚未同步'}</p>}
     {nextPage && <button type="button" className="qb-load-older" disabled={loading} onClick={() => void onLoadMore()}>加载更多 Bot</button>}
     {error && <div className="qb-sidebar-error"><p role="alert" className="qb-error">{error.message}</p><button type="button" className="qb-secondary" onClick={onRefresh}>刷新列表</button></div>}
   </div><footer className="dsb-side-foot"><span className="qb-connected" title="已连接"><span className="qb-status-dot" />{!collapsed && '已连接'}</span><button type="button" className="bt-round" aria-label="连接设置" onClick={onSettings}><GearIcon /></button>{collapsed && <button type="button" className="bt-round" aria-label="新建 Bot" onClick={onCreate}><PlusIcon /></button>}</footer></aside>;
