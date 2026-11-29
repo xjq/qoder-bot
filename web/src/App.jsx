@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from './api.js';
 import { useChatSession } from './useChatSession.js';
+import { mergeWelcome } from './chat-state.js';
 import { StackIcon } from './dsbot-ui/icons.jsx';
 import { BotAvatar } from './components/BotAvatar.jsx';
 import { BotSidebar } from './components/BotSidebar.jsx';
@@ -16,16 +17,34 @@ import { Composer } from './components/Composer.jsx';
 const mergeBots = (before, after) => [...new Map([...before, ...after].map(bot => [bot.id, bot])).values()];
 const backendError = error => error.status === 404 ? { ...error, message: '后端接口不可用，请检查服务及 /api 代理' } : error;
 
-function ChatView({ session, revision, bot, onError, onBusy, blocked }) {
+function WelcomeRecovery({ status, error, busy, blocked, onRecover }) {
+  const canRetry = status !== 'unknown' && !error?.code?.endsWith('OUTCOME_UNKNOWN');
+  return <div className="qb-chat-error"><p className="qb-note" role={error ? 'alert' : 'status'}>{error
+    ? `Bot已创建，欢迎初始化未完成：${error.message}`
+    : status === 'unknown' ? '欢迎引导发送结果待确认；核对云端历史前不能发送消息，不会重复发送引导。' : '欢迎引导尚未完成，恢复初始化后才能发送消息。'}</p>
+    <button type="button" className="qb-secondary" disabled={busy || blocked} onClick={() => void onRecover(canRetry)}>{busy ? '正在恢复欢迎状态' : canRetry ? '重试欢迎初始化' : '核对欢迎状态'}</button>
+  </div>;
+}
+
+function ChatView({ session, revision, bot, onError, onBusy, blocked, initializationError, recovering, onRecover, onWelcome }) {
   const chat = useChatSession(session, revision, blocked);
   const busy = chat.submitting || chat.turnPending || chat.status === 'running';
+  const welcome = chat.welcome || session.welcome;
+  const welcomeBlocked = ['pending', 'unknown'].includes(welcome?.status);
+  useEffect(() => { if (chat.welcome) onWelcome(bot.id, session.id, chat.welcome, revision); }, [bot.id, session.id, chat.welcome, revision, onWelcome]);
   useEffect(() => { onBusy(session.id, busy || chat.canceling); }, [session.id, busy, chat.canceling, onBusy]);
   useEffect(() => { if (chat.error) onError(chat.error, revision); }, [chat.error, revision, onError]);
   const connection = { loading: '正在读取历史', syncing: '正在同步会话状态', ready: '云端已连接', reconnecting: '连接中断，正在重新同步', error: '连接不可用' }[chat.connection];
   return <><div className="dsb-head"><div className="bt-head"><div className="bt-pill"><BotAvatar avatar={bot.avatar} size={24} label={`${bot.name}头像`} /><span className="bt-pill-name">{bot.name}</span></div></div></div>
     <div className="qb-chat-status" role="status">{connection}{chat.cache?.stale && ' · 当前为离线缓存'}{chat.cache && <> · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt}>{chat.cache.syncedAt}</time></> : '尚未同步'}</>}</div>
     {chat.error && <div className="qb-chat-error"><p role="alert" className="qb-error">{chat.error.message}</p><button type="button" className="qb-secondary" onClick={() => void chat.resync()}>同步历史与状态</button></div>}
-    <div className="dsb-chat"><MessageList messages={chat.messages} nextPage={chat.nextPage} onLoadOlder={chat.loadOlder} /><Composer draft={chat.draft} onDraft={chat.setDraft} onSend={chat.send} onCancel={chat.cancel} ready={chat.connection === 'ready' && !blocked && chat.status !== 'unavailable'} busy={busy} canceling={chat.canceling} /></div>
+    {welcomeBlocked && <WelcomeRecovery status={welcome.status} error={initializationError} busy={recovering} blocked={blocked || chat.cache?.stale || chat.status === 'unavailable'} onRecover={async retry => {
+      const result = await onRecover(retry);
+      if (!result) return;
+      if (retry && result.initializationError && result.session?.welcome?.status === 'pending') chat.confirmWelcome(result.session.welcome);
+      await chat.resync();
+    }} />}
+    <div className="dsb-chat"><MessageList messages={chat.messages} nextPage={chat.nextPage} onLoadOlder={chat.loadOlder} /><Composer draft={chat.draft} onDraft={chat.setDraft} onSend={chat.send} onCancel={chat.cancel} ready={chat.connection === 'ready' && !blocked && !welcomeBlocked && !recovering && chat.status !== 'unavailable'} busy={busy} canceling={chat.canceling} /></div>
   </>;
 }
 
@@ -48,6 +67,11 @@ export default function App() {
   const [selected, setSelected] = useState(null);
   const selectedRef = useRef(null);
   const [session, setSession] = useState(null);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const [initializations, setInitializations] = useState({});
+  const initializationsRef = useRef(initializations);
+  initializationsRef.current = initializations;
   const [sessionLoading, setSessionLoading] = useState(false);
   const [sessionStarting, setSessionStarting] = useState(false);
   const [sessionError, setSessionError] = useState(null);
@@ -74,7 +98,7 @@ export default function App() {
   const select = useCallback(bot => {
     if (bot && selectedRef.current?.id === bot.id) return;
     sessionController.current?.abort(); sessionEpoch.current++;
-    selectedRef.current = bot; setSelected(bot); setSession(null); setSessionError(null); setActiveBusy(false); setSessionStale(false); setSessionCache(null);
+    selectedRef.current = bot; sessionRef.current = null; sessionGuard.current = false; setSessionStarting(false); setSelected(bot); setSession(null); setSessionError(null); setActiveBusy(false); setSessionStale(false); setSessionCache(null);
   }, []);
   const activate = useCallback(value => {
     const previous = configRef.current;
@@ -85,6 +109,7 @@ export default function App() {
     listController.current?.abort(); sessionController.current?.abort(); listEpoch.current++; sessionEpoch.current++;
     configRef.current = value; setConfig(value); setBots([]); setNextPage(null); select(null);
     setShowCreate(false); setDeleting(null); setBlockedIds([]); setListError(null); setListCache(null);
+    initializationsRef.current = {}; setInitializations({});
   }, [select]);
   const reconcileConfig = useCallback(async () => {
     const generation = ++configGeneration.current;
@@ -140,6 +165,31 @@ export default function App() {
     return () => controller.abort();
   }, [config?.revision, config?.configured, listRefresh, businessError]);
 
+  const applySessionResult = useCallback((botId, value, confirmed = false) => {
+    if (value.session) {
+      const previous = sessionRef.current;
+      const next = previous?.id === value.session.id
+        ? { ...value.session, welcome: mergeWelcome(previous.welcome, value.session.welcome, confirmed) } : value.session;
+      sessionRef.current = next; setSession(next);
+    }
+    if (value.initializationError || initializationsRef.current[botId] || value.session?.welcome) {
+      const entry = { error: value.session?.welcome?.status === 'sent' ? null : value.initializationError || initializationsRef.current[botId]?.error || null };
+      initializationsRef.current = { ...initializationsRef.current, [botId]: entry };
+      setInitializations(initializationsRef.current);
+    }
+  }, []);
+  const welcomeChanged = useCallback((botId, sessionId, welcome, revision) => {
+    const previous = sessionRef.current;
+    if (configRef.current?.revision !== revision || selectedRef.current?.id !== botId || previous?.id !== sessionId) return;
+    const next = mergeWelcome(previous.welcome, welcome);
+    if (JSON.stringify(previous.welcome) !== JSON.stringify(next)) {
+      sessionRef.current = { ...previous, welcome: next }; setSession(sessionRef.current);
+    }
+    if (welcome.status === 'sent' && initializationsRef.current[botId]?.error) {
+      initializationsRef.current = { ...initializationsRef.current, [botId]: { error: null } }; setInitializations(initializationsRef.current);
+    }
+  }, []);
+
   useEffect(() => {
     if (!selected || !config?.configured) return;
     const controller = new AbortController(); sessionController.current = controller;
@@ -147,12 +197,12 @@ export default function App() {
     setSessionLoading(true); setSessionError(null);
     apiRequest(`/api/bots/${encodeURIComponent(selected.id)}/session`, { revision, signal: controller.signal }).then(value => {
       if (epoch !== sessionEpoch.current || controller.signal.aborted || configRef.current?.revision !== revision) return;
-      setSession(value.session); setSessionStale(value.cache?.stale === true); setSessionCache(value.cache || null);
+      applySessionResult(selected.id, value); setSessionStale(value.cache?.stale === true); setSessionCache(value.cache || null);
     }).catch(error => {
       if (epoch === sessionEpoch.current && !controller.signal.aborted) { setSessionError(error); businessError(error, revision); }
     }).finally(() => { if (epoch === sessionEpoch.current) setSessionLoading(false); });
     return () => controller.abort();
-  }, [selected?.id, config?.revision, config?.configured, sessionRefresh, businessError]);
+  }, [selected?.id, config?.revision, config?.configured, sessionRefresh, businessError, applySessionResult]);
 
   useEffect(() => {
     if (!import.meta.env.DEV || import.meta.env.MODE !== 'mock') return;
@@ -200,14 +250,41 @@ export default function App() {
     finally { if (epoch === listEpoch.current) setListLoading(false); }
   };
   const startSession = async () => {
-    if (sessionGuard.current || sessionLoading || sessionStale || environmentError || !selected || !configRef.current?.configured || selectedRef.current?.id !== selected.id || blockedIdsRef.current.includes(selected.id) || deleting?.id === selected.id || sessionController.current?.signal.aborted !== false) return;
+    if (sessionGuard.current || sessionLoading || sessionStale || environmentError || initializationsRef.current[selected?.id] || !selected || !configRef.current?.configured || selectedRef.current?.id !== selected.id || blockedIdsRef.current.includes(selected.id) || deleting?.id === selected.id || sessionController.current?.signal.aborted !== false) return;
     const target = selected.id; const revision = config.revision; const epoch = sessionEpoch.current;
     sessionGuard.current = true; setSessionStarting(true); setSessionError(null);
     try {
       const response = await apiRequest(`/api/bots/${encodeURIComponent(target)}/session`, { method: 'POST', body: {}, revision, signal: sessionController.current.signal });
-      if (alive.current && epoch === sessionEpoch.current && configRef.current?.revision === revision) setSession(response.session);
+      if (alive.current && epoch === sessionEpoch.current && configRef.current?.revision === revision) applySessionResult(target, response);
     } catch (error) { if (epoch === sessionEpoch.current) { setSessionError(error); businessError(error, revision); } }
-    finally { sessionGuard.current = false; if (alive.current) setSessionStarting(false); }
+    finally { if (epoch === sessionEpoch.current) { sessionGuard.current = false; if (alive.current) setSessionStarting(false); } }
+  };
+  const recoverInitialization = async retry => {
+    const botId = selected?.id;
+    const initialization = initializationsRef.current[botId];
+    const welcome = sessionRef.current?.welcome;
+    if (sessionGuard.current || sessionLoading || !botId || !configRef.current?.configured || configRef.current.revision !== config?.revision || selectedRef.current?.id !== botId || blockedIdsRef.current.includes(botId) || deleting?.id === botId) return false;
+    if (retry && (sessionStale || environmentError || welcome?.status === 'unknown' || welcome?.status === 'sent' || initialization?.error?.code?.endsWith('OUTCOME_UNKNOWN'))) return false;
+    sessionController.current?.abort();
+    const controller = new AbortController(); sessionController.current = controller;
+    const epoch = ++sessionEpoch.current; const revision = configRef.current.revision;
+    sessionGuard.current = true; setSessionStarting(true);
+    try {
+      const result = await apiRequest(`/api/bots/${encodeURIComponent(botId)}/session`, { ...(retry ? { method: 'POST', body: {} } : {}), revision, signal: controller.signal });
+      if (!alive.current || controller.signal.aborted || epoch !== sessionEpoch.current || configRef.current?.revision !== revision || selectedRef.current?.id !== botId || blockedIdsRef.current.includes(botId)) return false;
+      applySessionResult(botId, result, retry && !!result.initializationError && result.session?.welcome?.status === 'pending'); setSessionError(null);
+      setSessionStale(result.cache?.stale === true); setSessionCache(result.cache || null);
+      return result;
+    } catch (error) {
+      if (alive.current && !controller.signal.aborted && epoch === sessionEpoch.current && configRef.current?.revision === revision) {
+        const unknown = initializationsRef.current[botId]?.error?.code?.endsWith('OUTCOME_UNKNOWN');
+        const failure = unknown || (retry && (!error.status || error.code?.endsWith('OUTCOME_UNKNOWN') || error.status >= 500))
+          ? { ...error, code: unknown ? initializationsRef.current[botId].error.code : sessionRef.current ? 'SEND_OUTCOME_UNKNOWN' : 'CREATE_OUTCOME_UNKNOWN', message: error.message, retryable: false } : error;
+        initializationsRef.current = { ...initializationsRef.current, [botId]: { error: failure } }; setInitializations(initializationsRef.current);
+        businessError(error, revision);
+      }
+      return false;
+    } finally { if (epoch === sessionEpoch.current) { sessionGuard.current = false; if (alive.current) setSessionStarting(false); } }
   };
   const checkedBots = (page, revision) => {
     if (!alive.current || configRef.current?.revision !== revision) return;
@@ -216,9 +293,11 @@ export default function App() {
     setNextPage(page.nextPage); setListCache(page.cache || null);
     setListError(page.cache?.stale ? { message: '显示离线缓存，请恢复网络后刷新' } : null);
   };
-  const created = (bot, cacheWarning) => {
+  const created = (bot, cacheWarning, result = {}) => {
     listEpoch.current++; listController.current?.abort(); setListLoading(false);
     setBots(before => [bot, ...before.filter(item => item.id !== bot.id)]); setShowCreate(false); select(bot);
+    initializationsRef.current = { ...initializationsRef.current, [bot.id]: { error: result.initializationError || null } };
+    setInitializations(initializationsRef.current); applySessionResult(bot.id, result);
     if (cacheWarning) setListError({ message: 'Bot已创建，本地缓存写入失败，请刷新同步' });
   };
   const deleteBot = async () => {
@@ -280,7 +359,8 @@ export default function App() {
     {config.configured && <BotSidebar key={config.revision} bots={bots} selectedId={selected?.id} onMove={grouping.move} onOpenMove={grouping.open} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onDelete={bot => { setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
     <section className="dsb-main" aria-label="聊天区域">{environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
-        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} />
+        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} />
+        : initializations[selected.id] || selected.welcomeEnabled ? <div className="qb-session-start"><BotAvatar avatar={selected.avatar} size={72} /><h2>{selected.name}</h2><WelcomeRecovery status="pending" error={initializations[selected.id]?.error || sessionError || { message: '尚未建立欢迎会话', retryable: true }} busy={sessionStarting || sessionLoading} blocked={sessionStale || !!environmentError || blockedIds.includes(selected.id) || deleting?.id === selected.id} onRecover={recoverInitialization} /></div>
         : <SessionStart bot={selected} loading={sessionLoading} starting={sessionStarting} error={sessionError} onStart={startSession} onRetry={() => setSessionRefresh(value => value + 1)} cache={sessionCache} stale={sessionStale || !!environmentError} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} />
         : <div className="qb-welcome"><StackIcon size={42} /><h1>QoderBot</h1><p>选择一个 Bot，继续云端对话。</p>{config.configured && <button type="button" className="qb-primary" onClick={() => setShowCreate(true)}>创建一个 Bot</button>}</div>}
     </section>

@@ -66,7 +66,8 @@ export function normalizeAgent(agent) {
     throw new AppError('CLOUD_ERROR');
   }
   return { id: agent.id, name: agent.name.startsWith(PREFIX) ? agent.name.slice(PREFIX.length) : agent.name,
-    avatar: parseAvatarDescription(agent.description), group: parseGroupDescription(agent.description) };
+    avatar: parseAvatarDescription(agent.description), group: parseGroupDescription(agent.description),
+    ...(agent.metadata?.qoderbot_welcome_v1 === 'enabled' ? { welcomeEnabled: true } : {}) };
 }
 
 function normalizeInput(input, requireOperationId) {

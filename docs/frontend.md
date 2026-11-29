@@ -57,7 +57,8 @@
 
 - [CreateBotDialog.jsx](../web/src/components/CreateBotDialog.jsx) 持有草稿、头像、operationId 与同步在途 ref；按钮/键盘进入同一提交函数。创建正文调用 [bot-prompt.js](../web/src/bot-prompt.js) 的 `buildSystemPrompt`，测试模板注入与缺失模板分支在 [bot-prompt.test.js](../web/src/test/bot-prompt.test.js) 定位，不在本文件复制生产正文。
 - 预览和列表头像共用 [avatar.js](../web/src/avatar.js)/[BotAvatar.jsx](../web/src/components/BotAvatar.jsx)，选择器见 [AvatarPicker.jsx](../web/src/components/AvatarPicker.jsx)；白名单值与默认值由头像功能文档定义。
-- App 的 `created`/`checkedBots` 回调推进 `listEpoch` 并 abort `listController`，合并按 ID 返回的 Bot，再更新选择/列表告警；创建框以 revision 为 key，并由配置激活路径关闭旧身份草稿。
+- App 的 `created`/`checkedBots` 回调推进 `listEpoch` 并 abort `listController`，合并按 ID 返回的 Bot，再更新选择/列表告警；`created` 使用创建响应中的 Session 直接进入聊天，保留初始化部分失败并提供当前 Bot 的恢复入口，迟到空查询不能抹去已返回会话。创建框以 revision 为 key，并由配置激活路径关闭旧身份草稿。
+- 欢迎引导由 BFF 按真实事件 ID 在历史/SSE/缓存中排除，前端不按文字或 role 隐藏普通用户消息；初始化 pending/unknown 阻止发送，用户可显式重试已确认 pending 或只读核对 unknown；retryable:false 不等于禁止用户恢复明确拒绝，结果未知仍禁止重发。带明确失败及 pending 状态的当前初始化 POST 响应允许回退在途 unknown，普通迟到 GET 不降级状态；不自动重发欢迎或创建 Bot。无会话的新 Bot 通过云标记在整页刷新后仍显示初始化恢复入口。因引导 ID 尚不可见而停止的历史/SSE，在只读核对确认欢迎已接受后重建订阅，保留草稿与已有消息，收到 ready 后才重新放行发送。
 
 ### 默认环境与会话入口适配
 

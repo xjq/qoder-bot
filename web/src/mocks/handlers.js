@@ -1,5 +1,5 @@
 import { http, HttpResponse, delay } from 'msw';
-import { createIdentity, MOCK_TIME } from './fixtures.js';
+import { createIdentity, MOCK_TIME, WELCOME_GUIDANCE, WELCOME_REPLY, MOVIE_WELCOME_REPLY } from './fixtures.js';
 import { getScenario, setScenario, SCENARIOS } from './scenarios.js';
 
 export { setScenario, SCENARIOS };
@@ -202,13 +202,17 @@ function complete(store, session, message) {
   const messages = store.history.get(session.id);
   const index = messages.findIndex((item) => item.id === message.id);
   if (index < 0) messages.push(message); else messages[index] = message;
-  emit(store, session.id, { type: 'message.complete', sessionId: session.id, message }, message.id);
+  if (!store.hiddenMessageIds.has(message.id)) emit(store, session.id, { type: 'message.complete', sessionId: session.id, message }, message.id);
   if (getScenario() === 'cache-error') emit(store, session.id, {
     type: 'error', sessionId: session.id, error: { code: 'CACHE_ERROR', message: '本地缓存异常', retryable: false },
   });
 }
-function startRun(store, session, text) {
+function startRun(store, session, text, welcome = false) {
   const userMessage = { id: opaque('evt'), sessionId: session.id, role: 'user', text, createdAt: MOCK_TIME };
+  if (welcome) {
+    store.hiddenMessageIds.add(userMessage.id);
+    session.welcome = { status: 'sent', messageId: userMessage.id };
+  }
   const run = { timers: new Set(), canceling: false, messageId: opaque('evt'), text: '' };
   store.runs.set(session.id, run);
   session.status = 'running';
@@ -216,7 +220,10 @@ function startRun(store, session, text) {
   emitStatus(store, session);
   const factor = getScenario() === 'slow-reply' ? 10 : 1;
   schedule(30 * factor, () => emit(store, session.id, { type: 'message.start', sessionId: session.id, messageId: run.messageId }), run.timers);
-  ['这是一条合成回复。', '不会调用任何', '云服务。'].forEach((chunk, index) => {
+  const name = store.bots.get(session.botId).bot.name;
+  const chunks = welcome ? [name === '电影大师' ? MOVIE_WELCOME_REPLY : WELCOME_REPLY.replaceAll('{{name}}', () => name)]
+    : ['这是一条合成回复。', '不会调用任何', '云服务。'];
+  chunks.forEach((chunk, index) => {
     schedule((60 + index * 30) * factor, () => {
       run.text += chunk;
       emit(store, session.id, { type: 'message.delta', sessionId: session.id, messageId: run.messageId, text: chunk });
@@ -231,6 +238,42 @@ function startRun(store, session, text) {
   schedule(180 * factor, () => { store.runs.delete(session.id); session.status = 'idle'; emitStatus(store, session); }, run.timers);
   return userMessage;
 }
+function reconcileWelcome(store, session) {
+  const trigger = session && store.history.get(session.id)?.find(message => store.hiddenMessageIds.has(message.id));
+  if (session?.welcome?.status === 'unknown' && getScenario() !== 'welcome-unknown' && trigger) {
+    session.welcome = { status: 'sent', messageId: trigger.id };
+    store.bots.get(session.botId).initializationError = null;
+  }
+  return session;
+}
+function initializeBot(store, botId) {
+  const record = findBot(store, botId, true);
+  let session = [...store.sessions.values()].filter(item => item.botId === botId && !item.archived && item.status !== 'unavailable').at(-1) || null;
+  try {
+    if (!session) {
+      if (getScenario() === 'welcome-no-session') reject('CLOUD_ERROR');
+      const environment = ensureEnvironment(store);
+      session = { id: opaque('sess'), botId, environmentId: environment.id, status: 'idle', archived: false, welcome: { status: 'pending', messageId: null } };
+      store.sessions.set(session.id, session); store.history.set(session.id, []);
+    }
+    if (session.welcome?.status === 'pending') {
+      if (getScenario() === 'welcome-pending') reject('CLOUD_ERROR');
+      if (getScenario() === 'welcome-rejected') reject('MODEL_UNAVAILABLE');
+      startRun(store, session, WELCOME_GUIDANCE, true);
+      if (getScenario() === 'welcome-unknown') {
+        session.welcome = { status: 'unknown', messageId: null };
+        reject('SEND_OUTCOME_UNKNOWN');
+      }
+      record.initializationError = null;
+    } else reconcileWelcome(store, session);
+  } catch (error) {
+    const code = error instanceof MockFault ? error.code : 'CLOUD_ERROR';
+    const [, message, retryable] = faults[code];
+    record.initializationError = { code, message, retryable };
+  }
+  return { session, ...(record.initializationError ? { initializationError: record.initializationError } : {}) };
+}
+
 function cancelRun(store, session) {
   let run = store.runs.get(session.id);
   if (run?.canceling) return;
@@ -281,7 +324,7 @@ function streamResponse(request, store, session, revision) {
       request.signal.addEventListener('abort', close, { once: true });
       if (request.signal.aborted) { close(); return; }
       // With no cursor, history is the initial catch-up; the UI upserts complete IDs.
-      for (const message of messages.slice(cursorIndex + 1)) {
+      for (const message of messages.slice(cursorIndex + 1).filter(item => !store.hiddenMessageIds.has(item.id))) {
         subscriber.push({ type: 'message.complete', sessionId: session.id, message }, message.id);
       }
       subscriber.push({ type: 'ready', sessionId: session.id });
@@ -366,13 +409,15 @@ export const handlers = [
     const existing = store.operations.get(body.operationId);
     if (existing) {
       if (existing.input !== JSON.stringify(body)) reject('INVALID_INPUT');
-      return reply({ bot: existing.bot }, 201, revision, true);
+      const session = [...store.sessions.values()].find(item => item.botId === existing.bot.id) || null;
+      const initializationError = store.bots.get(existing.bot.id).initializationError;
+      return reply({ bot: existing.bot, session, ...(initializationError ? { initializationError } : {}) }, 201, revision, true);
     }
-    const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: body.avatar.shape, color: body.avatar.color }, group: null };
+    const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: body.avatar.shape, color: body.avatar.color }, group: null, welcomeEnabled: true };
     store.bots.set(bot.id, { bot, archived: false });
     store.operations.set(body.operationId, { input: JSON.stringify(body), bot });
     if (getScenario() === 'create-unknown') reject('CREATE_OUTCOME_UNKNOWN');
-    return reply({ bot }, 201, revision, true);
+    return reply({ bot, ...initializeBot(store, bot.id) }, 201, revision, true);
   }),
   parameterRoute('post', '/api/bots/[^/?]+/group', async ({ request, id, store, revision }) => {
     const body = await jsonBody(request, ['group']);
@@ -430,24 +475,16 @@ export const handlers = [
   parameterRoute('get', '/api/bots/[^/?]+/session', ({ id, store, revision }) => {
     findBot(store, id, true);
     const session = [...store.sessions.values()].filter((item) => item.botId === id && !item.archived && item.status !== 'unavailable').at(-1) || null;
-    return reply({ session, cache: cache(store) }, 200, revision);
+    return reply({ session: reconcileWelcome(store, session), cache: cache(store) }, 200, revision);
   }),
   parameterRoute('post', '/api/bots/[^/?]+/session', async ({ request, id, store, revision }) => {
     await jsonBody(request, []);
     requireCurrent(revision);
-    findBot(store, id, true);
-    let session = [...store.sessions.values()].filter((item) => item.botId === id && !item.archived && item.status !== 'unavailable').at(-1);
-    if (!session) {
-      const environment = ensureEnvironment(store);
-      session = { id: opaque('sess'), botId: id, environmentId: environment.id, status: 'idle', archived: false };
-      store.sessions.set(session.id, session);
-      store.history.set(session.id, []);
-    }
-    return reply({ session }, 200, revision, true);
+    return reply(initializeBot(store, id), 200, revision, true);
   }),
   parameterRoute('get', '/api/sessions/[^/?]+/messages', ({ url, id, store, revision }) => {
-    const session = findSession(store, id);
-    const messages = store.history.get(id);
+    const session = reconcileWelcome(store, findSession(store, id));
+    const messages = store.history.get(id).filter(message => !store.hiddenMessageIds.has(message.id));
     const token = url.searchParams.get('page');
     return reply({ ...page(store, `history:${id}`, messages, token),
       latestEventId: token === null ? messages.at(-1)?.id || null : null,
@@ -462,12 +499,12 @@ export const handlers = [
     requireCurrent(revision);
     if (typeof text !== 'string' || !text.trim() || text.length > 100000) reject('INVALID_INPUT');
     const session = findSession(store, id, true);
-    if (session.status !== 'idle' || store.runs.has(id)) reject('SESSION_BUSY');
+    if (session.status !== 'idle' || store.runs.has(id) || ['pending', 'unknown'].includes(session.welcome?.status)) reject('SESSION_BUSY');
     const userMessage = startRun(store, session, text);
     if (getScenario() === 'send-unknown') reject('SEND_OUTCOME_UNKNOWN');
     return reply({ sessionId: id, userMessage }, 202, revision, true);
   }),
-  parameterRoute('get', '/api/sessions/[^/?]+', ({ id, store, revision }) => reply({ session: findSession(store, id) }, 200, revision)),
+  parameterRoute('get', '/api/sessions/[^/?]+', ({ id, store, revision }) => reply({ session: reconcileWelcome(store, findSession(store, id)) }, 200, revision)),
   parameterRoute('post', '/api/sessions/[^/?]+/cancel', async ({ request, id, store, revision }) => {
     await jsonBody(request, []);
     requireCurrent(revision);

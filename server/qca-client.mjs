@@ -6,7 +6,7 @@ const unknownCode = (operation) => ({
   createAgent: 'CREATE_OUTCOME_UNKNOWN', createSession: 'CREATE_OUTCOME_UNKNOWN',
   createEnvironment: 'ENVIRONMENT_CREATE_UNKNOWN', sendMessage: 'SEND_OUTCOME_UNKNOWN',
   cancelSession: 'CANCEL_OUTCOME_UNKNOWN', archiveAgent: 'DELETE_OUTCOME_UNKNOWN',
-  updateAgent: 'UPDATE_OUTCOME_UNKNOWN',
+  updateAgent: 'UPDATE_OUTCOME_UNKNOWN', updateSession: 'UPDATE_OUTCOME_UNKNOWN',
 })[operation];
 
 function segment(value) {
@@ -119,8 +119,10 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       return request('/sessions' + pagination(page, { agent_id: agentId, order: 'desc', include_archived: String(includeArchived === true) }),
         { resource: 'session' });
     },
-    createSession: (agentId, environmentId) => request('/sessions', { operation: 'createSession', resource: 'session', method: 'POST',
-      input: { agent: agentId, environment_id: environmentId } }),
+    createSession: (agentId, environmentId, metadata) => request('/sessions', { operation: 'createSession', resource: 'session', method: 'POST',
+      input: { agent: agentId, environment_id: environmentId, ...(metadata ? { metadata } : {}) } }),
+    updateSessionMetadata: (id, metadata) => request('/sessions/' + segment(id),
+      { operation: 'updateSession', resource: 'session', method: 'POST', input: { metadata } }),
     getSession: async (id) => request('/sessions/' + segment(id), { resource: 'session' }),
     listEvents: async (sessionId, page) => request('/sessions/' + segment(sessionId) + '/events' + pagination(page, { order: 'desc' }),
       { resource: 'session' }),

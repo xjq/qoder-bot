@@ -16,14 +16,20 @@ function projectBot(value) {
   return { id: string(value.id), name: value.name,
     avatar: object(avatar) && SHAPES.includes(avatar.shape) && COLORS.includes(avatar.color)
       ? { shape: avatar.shape, color: avatar.color } : { shape: 'star', color: 'blue' },
-    group: normalizeBotGroup(value.group) };
+    group: normalizeBotGroup(value.group), ...(value.welcomeEnabled === true ? { welcomeEnabled: true } : {}) };
 }
 function projectSession(value) {
   if (!object(value)) throw new AppError('CACHE_ERROR');
   const status = value.status === 'idle' ? 'idle'
     : ['running', 'rescheduling'].includes(value.status) ? 'running' : 'unavailable';
+  const welcome = value.welcome;
+  if (welcome !== undefined && (!object(welcome) || !['pending', 'unknown', 'sent'].includes(welcome.status)
+    || (welcome.status === 'sent' ? typeof welcome.messageId !== 'string' || !welcome.messageId : welcome.messageId !== null))) {
+    throw new AppError('CACHE_ERROR');
+  }
   return { id: string(value.id), botId: string(value.botId), environmentId: string(value.environmentId),
-    status, archived: value.archived === true };
+    status, archived: value.archived === true,
+    ...(welcome ? { welcome: { status: welcome.status, messageId: welcome.messageId } } : {}) };
 }
 function projectMessage(value) {
   if (!object(value) || !['user', 'assistant'].includes(value.role) || typeof value.text !== 'string') {

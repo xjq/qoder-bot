@@ -32,6 +32,79 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('会话 hook', () => {
+  it.each(['history', 'stream'])('欢迎%s未知结果停止连接后，只读核对可恢复订阅及发送', async source => {
+    let failed = source === 'history';
+    let welcome = { status: 'unknown', messageId: null };
+    const previous = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url, options = {}) => {
+      if (failed && new URL(url).pathname.endsWith('/messages') && options.method === 'GET') {
+        return json({ error: { code: 'SEND_OUTCOME_UNKNOWN', message: '初始化结果待确认', retryable: false } }, 502);
+      }
+      const response = await previous(url, options);
+      if (options.method === 'GET' && !new URL(url).pathname.endsWith('/stream')) {
+        const body = await response.json(); return json({ ...body, session: { ...body.session, welcome } });
+      }
+      return response;
+    });
+    const initial = { ...session, welcome };
+    const { result } = renderHook(() => useChatSession(initial, 'r'));
+    if (source === 'stream') {
+      await waitFor(() => expect(result.current.connection).toBe('ready'));
+      act(() => push({ type: 'error', error: { code: 'SEND_OUTCOME_UNKNOWN', message: '初始化结果待确认', retryable: false } }));
+    }
+    await waitFor(() => expect(result.current.connection).toBe('error'));
+    act(() => result.current.setDraft('欢迎恢复后继续聊天'));
+    failed = false;
+    welcome = { status: 'sent', messageId: 'auto-id' };
+    await act(() => result.current.resync());
+    await waitFor(() => expect(result.current.connection).toBe('ready'));
+    expect(controllers).toHaveLength(source === 'history' ? 1 : 2);
+    await act(() => result.current.send());
+    expect(result.current.messages).toContainEqual(expect.objectContaining({ role: 'user', text: '欢迎恢复后继续聊天' }));
+  });
+  it.each(['pending', 'unknown'])('欢迎%s禁止直接send，只读resync更新welcome，不依赖props改变', async status => {
+    let welcome = { status, messageId: null };
+    const previous = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url, options = {}) => {
+      const response = await previous(url, options);
+      if (options.method === 'GET' && !new URL(url).pathname.endsWith('/stream')) {
+        const body = await response.json();
+        return json({ ...body, session: { ...body.session, welcome } });
+      }
+      return response;
+    });
+    const unchanged = { ...session, welcome };
+    const { result } = renderHook(() => useChatSession(unchanged, 'r'));
+    await waitFor(() => expect(result.current.connection).toBe('ready'));
+    act(() => result.current.setDraft('正常用户消息'));
+    await act(() => result.current.send());
+    expect(requests.filter(request => request.options.method === 'POST')).toHaveLength(0);
+    welcome = { status: 'sent', messageId: 'auto-id' };
+    await act(() => result.current.resync());
+    expect(result.current.welcome).toEqual(welcome);
+    await act(() => result.current.send());
+    expect(result.current.messages[0]).toMatchObject({ role: 'user', text: '正常用户消息' });
+    expect(controllers).toHaveLength(1);
+  });
+  it('unknown欢迎不能被较旧pending历史降级；核对仍保持禁发', async () => {
+    let welcome = { status: 'unknown', messageId: 'auto-id' };
+    const previous = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url, options = {}) => {
+      const response = await previous(url, options);
+      if (options.method === 'GET' && !new URL(url).pathname.endsWith('/stream')) {
+        const body = await response.json(); return json({ ...body, session: { ...body.session, welcome } });
+      }
+      return response;
+    });
+    const { result } = renderHook(() => useChatSession({ ...session, welcome }, 'r'));
+    await waitFor(() => expect(result.current.connection).toBe('ready'));
+    welcome = { status: 'pending', messageId: null };
+    await act(() => result.current.resync());
+    expect(result.current.welcome.status).toBe('unknown');
+    act(() => result.current.setDraft('不能发送'));
+    await act(() => result.current.send());
+    expect(requests.filter(request => request.options.method === 'POST')).toHaveLength(0);
+  });
   it('ready前禁发，建立订阅后同步实时状态', async () => {
     autoReady = false;
     const { result } = renderHook(() => useChatSession(session, 'r'));

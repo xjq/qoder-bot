@@ -2,9 +2,9 @@
 
 本文件是本地接口格式的唯一文档来源。产品总览、功能索引与开发约束统一见 [AGENTS.md](../AGENTS.md)，功能语义按索引读取各功能文档；调用端与实现约束见 [前端开发](./frontend.md)、[后端开发](./backend.md)。修改契约时同步调用端与各端独立测试 fixture，不在其它文档维护契约副本。
 
-## 共同接口契约 v7
+## 共同接口契约 v8
 
-这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v7增加 Bot 分组字段、归属更新接口和对应错误码，保留 v6 凭据保存、启动恢复和断开生命周期及既有 SSE 格式；旧日期实测记录不代表 v7 已验收。
+这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v8增加 Bot 创建后的自动云会话/欢迎初始化、部分成功响应与可选 Session.welcome 状态；保留分组、凭据生命周期及既有 SSE 帧格式。旧日期实测记录不代表 v8 已验收。
 
 ### 对象与错误
 
@@ -18,6 +18,10 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 ```
 
 `role` 只为 `user | assistant`，首版消息按纯文本安全渲染；`createdAt` 可为 ISO 字符串或 null。ID 与分页令牌均为不透明字符串，不能按字典序排序。`status`归一化为idle/running/unavailable，云rescheduling映射running、terminated映射unavailable，归档由独立布尔值表达；删除活动检查直接使用云原始status，不依赖缓存归一化值。
+
+`Bot.welcomeEnabled` 为可选的 `true`：新建 Agent 的云 metadata 用字符串 `qoderbot_welcome_v1:'enabled'` 标记该 Bot 使用自动欢迎流程；旧 Bot 缺失该字段。即使 Session 创建失败，刷新列表仍可区分初始化恢复入口，GET 本身不创建资源或发引导。Session 的同名云 metadata 值是 JSON 编码字符串（符合最多 512 字符的平面字符串 metadata），不是嵌套对象；后端解析投影为下述本地对象，不透传原始 metadata。会话 metadata 另保存初始展示名 `qoderbot_welcome_name`，发送前在标记内记录实际引导的 SHA-256 `promptHash`，用于响应丢失后的只读核对；二者都不向 UI 返回，也不是 PAT 指纹。
+
+`Session.welcome` 仅在带受控欢迎标记的会话上出现，格式为 `{status:'pending'|'unknown'|'sent',messageId:string|null}`。`pending` 可由用户重试初始化，`unknown` 只核对不重发，两者禁止普通消息发送；`sent` 的 messageId 是已接受的自动引导真实云事件 ID，不是欢迎回复 ID。未知发送通过完整云历史核对后可恢复为 sent；无标记的旧会话不补发。HTTP 历史与缓存不包含该引导消息，SSE 将其完整事件转换成 cursor，保留恢复游标；后续同文本不同 ID 的用户消息不隐藏。
 
 `Bot.group` 为 `{id,name}` 或 `null`；`null` 表示内置未分组。输入分组 ID 为 UUID，名称 trim 后 1–50 个 Unicode 字符，不含控制字符，不能为保留名称“未分组”；不接受额外字段。新 Bot 的云 `description` 为 `JSON.stringify({shape,color,group:null})`，既有组写入同一对象的 `group` 字段。旧描述缺失或非法 group 读取为 null，头像读取规则不变；description 不向 UI 返回。分组仅由未归档成员的描述汇总，没有独立组资源或空组创建接口；未完成列表分页不能把未发现的组当作删除。
 
@@ -37,13 +41,13 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | DELETE `/api/config` | 无 | 204，响应头 `X-QoderBot-Revision` | 幂等断开：清空内存及凭据表PAT、失效候选/恢复、取消请求/流并关闭业务库；保留业务SQLite文件及云资源，凭据删除失败CACHE_ERROR且不能返回204 |
 | POST `/api/environment/default` | `{}` | 200 `{environment:{id,name}}` | 已验证配置下每次界面启动检测qoder-bot-env，缺失则创建；不提供选择器 |
 | GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache}` | 查询云端并更新对应PAT缓存；临时失败可返回明确标记stale的缓存页 |
-| POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=[]；不接受创建时指定分组，不创建Session |
+| POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot,session:Session|null,initializationError?:{code,message,retryable}}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=[]；自动初始化云Session与欢迎语，初始化失败仍保留已确认Bot并返回部分成功；不接受创建时指定分组 |
 | GET `/api/bots/:botId` | 无 | 200 `{bot:Bot,archived:boolean}` | 精确查询云Agent归档状态，含已归档对象；不用列表缺失或旧缓存代替确认 |
 | DELETE `/api/bots/:botId` | `{}` | 200 `{botId,archived:true}` | 用户确认后检查全部会话空闲，再归档Agent；BOT_BUSY拒绝，保留历史，不cancel |
 | POST `/api/bots/:botId/group` | `{group:{id,name}\|null}` | 200 `{bot:Bot}` | 精确读取未归档Agent，以current version仅更新description中的group；同组无写，云确认才更新缓存，允许运行中移动且不改Session |
 | POST `/api/bots/:botId/group/check` | `{group:{id,name}\|null}` | 200 `{bot:Bot,archived:boolean,confirmed:boolean}` | 只读精确查询云Agent，以本进程当前Bot最近归属更新观察的基准version与原始group字段判定；无观察、版本不足、原group非法或核对时缓存代次变化时confirmed:false；不发云写 |
 | GET `/api/bots/:botId/session` | 无 | 200 `{session:Session|null,cache}` | 云端恢复最新创建的非归档可用会话；Bot已归档报410，不静默创建替代；没有为null |
-| POST `/api/bots/:botId/session` | `{}` | 200 `{session:Session}` | 先复用既有会话及原环境；没有才在qoder-bot-env创建，不接受前端environmentId |
+| POST `/api/bots/:botId/session` | `{}` | 200 `{session:Session,initializationError?:{code,message,retryable}}` | 复用既有会话及原环境；没有才在qoder-bot-env创建并初始化欢迎；带pending标记的会话可重试，unknown只核对不重发；不接受前端environmentId |
 | GET `/api/sessions/:sessionId/messages?page=…` | 可选 page | 200 `{items:[Message],nextPage,latestEventId:string|null,session:Session,cache}` | 上游每页100个事件、desc读取；本页消息转换为时间顺序；latestEventId只由首页最近完整原始事件决定，旧页不覆盖它 |
 | GET `/api/sessions/:sessionId/stream` | 可选 `Last-Event-ID` 头 | 200 `text/event-stream` | 本地归一化事件，下述规则；401/404 在写头前返回 JSON |
 | POST `/api/sessions/:sessionId/messages` | `{text:string}` | 202 `{sessionId,userMessage:Message}` | 仅空闲且无取消在途时发送；202只是接收，按真实事件ID与SSE去重 |
@@ -78,7 +82,7 @@ data: {"type":"message.complete","sessionId":"sess_demo","message":{"id":"evt_an
 帧以两个换行结束。15秒无数据时写心跳注释，不转成 UI 消息。
 
 生命周期固定：
-1. 页面启动先GET config并显示自动恢复等待/失败重试GET入口；后端读取已存PAT只读验证和同步，不产生云写操作。已连接后独立POST environment/default检测/缺失创建qoder-bot-env，不显示环境选择；手动POST config仍先确保默认环境再保存PAT、激活。选择Bot先GET复用原Session及原环境；无会话仅显示“开始对话”，用户点击后POST空JSON，由后端默认环境创建。
+1. 页面启动先GET config并显示自动恢复等待/失败重试GET入口；后端读取已存PAT只读验证和同步，不产生云写操作。已连接后独立POST environment/default检测/缺失创建qoder-bot-env，不显示环境选择；手动POST config仍先确保默认环境再保存PAT、激活。选择Bot先GET复用原Session及原环境，不产生云写。创建Bot的POST在确认Agent后自动创建Session和欢迎引导，直接进入聊天；部分失败保留Bot并显示初始化重试/核对。旧Bot无会话仍可显式POST开始，已存在无标记会话不补发欢迎。
 2. 获取首页历史与最近完整 `latestEventId` → 打开 fetch SSE，携带此 `Last-Event-ID` → 收到 `ready` 才允许发送。后台在写本地 ready 前确认上游响应成功，不把本地响应头写出当作云端已订阅。
 3. 空历史没有恢复游标时：先建立并缓冲上游流，再重查历史补齐建连前后的窗口，按完整事件 ID 合并后发送 ready；缓冲队列设 1 MiB 上限，溢出关闭并要求重同步，不能无限积压。
 4. 连接断开后保留最终消息，清空未完成 delta 气泡，从最近成功处理的完整事件 ID 重连（1、2、4、8、15秒封顶，切 Bot/卸载即取消）。有在途delta消息时保存其start之前的完整事件ID作为恢复锚点，直到final complete；即使其间收到其他完整事件，重连仍从此锚点重建临时全文。无完整游标时重走补齐流程；失效游标400/404先刷新Session和首页历史，再重新订阅，不自动新建会话。

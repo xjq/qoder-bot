@@ -22,7 +22,82 @@ const refreshConfig = async () => {
   } finally { server.events.removeListener('response:mocked', observe); }
 };
 
+async function mockCreate(name = '欢迎测试') {
+  await userEvent.type(await screen.findByLabelText('Qoder PAT'), 'demo-pat-a');
+  await userEvent.click(screen.getByRole('button', { name: '连接' }));
+  await userEvent.click(await screen.findByRole('button', { name: '新建 Bot' }));
+  await userEvent.type(screen.getByLabelText('Bot名字'), name);
+  await userEvent.click(screen.getByRole('button', { name: '创建', exact: true }));
+}
+
 describe('真实组件与MSW模拟服务', () => {
+  it('电影大师欢迎包含名称相关的电影提问示例，不显示内部前缀或引导', async () => {
+    render(<App />); await mockCreate('电影大师');
+    await screen.findByText(/你好，我是电影大师/);
+    expect(await screen.findByText(/我想找一部爱情电影/)).toBeInTheDocument();
+    expect(screen.getByText(/适合周末看的悬疑片/)).toBeInTheDocument();
+    expect(screen.getByText(/介绍《星际穿越》的剧情和看点/)).toBeInTheDocument();
+    expect(screen.queryByText(/qoderbot_/)).toBeNull();
+    expect(screen.queryByText('请主动介绍自己并给出欢迎引导')).toBeNull();
+  });
+  it('创建返回会话，欢迎assistant经历史和SSE展示，自动引导按ID过滤而同文用户消息保留', async () => {
+    const posts = [];
+    const observe = ({ request }) => { if (request.method === 'POST') posts.push(new URL(request.url).pathname); };
+    server.events.on('request:start', observe);
+    try {
+      render(<App />); await mockCreate();
+      expect(screen.queryByRole('button', { name: '开始对话' })).toBeNull();
+      await screen.findByText(/你好，我是欢迎测试/);
+      expect(screen.getByText(/把这段文字整理成三条要点/)).toBeInTheDocument();
+      expect(screen.getByText(/为周末出行安排一个两天计划/)).toBeInTheDocument();
+      expect(screen.getByText(/把这个概念讲给初学者/)).toBeInTheDocument();
+      expect(screen.queryByText('请主动介绍自己并给出欢迎引导')).toBeNull();
+      const input = screen.getByRole('textbox', { name: '消息' });
+      await waitFor(() => expect(input).not.toBeDisabled());
+      await userEvent.type(input, '请主动介绍自己并给出欢迎引导{Enter}');
+      expect(await screen.findByText('请主动介绍自己并给出欢迎引导')).toBeInTheDocument();
+      await screen.findByText('这是一条合成回复。不会调用任何云服务。');
+      await userEvent.click(screen.getByRole('button', { name: '打开 Bot 星星助手 A' }));
+      await userEvent.click(screen.getByRole('button', { name: '打开 Bot 欢迎测试' }));
+      await screen.findByText('请主动介绍自己并给出欢迎引导');
+      expect(posts.filter(path => path.endsWith('/session'))).toHaveLength(0);
+      expect(posts.filter(path => path === '/api/bots')).toHaveLength(1);
+    } finally { server.events.removeListener('request:start', observe); }
+  });
+  it('整页重挂载后无Session的新Bot仍使用初始化恢复而非开始按钮', async () => {
+    resetMockState('welcome-no-session');
+    const page = render(<App />); await mockCreate();
+    await screen.findByRole('button', { name: '重试欢迎初始化' });
+    page.unmount();
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: '加载更多 Bot' }));
+    await userEvent.click(await screen.findByRole('button', { name: '打开 Bot 欢迎测试' }));
+    expect(await screen.findByRole('button', { name: '重试欢迎初始化' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '开始对话' })).toBeNull();
+  });
+  it.each(['welcome-pending', 'welcome-no-session', 'welcome-unknown', 'welcome-rejected'])('模拟%s恢复当前Bot，不重复创建', async scenario => {
+    resetMockState(scenario);
+    const posts = [];
+    const observe = ({ request }) => { if (request.method === 'POST') posts.push(new URL(request.url).pathname); };
+    server.events.on('request:start', observe);
+    try {
+      render(<App />); await mockCreate();
+      const readonly = scenario === 'welcome-unknown';
+      const button = await screen.findByRole('button', { name: readonly ? '核对欢迎状态' : '重试欢迎初始化' });
+      expect(screen.queryByRole('button', { name: '开始对话' })).toBeNull();
+      const input = screen.queryByRole('textbox', { name: '消息' });
+      if (input) expect(input).toBeDisabled();
+      setScenario('normal');
+      await userEvent.click(button);
+      await screen.findByText(/你好，我是欢迎测试/);
+      expect(screen.getByText(/把这段文字整理成三条要点/)).toBeInTheDocument();
+      expect(screen.getByText(/为周末出行安排一个两天计划/)).toBeInTheDocument();
+      expect(screen.getByText(/把这个概念讲给初学者/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+      expect(posts.filter(path => path === '/api/bots')).toHaveLength(1);
+      expect(posts.filter(path => path.endsWith('/session'))).toHaveLength(readonly ? 0 : 1);
+    } finally { server.events.removeListener('request:start', observe); }
+  });
   it('同修订配置初始化重读保留选中会话、草稿与列表，不关闭现有消息流', async () => {
     const streams = [];
     const observe = ({ request }) => { if (new URL(request.url).pathname.endsWith('/stream')) streams.push(request); };

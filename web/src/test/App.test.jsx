@@ -66,6 +66,206 @@ async function openBotAction(action = '删除 Bot') {
   return within(screen.getByRole('menu')).getByRole('menuitem', { name: action, exact: true });
 }
 
+async function createWelcomeBot() {
+  await userEvent.click(screen.getByRole('button', { name: '新建 Bot' }));
+  await userEvent.type(screen.getByLabelText('Bot名字'), '欢迎助手');
+  await userEvent.click(screen.getByRole('button', { name: '创建', exact: true }));
+  await screen.findByRole('button', { name: '打开 Bot 欢迎助手' });
+}
+
+function welcomeBackend({ status = 'sent', noSession = false, retryable = true, code = 'CLOUD_ERROR', lateGet } = {}) {
+  const previous = globalThis.fetch;
+  const bot = { id: 'new', name: '欢迎助手', avatar: { shape: 'star', color: 'blue' } };
+  let latest = noSession ? null : { ...session, botId: 'new', welcome: { status, messageId: status === 'sent' ? 'auto-id' : null } };
+  let initializationError = status === 'sent' && !noSession ? undefined : { code, message: '欢迎初始化暂时不可用', retryable };
+  vi.stubGlobal('fetch', (url, options = {}) => {
+    const path = new URL(url).pathname;
+    const method = options.method || 'GET';
+    if (path === '/api/bots' && method === 'POST') {
+      requests.push({ path, method, signal: options.signal }); botList.push(bot);
+      return Promise.resolve(json({ bot, session: latest, initializationError }, 201));
+    }
+    if (path === '/api/bots/new/session') {
+      requests.push({ path, method, signal: options.signal, body: options.body && JSON.parse(options.body) });
+      if (method === 'GET' && lateGet) return lateGet();
+      if (method === 'POST') { latest = { ...session, botId: 'new', welcome: { status: 'sent', messageId: 'auto-id' } }; initializationError = undefined; }
+      return Promise.resolve(json({ session: latest, initializationError }));
+    }
+    if (path === '/api/sessions/s' || (path.endsWith('/messages') && method === 'GET')) {
+      requests.push({ path, method, signal: options.signal });
+      return Promise.resolve(json(path.endsWith('/messages') ? {
+        session: latest || session, items: latest?.welcome.status === 'sent' ? [{ id: 'welcome-answer', sessionId: 's', role: 'assistant', text: '欢迎，我可以帮你什么？', createdAt: null }] : [],
+        nextPage: null, latestEventId: null, cache: { source: 'cloud', stale: false, syncedAt: null },
+      } : { session: latest || session }));
+    }
+    return previous(url, options);
+  });
+  return { confirm() { latest = { ...session, botId: 'new', welcome: { status: 'sent', messageId: 'auto-id' } }; initializationError = undefined; } };
+}
+
+describe('创建后的欢迎初始化', () => {
+  it('pending明确拒绝后可显式重试，不把禁止自动重试当作禁止恢复', async () => {
+    welcomeBackend({ status: 'pending', retryable: false });
+    render(<App />); await connect(); await createWelcomeBot();
+    await userEvent.click(await screen.findByRole('button', { name: '重试欢迎初始化' }));
+    expect(await screen.findByText('欢迎，我可以帮你什么？')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    expect(requests.filter(r => r.path === '/api/bots' && r.method === 'POST')).toHaveLength(1);
+  });
+  it('重试在途观察unknown后，明确拒绝的pending回退仍允许再次恢复', async () => {
+    welcomeBackend({ status: 'pending' });
+    const previous = globalThis.fetch;
+    let resolveStatus, resolveRetry;
+    let holdStatus = true;
+    vi.stubGlobal('fetch', (url, options = {}) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/sessions/s' && holdStatus) {
+        holdStatus = false;
+        return new Promise(resolve => { resolveStatus = resolve; });
+      }
+      if (path === '/api/bots/new/session' && options.method === 'POST') {
+        return new Promise(resolve => { resolveRetry = resolve; });
+      }
+      return previous(url, options);
+    });
+    render(<App />); await connect(); await createWelcomeBot();
+    await waitFor(() => expect(resolveStatus).toBeTypeOf('function'));
+    await userEvent.click(await screen.findByRole('button', { name: '重试欢迎初始化' }));
+    await waitFor(() => expect(resolveRetry).toBeTypeOf('function'));
+    await act(async () => resolveStatus(json({ session: { ...session, botId: 'new', welcome: { status: 'unknown', messageId: null } } })));
+    await screen.findByRole('button', { name: '正在恢复欢迎状态' });
+    await act(async () => resolveRetry(json({ session: { ...session, botId: 'new', welcome: { status: 'pending', messageId: null } }, initializationError: { code: 'MODEL_UNAVAILABLE', message: '模型已明确拒绝', retryable: false } })));
+    expect(await screen.findByRole('button', { name: '重试欢迎初始化' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+  });
+  it.each(['empty', 'error'])('创建直接进入欢迎会话，迟到%s GET不得覆盖成功，正常用户消息保留', async mode => {
+    let release;
+    welcomeBackend({ lateGet: () => new Promise(resolve => { release = resolve; }) });
+    render(<App />); await connect(); await createWelcomeBot();
+    expect(await screen.findByText('欢迎，我可以帮你什么？')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '开始对话' })).toBeNull();
+    await act(async () => release(mode === 'empty' ? json({ session: null }) : json({ error: { code: 'CLOUD_ERROR', retryable: true } }, 502)));
+    expect(screen.getByText('欢迎，我可以帮你什么？')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '请主动介绍自己并给出欢迎引导{Enter}');
+    expect(await screen.findByText('请主动介绍自己并给出欢迎引导')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 欢迎助手' }));
+    expect(requests.filter(r => r.method === 'POST' && r.path.endsWith('/session'))).toHaveLength(0);
+    expect(requests.filter(r => r.method === 'POST' && r.path === '/api/bots')).toHaveLength(1);
+  });
+  it.each([false, true])('部分失败保留Bot，%s无会话时使用初始化重试而非重新创建', async noSession => {
+    welcomeBackend({ status: 'pending', noSession });
+    render(<App />); await connect(); await createWelcomeBot();
+    expect(await screen.findByText(/Bot已创建.*欢迎初始化/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '开始对话' })).toBeNull();
+    if (!noSession) expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+    await userEvent.click(await screen.findByRole('button', { name: '重试欢迎初始化' }));
+    expect(await screen.findByText('欢迎，我可以帮你什么？')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    expect(requests.filter(r => r.path === '/api/bots' && r.method === 'POST')).toHaveLength(1);
+    expect(requests.filter(r => r.path === '/api/bots/new/session' && r.method === 'POST')).toHaveLength(1);
+  });
+  it.each(['unknown'])('%s非retryable只读核对，hook历史/状态更新解除禁发且不重启流', async status => {
+    const backend = welcomeBackend({ status, retryable: false });
+    render(<App />); await connect(); await createWelcomeBot();
+    expect(await screen.findByRole('button', { name: '核对欢迎状态' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+    backend.confirm();
+    await userEvent.click(screen.getByRole('button', { name: '核对欢迎状态' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    expect(screen.queryByRole('button', { name: '核对欢迎状态' })).toBeNull();
+    expect(requests.filter(r => r.method === 'POST' && r.path.endsWith('/session'))).toHaveLength(0);
+    expect(requests.filter(r => r.path.endsWith('/stream'))).toHaveLength(1);
+  });
+  it('刷新选择unknown会话显示只读恢复提示，不自动初始化', async () => {
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url, options = {}) => {
+      const response = await original(url, options);
+      const path = new URL(url).pathname;
+      if (path === '/api/bots/a/session' || path === '/api/sessions/s' || path.endsWith('/messages')) {
+        const body = await response.json();
+        return json({ ...body, session: { ...session, welcome: { status: 'unknown', messageId: 'auto-id' } } });
+      }
+      return response;
+    });
+    render(<App />); await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await screen.findByRole('button', { name: '核对欢迎状态' });
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: '核对欢迎状态' }));
+    expect(requests.filter(r => r.method === 'POST' && /\/(session|messages)$/.test(r.path))).toHaveLength(0);
+  });
+  it.each([false, true])('欢迎结果未知在只读核对网络失败后仍不提供重发（无会话%s）', async noSession => {
+    welcomeBackend({ status: noSession ? 'pending' : 'unknown', noSession, retryable: false, code: noSession ? 'CREATE_OUTCOME_UNKNOWN' : 'SEND_OUTCOME_UNKNOWN' });
+    const previous = globalThis.fetch;
+    let failCheck = false;
+    vi.stubGlobal('fetch', (url, options = {}) => {
+      if (failCheck && new URL(url).pathname === '/api/bots/new/session' && options.method === 'GET') throw new TypeError('offline');
+      return previous(url, options);
+    });
+    render(<App />); await connect(); await createWelcomeBot();
+    await waitFor(() => expect(screen.getByRole('button', { name: '核对欢迎状态' })).not.toBeDisabled());
+    failCheck = true;
+    await userEvent.click(screen.getByRole('button', { name: '核对欢迎状态' }));
+    expect(await screen.findByRole('button', { name: '核对欢迎状态' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重试欢迎初始化' })).toBeNull();
+    expect(requests.filter(r => r.method === 'POST' && r.path.endsWith('/session'))).toHaveLength(0);
+  });
+  it('unknown欢迎不会被迟到pending GET降级为可重发', async () => {
+    let release;
+    welcomeBackend({ status: 'unknown', lateGet: () => new Promise(resolve => { release = resolve; }) });
+    render(<App />); await connect(); await createWelcomeBot();
+    await screen.findByRole('textbox', { name: '消息' });
+    await act(async () => release(json({ session: { ...session, botId: 'new', welcome: { status: 'pending', messageId: null } } })));
+    expect(await screen.findByRole('button', { name: '核对欢迎状态' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重试欢迎初始化' })).toBeNull();
+  });
+  it('更换revision清空初始化状态，迟到重试不能污染新凭据视图', async () => {
+    welcomeBackend({ status: 'pending', noSession: true });
+    const previous = globalThis.fetch;
+    let release; let retrySignal;
+    vi.stubGlobal('fetch', (url, options = {}) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/bots/new/session' && options.method === 'POST') {
+        retrySignal = options.signal; return new Promise(resolve => { release = resolve; });
+      }
+      if (path === '/api/config' && options.method === 'POST') {
+        return Promise.resolve(new Response(JSON.stringify({ configured: true, revision: 'r2', sync: { status: 'ready', lastSyncedAt: null } }), { headers: { 'Content-Type': 'application/json' } }));
+      }
+      return previous(url, options);
+    });
+    configured = true;
+    render(<App />); await screen.findByRole('button', { name: '新建 Bot' }); await createWelcomeBot();
+    await userEvent.click(await screen.findByRole('button', { name: '重试欢迎初始化' }));
+    await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
+    await userEvent.type(screen.getByLabelText('Qoder PAT'), 'demo-pat-b');
+    await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
+    await waitFor(() => expect(retrySignal.aborted).toBe(true));
+    await act(async () => release(json({ session: { ...session, botId: 'new', welcome: { status: 'sent', messageId: 'auto-id' } } })));
+    expect(screen.queryByRole('textbox', { name: '消息' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '重试欢迎初始化' })).toBeNull();
+  });
+  it('切Bot后忽略迟到初始化结果并中止旧请求', async () => {
+    welcomeBackend({ status: 'pending', noSession: true });
+    const previous = globalThis.fetch;
+    let release; let retrySignal;
+    vi.stubGlobal('fetch', (url, options = {}) => {
+      if (new URL(url).pathname === '/api/bots/new/session' && options.method === 'POST') {
+        retrySignal = options.signal;
+        return new Promise(resolve => { release = resolve; });
+      }
+      return previous(url, options);
+    });
+    render(<App />); await connect(); await createWelcomeBot();
+    await userEvent.click(await screen.findByRole('button', { name: '重试欢迎初始化' }));
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    expect(retrySignal.aborted).toBe(true);
+    await act(async () => release(json({ session: { ...session, botId: 'new', welcome: { status: 'sent', messageId: 'auto-id' } } })));
+    expect(screen.queryByText('欢迎，我可以帮你什么？')).toBeNull();
+  });
+});
+
 describe('完整前端流程', () => {
   it('自动恢复检查等待期间不展示PAT表单，完成后直接进入已有Bot', async () => {
     let release;

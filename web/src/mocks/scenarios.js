@@ -5,6 +5,7 @@ export const SCENARIOS = Object.freeze([
   'environment-unavailable', 'environment-create-unknown', 'model-unavailable',
   'context-window-unsupported', 'create-unknown', 'delete-unknown',
   'send-unknown', 'cancel-unknown', 'session-unavailable',
+  'welcome-pending', 'welcome-no-session', 'welcome-unknown', 'welcome-rejected',
 ]);
 
 let currentScenario = 'normal';

@@ -32,6 +32,7 @@ test('all JSON endpoints prohibit caching and business responses retain the capt
     await checked('/api/sessions/sess_demo/cancel', { method: 'POST', body: {}, revision });
     await checked('/api/sessions/sess_demo', { revision });
     await checked('/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'headers' }, revision }, 202);
+    cloud.sessions.find(session => session.id === created.data.session.id).status = 'idle';
     await checked(`/api/bots/${created.data.bot.id}`, { method: 'DELETE', body: {}, revision });
     const disconnected = await checked('/api/config', { method: 'DELETE' }, 204);
     assert.equal(typeof disconnected.headers.get('x-qoderbot-revision'), 'string');

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { readPageParameter, validateObject } from '../security.mjs';
+import { errorEnvelope } from '../errors.mjs';
 
 export function createBotsRouter({ business, botService, sessionService }) {
   const router = Router();
@@ -7,7 +8,16 @@ export function createBotsRouter({ business, botService, sessionService }) {
     res.json(await botService.listBots(req.context, readPageParameter(req)));
   });
   router.post('/', business, async (req, res) => {
-    res.status(201).json(await botService.createBot(req.context, req.body));
+    const { bot } = await botService.createBot(req.context, req.body);
+    let initialization;
+    try { initialization = await sessionService.startSession(req.context, bot.id); }
+    catch (error) {
+      req.context.assertCurrent();
+      if (error.code === 'PAT_INVALID' || error.code === 'PAT_REQUIRED') throw error;
+      initialization = { session: null, initializationError: errorEnvelope(error).error };
+    }
+    req.context.assertCurrent();
+    res.status(201).json({ bot, ...initialization });
   });
   router.get('/:botId', business, async (req, res) => {
     res.json(await botService.getBotState(req.context, req.params.botId));

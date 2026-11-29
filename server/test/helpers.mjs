@@ -101,7 +101,7 @@ export function mockCloud() {
     agents: [cloudAgent()], sessions: [cloudSession()], events: new Map([['sess_demo', []]]),
     environments: [{ id: 'env_default', type: 'environment', name: 'qoder-bot-env', config: { type: 'cloud' }, archived_at: null, created_at: '2026-01-01T00:00:00Z' }],
     models: [{ id: 'auto', type: 'model', display_name: 'Auto', is_enabled: true, max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] }],
-    calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0,
+    calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0, metadataSequence: 0,
   };
   const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
   const error = (status, message = 'TEST ONLY upstream secret must not escape') => json({ error: { type: 'api_error', message } }, status);
@@ -157,6 +157,7 @@ export function mockCloud() {
     }
     if (path === '/agents' && method === 'GET') return page(state.agents.filter(agent => !agent.archived_at), url);
     if (path === '/agents' && method === 'POST') {
+      if (Object.values(body.metadata ?? {}).some(value => typeof value !== 'string' || [...value].length > 512)) return error(400);
       const key = `${headers.get('authorization')}:${headers.get('idempotency-key')}`;
       if (state.idempotency.has(key)) return json(state.idempotency.get(key));
       const agent = cloudAgent(`agent_${state.agents.length + 1}`, body);
@@ -184,7 +185,9 @@ export function mockCloud() {
       return page(items, url);
     }
     if (path === '/sessions' && method === 'POST') {
-      const session = cloudSession(`sess_${state.sessions.length + 1}`, body.agent, { environment_id: body.environment_id });
+      if (Object.values(body.metadata ?? {}).some(value => typeof value !== 'string' || [...value].length > 512)) return error(400);
+      const agent = state.agents.find(item => item.id === body.agent);
+      const session = cloudSession(`sess_${state.sessions.length + 1}`, body.agent, { agent: structuredClone(agent), environment_id: body.environment_id, metadata: structuredClone(body.metadata ?? {}) });
       state.sessions.push(session); state.events.set(session.id, []); return json(session);
     }
     const sessionMatch = path.match(/^\/sessions\/([^/]+)(\/events\/stream|\/events|\/cancel)?$/);
@@ -194,6 +197,15 @@ export function mockCloud() {
       if (!session) return error(404);
       const suffix = sessionMatch[2] ?? '';
       if (method === 'GET' && !suffix) return json(session);
+      if (method === 'POST' && !suffix) {
+        if (session.archived_at || Object.keys(body).some(key => key !== 'metadata')
+          || Object.values(body.metadata ?? {}).some(value => value !== null && (typeof value !== 'string' || [...value].length > 512))) return error(400);
+        for (const [key, value] of Object.entries(body.metadata ?? {})) {
+          if (value === null) delete session.metadata[key]; else session.metadata[key] = value;
+        }
+        emit(id, { id: `evt_updated_${++state.metadataSequence}`, type: 'session.updated', metadata: session.metadata });
+        return json(session);
+      }
       if (suffix === '/cancel' && method === 'POST') {
         const status = session.status === 'idle' ? 200 : 202;
         session.status = 'idle'; return json({ id, type: 'session', status: 'canceling' }, status);

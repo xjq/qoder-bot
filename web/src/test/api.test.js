@@ -230,7 +230,7 @@ describe('independent v5 mock over real HTTP', () => {
     const { bot } = await business('/api/bots', a.revision, {
       method: 'POST', body: { name: '仅 A 可见', system: '合成指令', avatar: { shape: 'star', color: 'blue' }, operationId: 'op-a' },
     });
-    expect(await business(`/api/bots/${bot.id}/session`, a.revision)).toMatchObject({ session: null });
+    expect(await business(`/api/bots/${bot.id}/session`, a.revision)).toMatchObject({ session: { botId: bot.id, welcome: { status: 'sent', messageId: expect.any(String) } } });
     expect(await business('/api/config', undefined, { method: 'DELETE' })).toBeUndefined();
     expect(await business('/api/config')).toMatchObject({ configured: false, sync: { status: 'none' } });
     const b = await connect('demo-pat-b');
@@ -256,7 +256,7 @@ describe('independent v5 mock over real HTTP', () => {
     expect(first.cache).toEqual({ source: 'cloud', syncedAt: expect.any(String), stale: false });
   });
 
-  it('creates default environment only when needed, reuses original sessions, and creates no implicit session', async () => {
+  it('creates default environment only when needed, reuses original sessions, and initializes new Bot welcome', async () => {
     mocks.resetMockState('no-environment');
     const { revision } = await connect();
     const env = await business('/api/environment/default', revision, { method: 'POST', body: {} });
@@ -265,12 +265,15 @@ describe('independent v5 mock over real HTTP', () => {
     const original = await business('/api/bots/agent_mock_a_star/session', revision);
     expect(await business('/api/bots/agent_mock_a_star/session', revision, { method: 'POST', body: {} })).toEqual({ session: original.session });
     const input = { name: '新助手', system: '合成系统', avatar: { shape: 'bunny', color: 'orange' }, operationId: 'create-unique' };
-    const { bot } = await business('/api/bots', revision, { method: 'POST', body: input });
-    expect(await business('/api/bots', revision, { method: 'POST', body: input })).toEqual({ bot });
-    expect(await business(`/api/bots/${bot.id}/session`, revision)).toMatchObject({ session: null });
+    const created = await business('/api/bots', revision, { method: 'POST', body: input });
+    const { bot } = created;
+    expect(created.session).toMatchObject({ botId: bot.id, environmentId: env.environment.id, welcome: { status: 'sent', messageId: expect.any(String) } });
+    const duplicate = await business('/api/bots', revision, { method: 'POST', body: input });
+    expect(duplicate.session.id).toBe(created.session.id);
+    expect(duplicate.bot).toEqual(bot);
     const result = await business(`/api/bots/${bot.id}/session`, revision, { method: 'POST', body: {} });
-    expect(result.session.environmentId).toBe(env.environment.id);
-    expect(result.session.botId).toBe(bot.id);
+    expect(result.session.id).toBe(created.session.id);
+    expect((await business(`/api/sessions/${result.session.id}/messages`, revision)).items.every(message => message.id !== created.session.welcome.messageId)).toBe(true);
     expect(await business(`/api/bots/${bot.id}/session`, revision, { method: 'POST', body: {} })).toEqual(result);
   });
 

@@ -1,5 +1,5 @@
 export const initialChatState = {
-  messages: [], draft: '', status: 'idle', connection: 'loading', error: null,
+  messages: [], draft: '', status: 'idle', connection: 'loading', error: null, welcome: null,
   cursor: null, recoveryAnchor: null, hasAnchor: false, anchors: {}, seenIds: [], terminatedIds: [],
   nextPage: null, cache: null, submitting: false, turnPending: false,
   canceling: false, cancelHttp: false, completedSinceSend: false, statusKnown: false,
@@ -35,9 +35,16 @@ const mergeHistory = (current, items, first, hasHistory) => {
   return [...merged, ...messages.slice(offset)];
 };
 
+// Initialization advances only; older HTTP snapshots cannot make an unknown send retryable.
+export function mergeWelcome(previous, latest, confirmed = false) {
+  if (!latest || previous?.status === 'sent' || (!confirmed && previous?.status === 'unknown' && latest.status === 'pending')) return previous || null;
+  return latest;
+}
+
 export function chatReducer(state, action) {
   switch (action.type) {
-    case 'reset': return { ...initialChatState, status: action.status || 'idle' };
+    case 'reset': return { ...initialChatState, status: action.status || 'idle', welcome: action.welcome || null };
+    case 'welcome.synced': return { ...state, welcome: mergeWelcome(state.welcome, action.welcome, action.confirmed) };
     case 'draft.changed': return { ...state, draft: action.draft };
     case 'history.loaded': {
       const page = action.payload;
@@ -46,6 +53,7 @@ export function chatReducer(state, action) {
       for (const item of page.items) delete anchors[item.id];
       return {
         ...state, messages, nextPage: page.nextPage, cache: page.cache,
+        welcome: mergeWelcome(state.welcome, page.session.welcome),
         anchors, hasAnchor: Object.keys(anchors).length > 0, recoveryAnchor: Object.values(anchors)[0] ?? null,
         cursor: action.first && state.cursor === null && !state.hasAnchor ? page.latestEventId : state.cursor,
         status: action.first && !state.statusKnown ? page.session.status : state.status,

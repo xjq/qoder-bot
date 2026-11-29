@@ -175,7 +175,8 @@ test('GET no session does not create; concurrent start requests create one defau
     assert.equal(results[0].data.session.id, results[1].data.session.id);
     const creates = cloud.calls.filter(call => call.path === '/sessions' && call.method === 'POST');
     assert.equal(creates.length, 1);
-    assert.deepEqual(creates[0].body, { agent: 'agent_demo', environment_id: 'env_default' });
+    assert.deepEqual(creates[0].body, { agent: 'agent_demo', environment_id: 'env_default', metadata: { qoderbot_welcome_v1: '{"status":"pending","messageId":null}', qoderbot_welcome_name: 'demo' } });
+    assert.equal(cloud.calls.filter(call => call.method === 'POST' && call.path.endsWith('/events')).length, 1);
   });
 });
 

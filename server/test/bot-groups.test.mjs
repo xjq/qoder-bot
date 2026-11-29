@@ -27,7 +27,8 @@ test('creation defaults to null group and rejects publishing a group through cre
     const body = { name: 'new', system: 'TEST ONLY', operationId: randomUUID() };
     const created = await api(origin, '/api/bots', { method: 'POST', body, revision });
     assert.equal(created.status, 201);
-    assert.deepEqual(created.data, { bot: { id: 'agent_2', name: 'new', avatar, group: null } });
+    assert.deepEqual(created.data.bot, { id: 'agent_2', name: 'new', avatar, group: null, welcomeEnabled: true });
+    assert.equal(created.data.session.botId, 'agent_2');
     assert.equal(cloud.calls.find(call => call.method === 'POST' && call.path === '/agents').body.description,
       '{"shape":"star","color":"blue","group":null}');
     expectError(await api(origin, '/api/bots', { method: 'POST', body: { ...body, group }, revision }), 400, 'INVALID_INPUT');
@@ -506,7 +507,8 @@ test('in-flight session creation preserves a newer group while caching the confi
       const result = await pending;
       assert.equal(result.status, 200);
       assert.deepEqual(result.data, { session: {
-        id: 'sess_1', botId: 'agent_demo', environmentId: 'env_default', status: 'idle', archived: false,
+        id: 'sess_1', botId: 'agent_demo', environmentId: 'env_default', status: 'running', archived: false,
+        welcome: { status: 'sent', messageId: 'evt_user_1' },
       } });
       assert.deepEqual(cache.readSession('sess_1'), result.data.session);
       assert.deepEqual(JSON.parse(cloud.agents[0].description).group, group);

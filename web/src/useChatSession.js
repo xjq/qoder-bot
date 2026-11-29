@@ -47,7 +47,7 @@ export function useChatSession(session, revision, blocked = false) {
   useEffect(() => {
     const context = { session, revision, generation: ++generation.current, controller: new AbortController(), confirming: false, statusEpoch: 0, actionError: null };
     current.current = context;
-    commit({ type: 'reset', status: session?.status });
+    commit({ type: 'reset', status: session?.status, welcome: session?.welcome });
     if (!session || !revision) return () => { context.controller.abort(); };
     const start = async () => {
       let attempt = 0;
@@ -79,6 +79,7 @@ export function useChatSession(session, revision, blocked = false) {
                     if (context.statusEpoch === statusEpoch) {
                       if (latest.archived || latest.status === 'unavailable') throw outcome('SESSION_UNAVAILABLE', '该会话已不可用');
                       commit({ type: 'status.synced', status: latest.status });
+                      commit({ type: 'welcome.synced', welcome: latest.welcome });
                     }
                     const error = stateRef.current.error;
                     commit({ type: 'connection.changed', connection: 'ready', error: persistentError(error) ? error : context.actionError });
@@ -113,6 +114,7 @@ export function useChatSession(session, revision, blocked = false) {
           }
           if (!active(context)) return;
           if (error.retryable === false && !resyncAllowed) {
+            context.stoppedError = error.code;
             commit({ type: 'connection.changed', connection: 'error', error });
             return;
           }
@@ -121,14 +123,19 @@ export function useChatSession(session, revision, blocked = false) {
         await delay(Math.min(1000 * 2 ** attempt++, 15000), context.controller.signal);
       }
     };
+    context.restart = start;
     void start();
     return () => { context.controller.abort(); };
   }, [session?.id, revision, commit]);
 
+  useEffect(() => {
+    if (current.current?.session?.id === session?.id) commit({ type: 'welcome.synced', welcome: session?.welcome });
+  }, [session?.id, session?.welcome?.status, session?.welcome?.messageId, commit]);
+
   const send = async () => {
     const context = current.current;
     const now = stateRef.current;
-    if (blockedRef.current || !context?.session || !active(context) || now.connection !== 'ready' || now.status !== 'idle' || now.submitting || now.turnPending || now.canceling) return;
+    if (['pending', 'unknown'].includes(now.welcome?.status) || blockedRef.current || !context?.session || !active(context) || now.connection !== 'ready' || now.status !== 'idle' || now.submitting || now.turnPending || now.canceling) return;
     const draft = now.draft;
     const text = draft.trim();
     if (!text || text.length > 20000) return;
@@ -196,9 +203,17 @@ export function useChatSession(session, revision, blocked = false) {
       const { session: latest } = await request(context, sessionPath(context));
       if (active(context) && context.statusEpoch === statusEpoch) {
         commit({ type: 'status.synced', status: latest.archived ? 'unavailable' : latest.status, releasePending: true });
+        commit({ type: 'welcome.synced', welcome: latest.welcome });
         if (stateRef.current.cancelHttp) await confirmCancellation(context);
+        if (context.stoppedError === 'SEND_OUTCOME_UNKNOWN' && latest.welcome?.status === 'sent'
+          && !latest.archived && latest.status !== 'unavailable') {
+          context.stoppedError = null;
+          if (context.actionError?.code === 'SEND_OUTCOME_UNKNOWN') context.actionError = null;
+          commit({ type: 'connection.changed', connection: 'loading', error: context.actionError });
+          void context.restart();
+        }
       }
     } catch (error) { if (active(context) && context.statusEpoch === statusEpoch) commit({ type: 'error.changed', error }); }
   };
-  return { ...state, send, cancel, loadOlder, resync, setDraft: draft => commit({ type: 'draft.changed', draft }) };
+  return { ...state, send, cancel, loadOlder, resync, confirmWelcome: welcome => commit({ type: 'welcome.synced', welcome, confirmed: true }), setDraft: draft => commit({ type: 'draft.changed', draft }) };
 }

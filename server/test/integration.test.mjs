@@ -46,7 +46,11 @@ test('mock HTTP lifecycle: configure/default env/create/start/two turns/cancel/h
     assert.deepEqual(created.data.bot.avatar, { shape: 'whale', color: 'cyan' });
     const botId = created.data.bot.id;
     const beforeStart = await api(origin, `/api/bots/${botId}/session`, { revision });
-    assert.equal(beforeStart.data.session, null);
+    assert.equal(beforeStart.data.session.id, created.data.session.id);
+    assert.equal(beforeStart.data.session.welcome.status, 'sent');
+    cloud.emit(created.data.session.id, { id: 'evt_welcome', type: 'agent.message', content: [{ type: 'text', text: '你好，我是integration！请说明目标、背景和输出格式。' }] });
+    cloud.sessions.find(item => item.id === created.data.session.id).status = 'idle';
+    cloud.emit(created.data.session.id, { id: 'evt_welcome_idle', type: 'session.status_idle' });
     const started = await api(origin, `/api/bots/${botId}/session`, { method: 'POST', body: {}, revision });
     assert.equal(started.status, 200);
     const sessionId = started.data.session.id;
@@ -93,8 +97,8 @@ test('mock HTTP lifecycle: configure/default env/create/start/two turns/cancel/h
       assert.equal((await expectType(reader, stream, 'session.status')).status, 'idle');
       const history = await api(origin, `/api/sessions/${sessionId}/messages`, { revision });
       assert.equal(history.status, 200);
-      assert.equal(history.data.items.length, 7);
-      assert.deepEqual(history.data.items.filter(item => item.role === 'assistant').map(item => item.text), ['第1轮完整回复', '第2轮完整回复', '打断后完整回复']);
+      assert.equal(history.data.items.length, 8);
+      assert.deepEqual(history.data.items.filter(item => item.role === 'assistant').map(item => item.text), ['你好，我是integration！请说明目标、背景和输出格式。', '第1轮完整回复', '第2轮完整回复', '打断后完整回复']);
       assert.equal(history.data.items.some(item => item.text === '临时'), false);
     } finally { controller.abort(); }
     const files = (await readdir(cacheDir)).filter(name => /^[a-f0-9]{64}\.sqlite$/.test(name));
@@ -110,7 +114,7 @@ test('mock HTTP lifecycle: configure/default env/create/start/two turns/cancel/h
     assert.notEqual(nextRevision, revision);
     const recovered = await api(origin, `/api/bots/${botId}/session`, { revision: nextRevision });
     assert.equal(recovered.data.session.id, sessionId);
-    assert.equal((await api(origin, `/api/sessions/${sessionId}/messages`, { revision: nextRevision })).data.items.length, 7);
+    assert.equal((await api(origin, `/api/sessions/${sessionId}/messages`, { revision: nextRevision })).data.items.length, 8);
     assert.equal(cloud.calls.filter(call => call.method === 'POST' && call.path === '/sessions').length, 1);
     const archived = await api(origin, `/api/bots/${botId}`, { method: 'DELETE', body: {}, revision: nextRevision });
     assert.equal(archived.status, 200);
@@ -120,7 +124,7 @@ test('mock HTTP lifecycle: configure/default env/create/start/two turns/cancel/h
     assert.equal((await api(origin, `/api/bots/${botId}`, { revision: nextRevision })).data.archived, true);
     const remaining = await api(origin, '/api/bots', { revision: nextRevision });
     assert.equal(remaining.data.items.some(item => item.id === botId), false);
-    assert.equal(cloud.events.get(sessionId).filter(event => event.type.endsWith('.message')).length, 7);
+    assert.equal(cloud.events.get(sessionId).filter(event => event.type.endsWith('.message')).length, 9);
     assert.equal(cloud.calls.filter(call => call.path.endsWith('/cancel')).length, 1);
   });
 });

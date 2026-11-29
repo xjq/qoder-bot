@@ -49,8 +49,8 @@ export function CreateBotDialog({ revision, onCreated, onChecked, onClose, onBus
     const active = () => controller.current?.signal === signal && !signal.aborted;
     pending.current = true; setBusy(true); setError(null);
     try {
-      const { bot, cacheWarning } = await apiRequest('/api/bots', { method: 'POST', revision, signal, body: { name: trimmed, avatar, system: buildSystemPrompt(trimmed, template), operationId: operation.current } });
-      if (active()) onCreated(bot, cacheWarning);
+      const result = await apiRequest('/api/bots', { method: 'POST', revision, signal, body: { name: trimmed, avatar, system: buildSystemPrompt(trimmed, template), operationId: operation.current } });
+      if (active()) onCreated(result.bot, result.cacheWarning, result);
     } catch (failure) {
       if (!active()) return;
       const unknown = !failure.status || failure.status >= 500 || (failure.status >= 200 && failure.status < 300);

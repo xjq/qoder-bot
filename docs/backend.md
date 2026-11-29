@@ -5,7 +5,7 @@
 本文只维护后端实现细节、源码与回归定位及注明日期的验收证据，不另定义功能目标、行为或验收要求：
 
 - 产品总览、全局约束与运行纪律见[开发指引](../AGENTS.md)；具体功能以各节链接的 `docs/plans/2026-11-29-*.md` 为唯一来源。
-- 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v7](./api-contract.md)；界面实现见[前端开发](./frontend.md)。
+- 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v8](./api-contract.md)；界面实现见[前端开发](./frontend.md)。
 - 后端通过可注入的模拟上游独立验证；本文的源码说明、示例及回归索引不代表已执行或通过验收。
 
 ### 1.1 技术与层次
@@ -93,7 +93,7 @@ assert.equal(defaultEnvironment.name, 'qoder-bot-env');
 
 幂等与结果核对行为见[Bot 创建](./plans/2026-11-29-bot-creation.md)，本地成功/未知结果格式见[接口契约](./api-contract.md)。`createBot` 将校验后的 operationId 交给 `client.createAgent` 写 `Idempotency-Key`，返回后先复核上下文再 `normalizeAgent`；无法归一化成功正文也按结果未知处理。
 
-云确认后调用当前 `cache.upsertBot` 失效页面/generation；异常经请求上下文 `cacheWarning` 传给路由响应，不改变已确认云成功。该调用链没有自动 Session 创建或云补偿回滚。进程内 fixture 不证明 Managed 幂等有效期、冲突或跨重启保证。
+云确认后调用当前 `cache.upsertBot` 失效页面/generation；异常经请求上下文 `cacheWarning` 传给路由响应，不改变已确认云成功。Bot 路由在 Agent 确认后调用 `startSession` 自动初始化；会话或欢迎失败保留 Bot 并返回部分成功，不执行云补偿回滚。进程内 fixture 不证明 Managed 幂等有效期、冲突或跨重启保证。
 
 合成请求验收示例：
 
@@ -164,8 +164,10 @@ putMessage.run(message.sessionId, message.id, JSON.stringify(message));
 复用/创建选择规则与历史行为分别见[会话生命周期](./plans/2026-11-29-session-lifecycle.md)、[消息历史](./plans/2026-11-29-message-history.md)，对象及分页字段见[接口契约](./api-contract.md)。
 
 - `findFresh` 先 `assertLive`，分页校验 Session 所属 Agent 与令牌循环；`findSession` 只包装读取。`startSession` 的 starts map 以 `[cache.id, revision, botId]` 合并 promise，finally 按 promise 身份清理，进入 `withBotMutation` 后重查，并检查 `pendingSessions`。
-- 复用分支原样保留云环境，创建分支才调用 `ensureDefaultEnvironment` / `createSession` 并核对响应的 Agent、环境关联；缓存保存失败经 `cacheWarning` 传递。
-- `getHistory` 反转原始 desc 页后调用 `normalizeMessage` 过滤显示对象，按联合主键 upsert；首页边界取原始页首完整事件，非显示事件不因过滤而失去游标作用。
+- 复用分支原样保留云环境，创建分支才调用 `ensureDefaultEnvironment` / `createSession` 并核对响应的 Agent、环境关联；创建时附加 JSON 编码字符串的云欢迎 metadata（不是嵌套对象），`initializeWelcome` 在同 Bot 守卫内标记发送在途、提交引导并保存接受事件 ID。`patchWelcome` 仅更新会话 metadata，不更新 Agent 运行快照；缓存保存失败经 `cacheWarning` 传递。
+- `initializeWelcome` 以会话保存的初始展示名生成主题提问引导，`patchWelcome` 保存该正文的 SHA-256 摘要；Bot 后续改名不改变 pending 初始化正文。
+- `resolveWelcome` 只在未知标记且摘要可核对时完整读取云事件分页，按保存摘要核对首条用户事件，恢复其已接受 ID，不发云写、不自动重发；发送准入同时核对 welcome。具体失败/恢复语义见会话功能文档。
+- `getHistory` 反转原始 desc 页后调用 `normalizeMessage` 过滤显示对象，并排除 welcome.messageId 后按联合主键 upsert；SSE 同样将该 ID 的完整消息转为 cursor，不缓存引导正文。首页边界取原始页首完整事件，非显示事件不因过滤而失去游标作用。
 - 查询 scope 分别为 `['session', botId]` 和 `['messages', sessionId, page]` 的 JSON 编码；页缓存保存归一化结果与确认的分页信息，不将旧页游标用于 live 恢复。
 
 合成对象断言：

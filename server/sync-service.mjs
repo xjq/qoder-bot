@@ -30,9 +30,21 @@ export function normalizeSession(raw) {
   const botId = typeof raw?.agent === 'string' ? raw.agent : raw?.agent?.id;
   if (typeof raw?.id !== 'string' || !raw.id || typeof botId !== 'string' || !botId
     || typeof raw.environment_id !== 'string' || !raw.environment_id) throw new AppError('CLOUD_ERROR');
+  let welcome;
+  if (raw.metadata?.qoderbot_welcome_v1 !== undefined) {
+    try { welcome = JSON.parse(raw.metadata.qoderbot_welcome_v1); } catch { throw new AppError('CLOUD_ERROR'); }
+  }
+  const welcomeName = raw.metadata?.qoderbot_welcome_name;
+  if (welcomeName !== undefined && (typeof welcomeName !== 'string' || !welcomeName.trim() || [...welcomeName].length > 100)) throw new AppError('CLOUD_ERROR');
+  if (welcome !== undefined && (!welcome || !['pending', 'sending', 'sent'].includes(welcome.status)
+    || (welcome.promptHash !== undefined && (typeof welcome.promptHash !== 'string' || !/^[a-f0-9]{64}$/.test(welcome.promptHash)))
+    || (welcome.status === 'sent' ? typeof welcome.messageId !== 'string' || !welcome.messageId : welcome.messageId !== null))) {
+    throw new AppError('CLOUD_ERROR');
+  }
   return { id: raw.id, botId, environmentId: raw.environment_id,
     status: raw.status === 'idle' ? 'idle' : ['running', 'rescheduling'].includes(raw.status) ? 'running' : 'unavailable',
-    archived: Boolean(raw.archived_at) };
+    archived: Boolean(raw.archived_at),
+    ...(welcome ? { welcome: { status: welcome.status === 'sending' ? 'unknown' : welcome.status, messageId: welcome.messageId } } : {}) };
 }
 
 export function normalizeMessage(event, sessionId) {

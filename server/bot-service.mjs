@@ -249,7 +249,7 @@ export function createBotService() {
     const validated = validateBotInput(input);
     const model = validateDefaultModel(await context.client.listModels());
     assertCurrent(context);
-    const raw = await context.client.createAgent(buildAgentBody(validated, model), { operationId: validated.operationId });
+    const raw = await context.client.createAgent({ ...buildAgentBody(validated, model), metadata: { qoderbot_welcome_v1: 'enabled' } }, { operationId: validated.operationId });
     assertCurrent(context);
     let bot;
     try { bot = normalizeAgent(raw); } catch { throw new AppError('CREATE_OUTCOME_UNKNOWN'); }

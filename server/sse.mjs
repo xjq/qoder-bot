@@ -283,7 +283,16 @@ export async function proxySessionStream(req, res, client, sessionId, cursor,
     const processFrame = async normalized => {
       if (!normalized) return;
       check();
-      const { event, frameId } = normalized;
+      let { event } = normalized;
+      const { frameId } = normalized;
+      if (event.type === 'message.complete' && event.message.role === 'user' && session.welcome) {
+        if (session.welcome.status !== 'sent') {
+          session = (await wait(sessionService.getSessionState(ctx, sessionId))).session;
+          check();
+          if (session.welcome?.status !== 'sent') throw new AppError('SEND_OUTCOME_UNKNOWN');
+        }
+        if (event.message.id === session.welcome?.messageId) event = { type: 'cursor', sessionId };
+      }
       if (frameId !== null && completeIds.has(frameId)) return;
       if (['message.start', 'message.delta'].includes(event.type) && completeIds.has(event.messageId)) return;
       if (frameId !== null) checkId(frameId);

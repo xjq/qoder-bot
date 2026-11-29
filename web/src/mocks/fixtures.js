@@ -1,4 +1,7 @@
 export const MOCK_TIME = '2026-01-01T12:00:00.000Z';
+export const WELCOME_GUIDANCE = '请主动介绍自己并给出欢迎引导';
+export const WELCOME_REPLY = '你好，我是{{name}}，很高兴认识你！你可以问我：\n1. 把这段文字整理成三条要点。\n2. 为周末出行安排一个两天计划。\n3. 把这个概念讲给初学者。';
+export const MOVIE_WELCOME_REPLY = '你好，我是电影大师！你可以问我：\n1. 我想找一部爱情电影，有什么推荐？\n2. 推荐几部适合周末看的悬疑片。\n3. 介绍《星际穿越》的剧情和看点。';
 
 export function createIdentity(identity, scenario = 'normal') {
   const suffix = identity.toUpperCase();
@@ -39,6 +42,6 @@ export function createIdentity(identity, scenario = 'normal') {
   return {
     bots, sessions, history,
     environment: scenario === 'no-environment' ? null : { id: `env_mock_${identity}_default`, name: 'qoder-bot-env' },
-    operations: new Map(), pages: new Map(), runs: new Map(), syncedAt: MOCK_TIME,
+    operations: new Map(), pages: new Map(), runs: new Map(), hiddenMessageIds: new Set(), syncedAt: MOCK_TIME,
   };
 }
