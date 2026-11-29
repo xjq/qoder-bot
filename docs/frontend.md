@@ -66,11 +66,19 @@
 
 **前端实施要点：**App 将已连接环境准备 effect 与启动配置 effect 分开，环境错误存入 `environmentError`；Bot 选择使用 `sessionEpoch`/`sessionController`，`SessionStart` 接收 loading/starting/error/cache/stale/blocked 与 owner 回调。`sessionGuard` 在更新异步 state 前阻止重复开始；查询复用与环境选择交由 BFF，API 调用格式不在这里另列。
 
+### Bot 内联重命名
+
+功能规则见[Bot 创建与内联重命名](./plans/2026-11-29-bot-creation.md)，请求与核对格式只见[接口契约](./api-contract.md)。[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 的三点菜单进入名称原位输入，不另开对话框；自动聚焦并选中原名，Enter/失焦保存、Esc 取消、输入法组合确认不提交，输入框不嵌套在打开 Bot 的按钮中，编辑时禁止该行拖动。云端确认后更新侧栏和聊天标题，不重新选择 Bot、不清除草稿、不重建 Session/SSE。
+
+[useBotRename.js](../web/src/useBotRename.js) 持有编辑草稿、目标级在途状态、revision 与 controller。失败与未知状态留在原行，明确失败后即使修改草稿，失焦也只保留草稿，需 Enter 显式重试；结果未知保留原显示名与目标草稿，只读核对确认后再更新名称。重命名与同 Bot 分组/归档在途状态互斥，但不影响其它 Bot 和正常聊天。配置变化取消旧请求并丢弃晚回调；确认结果使旧列表失效，避免迟到旧名字回滚。
+
+回归入口：[bot-rename.test.jsx](../web/src/test/bot-rename.test.jsx)、[bot-rename-http.test.js](../web/src/test/bot-rename-http.test.js)，覆盖原位输入、键盘/失焦/IME、空名/同名、失败核对、聊天保持和配置隔离。Mock 只访问独立本地 fixture；Web 测试与内置浏览器预览不代表真实云、Electron 或 Android/iOS 原生验收。
+
 ### Bot 分组
 
 功能边界见[Bot 分组](./plans/2026-11-29-bot-groups.md)，格式见[接口契约](./api-contract.md)。[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 按已加载 Bot 归属汇总分组、维护展开状态、三点菜单与内部拖动；加号只创建 Bot。[MoveBotDialog.jsx](../web/src/components/MoveBotDialog.jsx) 提供已有组、未分组和创建并移入，分页未完成时可继续加载，不持久化空组。
 
-[useBotGroups.js](../web/src/useBotGroups.js) 持有归属写入与只读核对的 controller、revision 和目标级在途状态。App 的 `updateGroupedBot` 失效旧列表请求，更新已确认条目与当前 Bot 展示对象，但不调用 `select`，保持 Session、草稿和 SSE。未知写入及代理 5xx 不自动重发，只读核对入口可在关闭弹窗后重开；仅采纳后端按原始字段和观察版本判定的 confirmed，不以展示 null 证明移除。异步弹窗开关校验 owner/generation，旧结果不抢占后开的其它 Bot 窗口；配置变化取消旧更新与核对。归档菜单项继续遵守当前 Bot 运行和未知结果守卫。
+[useBotGroups.js](../web/src/useBotGroups.js) 持有归属写入与只读核对的 controller、revision 和目标级在途状态。App 的 `updateBot` 失效旧列表请求，更新已确认条目与当前 Bot 展示对象，但不调用 `select`，保持 Session、草稿和 SSE。未知写入及代理 5xx 不自动重发，只读核对入口可在关闭弹窗后重开；仅采纳后端按原始字段和观察版本判定的 confirmed，不以展示 null 证明移除。异步弹窗开关校验 owner/generation，旧结果不抢占后开的其它 Bot 窗口；配置变化取消旧更新与核对。归档菜单项继续遵守当前 Bot 运行和未知结果守卫。
 
 回归入口：[bot-groups.test.jsx](../web/src/test/bot-groups.test.jsx)、[bot-groups-http.test.js](../web/src/test/bot-groups-http.test.js)，包括无空组、拖动、名称边界、运行中移动、消息/草稿/流保持及旧配置响应隔离。Web 自动回归不代表 Electron 或 Android/iOS 原生分组验收。
 

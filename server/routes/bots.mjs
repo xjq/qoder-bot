@@ -22,6 +22,12 @@ export function createBotsRouter({ business, botService, sessionService }) {
   router.get('/:botId', business, async (req, res) => {
     res.json(await botService.getBotState(req.context, req.params.botId));
   });
+  router.post('/:botId/name', business, async (req, res) => {
+    res.json(await botService.updateBotName(req.context, req.params.botId, req.body));
+  });
+  router.post('/:botId/name/check', business, async (req, res) => {
+    res.json(await botService.checkBotName(req.context, req.params.botId, req.body));
+  });
   router.post('/:botId/group', business, async (req, res) => {
     res.json(await botService.updateBotGroup(req.context, req.params.botId, req.body));
   });

@@ -2,9 +2,9 @@
 
 本文件是本地接口格式的唯一文档来源。产品总览、功能索引与开发约束统一见 [AGENTS.md](../AGENTS.md)，功能语义按索引读取各功能文档；调用端与实现约束见 [前端开发](./frontend.md)、[后端开发](./backend.md)。修改契约时同步调用端与各端独立测试 fixture，不在其它文档维护契约副本。
 
-## 共同接口契约 v8
+## 共同接口契约 v9
 
-这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v8增加 Bot 创建后的自动云会话/欢迎初始化、部分成功响应与可选 Session.welcome 状态；保留分组、凭据生命周期及既有 SSE 帧格式。旧日期实测记录不代表 v8 已验收。
+这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v9增加 Bot 名称更新与只读核对；保留自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式。旧日期实测记录不代表 v9 已验收。
 
 ### 对象与错误
 
@@ -44,6 +44,8 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot,session:Session|null,initializationError?:{code,message,retryable}}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=[]；自动初始化云Session与欢迎语，初始化失败仍保留已确认Bot并返回部分成功；不接受创建时指定分组 |
 | GET `/api/bots/:botId` | 无 | 200 `{bot:Bot,archived:boolean}` | 精确查询云Agent归档状态，含已归档对象；不用列表缺失或旧缓存代替确认 |
 | DELETE `/api/bots/:botId` | `{}` | 200 `{botId,archived:true}` | 用户确认后检查全部会话空闲，再归档Agent；BOT_BUSY拒绝，保留历史，不cancel |
+| POST `/api/bots/:botId/name` | `{name:string}` | 200 `{bot:Bot}` | 精确读取未归档 Agent，以当前 version 更新带 qoderbot_ 前缀的 name；仅当 system 精确匹配旧展示名的默认正文时同步默认正文；同名无写，云确认后更新缓存，不更新 Session |
+| POST `/api/bots/:botId/name/check` | `{name:string}` | 200 `{bot:Bot,archived:boolean,confirmed:boolean}` | 只读精确查询云 Agent；按本进程当前 Bot 最近名称更新观察的基准 version、原始 name 和必要的 system 判定；无观察、目标不符、版本不足或核对期间观察/缓存代次变化时 confirmed:false；不发云写 |
 | POST `/api/bots/:botId/group` | `{group:{id,name}\|null}` | 200 `{bot:Bot}` | 精确读取未归档Agent，以current version仅更新description中的group；同组无写，云确认才更新缓存，允许运行中移动且不改Session |
 | POST `/api/bots/:botId/group/check` | `{group:{id,name}\|null}` | 200 `{bot:Bot,archived:boolean,confirmed:boolean}` | 只读精确查询云Agent，以本进程当前Bot最近归属更新观察的基准version与原始group字段判定；无观察、版本不足、原group非法或核对时缓存代次变化时confirmed:false；不发云写 |
 | GET `/api/bots/:botId/session` | 无 | 200 `{session:Session|null,cache}` | 云端恢复最新创建的非归档可用会话；Bot已归档报410，不静默创建替代；没有为null |
@@ -55,6 +57,8 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | POST `/api/sessions/:sessionId/cancel` | `{}` | 200或202 `{sessionId,status:'canceling'}` | 用户打断当前轮；只是取消确认，待云idle后继续同会话，保留历史 |
 
 分组更新只接受 group，不接受 description、version、头像或运行配置覆盖。后端使用当前云 version 合并描述，保留未知 JSON 字段，合并后 description 最多 2048 Unicode 字符；非空非对象 JSON 或非 JSON 描述报 BOT_DESCRIPTION_INVALID。BOT_UPDATE_CONFLICT 不自动重试；UPDATE_OUTCOME_UNKNOWN 为 retryable:false，服务可用新客户端精确只读核对新版本与目标归属，未证实则客户端通过分组 check 接口只读核对，不重复归属更新 POST。普通 GET Bot 的归一化 group:null 仅用于展示，不能证明云端已显式移除分组；check 必须按原字段与基准 version 判断，本进程没有该观察时返回 confirmed:false。客户端无法确定明确拒绝的代理 5xx 或损坏成功响应也保持结果未知。更新与同 Bot 归档互斥，但不与 Session 创建、发送或 SSE 互斥；不会更新既有 Session 运行快照。
+
+名称更新和名称核对只接受 name，trim 后 1–100 个 Unicode 字符，拒绝控制字符、孤立代理及额外字段；不接受 system、version、description 或运行权限覆盖。默认正文匹配规则见[固定提示词](./plans/2026-11-29-system-prompt.md)，自定义 system 原样保留。成功响应与核对使用精确 Agent ID、原始带前缀云名及更新前 version；已发云写要求更高 version，必要时同时确认 system。同名无写仅需版本不低于读取基准。响应必须保留预读中已有的 description、metadata 与 archived_at 投影字段，缺失或类型损坏不能当作完整 Bot 成功体；更新期间缓存代次变化时重新只读查询云值，不能回放迟到旧结果，目标不符或再次代次变化保持未知。未知结果为 UPDATE_OUTCOME_UNKNOWN 且 retryable:false，服务先用新客户端只读核对，客户端只调用 name/check，不自动重发 name 更新；代理 5xx、网络失败或损坏成功响应均不能提前展示成功。名称、分组写入及归档对同 Bot 互斥，但不阻断 Session 创建、发送或 SSE；既有 Session 的 name/system 快照、欢迎元数据、历史和草稿不更新，新建 Session 才使用新版 Agent。
 
 云端写入已确认后缓存落盘失败，仍返回原成功响应并加 `X-QoderBot-Cache-Status: error`；前端提示缓存异常但不重发云操作。首次连接业务库或凭据保存失败仍报CACHE_ERROR且不激活候选；DELETE凭据删除失败同样报CACHE_ERROR，不适用云写成功的缓存警告规则。普通shutdown保留PAT，GET启动恢复仅做只读云验证/元数据同步，不创建环境/Agent/Session或发送/取消/归档。没有单独的本地缓存删除接口；断开删除PAT但保留业务文件。新增的DELETE Bot仅在用户确认后归档Agent；不提供物理删除或Session归档，独立cancel只由用户打断对话触发，删除不自动cancel；不借测试清理历史资源。环境与Bot的上游字段按本地契约归一化；模型目录仅由后端用于验证默认配置，不向前端提供模型选择API。创建结果未知为retryable:false；不能把候选模型不支持当作PAT无效。
 

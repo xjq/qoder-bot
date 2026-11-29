@@ -46,6 +46,20 @@ export function validateBotGroupInput(input) {
   return group;
 }
 
+export function validateBotNameInput(input) {
+  if (!object(input) || Object.keys(input).length !== 1 || typeof input.name !== 'string'
+    || !input.name.isWellFormed() || /\p{Cc}/u.test(input.name)) throw new AppError('INVALID_INPUT');
+  const name = input.name.trim();
+  if (!name || characterCount(name) > 100) throw new AppError('INVALID_INPUT');
+  return name;
+}
+
+export function buildAgentNameUpdate(agent, name) {
+  const defaultSystem = value => `你是${value}，可以完成各种各样的任务。`;
+  return { name: PREFIX + name,
+    ...(agent.system === defaultSystem(normalizeAgent(agent).name) ? { system: defaultSystem(name) } : {}) };
+}
+
 export function mergeGroupDescription(description, group) {
   let fields;
   if (description === undefined || description === null || typeof description === 'string' && !description.trim()) {

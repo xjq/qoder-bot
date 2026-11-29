@@ -23,7 +23,7 @@ const DEFINITIONS = Object.freeze({
   CANCEL_OUTCOME_UNKNOWN: [502, '打断结果未知，请先核对会话状态'],
   CREATE_OUTCOME_UNKNOWN: [502, '创建结果未知，请先同步并核对云端状态'],
   DELETE_OUTCOME_UNKNOWN: [502, '归档结果未知，请先核对 Bot 状态'],
-  UPDATE_OUTCOME_UNKNOWN: [502, '更新结果未知，请刷新并核对 Bot 分组'],
+  UPDATE_OUTCOME_UNKNOWN: [502, '更新结果未知，请核对云端 Bot 信息'],
   SEND_OUTCOME_UNKNOWN: [502, '发送结果未知，请先核对会话历史与状态'],
   CACHE_ERROR: [503, '本地缓存不可用'],
   CLOUD_TIMEOUT: [504, '云端请求超时，请稍后再试'],

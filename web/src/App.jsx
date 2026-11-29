@@ -10,6 +10,7 @@ import { CreateBotDialog } from './components/CreateBotDialog.jsx';
 import { DeleteBotDialog } from './components/DeleteBotDialog.jsx';
 import { MoveBotDialog } from './components/MoveBotDialog.jsx';
 import { useBotGroups } from './useBotGroups.js';
+import { useBotRename } from './useBotRename.js';
 import { SessionStart } from './components/SessionStart.jsx';
 import { MessageList } from './components/MessageList.jsx';
 import { Composer } from './components/Composer.jsx';
@@ -87,10 +88,13 @@ export default function App() {
   const [deleting, setDeleting] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deletePendingId, setDeletePendingId] = useState(null);
   const deleteGuard = useRef(false);
   const [blockedIds, setBlockedIds] = useState([]);
   const blockedIdsRef = useRef(blockedIds);
   blockedIdsRef.current = blockedIds;
+  const metadataBlockedIdsRef = useRef([]);
+  const renamePendingIdsRef = useRef([]);
   const [collapsed, setCollapsed] = useState(false);
   const [bootRefresh, setBootRefresh] = useState(0);
   const alive = useRef(true);
@@ -108,7 +112,7 @@ export default function App() {
     }
     listController.current?.abort(); sessionController.current?.abort(); listEpoch.current++; sessionEpoch.current++;
     configRef.current = value; setConfig(value); setBots([]); setNextPage(null); select(null);
-    setShowCreate(false); setDeleting(null); setBlockedIds([]); setListError(null); setListCache(null);
+    setShowCreate(false); setDeleting(null); setDeletePendingId(null); setBlockedIds([]); setListError(null); setListCache(null);
     initializationsRef.current = {}; setInitializations({});
   }, [select]);
   const reconcileConfig = useCallback(async () => {
@@ -157,7 +161,7 @@ export default function App() {
     setListLoading(true); setListError(null);
     apiRequest('/api/bots', { revision, signal: controller.signal }).then(page => {
       if (epoch !== listEpoch.current || controller.signal.aborted || configRef.current?.revision !== revision) return;
-      setBots(before => mergeBots(before.filter(bot => blockedIdsRef.current.includes(bot.id)), page.items)); setNextPage(page.nextPage); setListCache(page.cache || null);
+      setBots(before => mergeBots(page.items, before.filter(bot => metadataBlockedIdsRef.current.includes(bot.id)))); setNextPage(page.nextPage); setListCache(page.cache || null);
       if (page.cache?.stale) setListError({ message: '显示离线缓存，请恢复网络后刷新' });
     }).catch(error => {
       if (epoch === listEpoch.current && !controller.signal.aborted) { setListError(error); businessError(error, revision); }
@@ -245,7 +249,7 @@ export default function App() {
     setListLoading(true);
     try {
       const page = await apiRequest(`/api/bots?page=${encodeURIComponent(nextPage)}`, { revision });
-      if (alive.current && epoch === listEpoch.current && configRef.current?.revision === revision) { setBots(before => mergeBots(before, page.items)); setNextPage(page.nextPage); setListCache(page.cache || null); }
+      if (alive.current && epoch === listEpoch.current && configRef.current?.revision === revision) { setBots(before => mergeBots(mergeBots(before, page.items), before.filter(bot => metadataBlockedIdsRef.current.includes(bot.id)))); setNextPage(page.nextPage); setListCache(page.cache || null); }
     } catch (error) { if (epoch === listEpoch.current) { setListError(error); businessError(error, revision); } }
     finally { if (epoch === listEpoch.current) setListLoading(false); }
   };
@@ -289,7 +293,7 @@ export default function App() {
   const checkedBots = (page, revision) => {
     if (!alive.current || configRef.current?.revision !== revision) return;
     listEpoch.current++; listController.current?.abort(); setListLoading(false);
-    setBots(before => mergeBots(before.filter(bot => blockedIdsRef.current.includes(bot.id)), page.items));
+    setBots(before => mergeBots(page.items, before.filter(bot => metadataBlockedIdsRef.current.includes(bot.id))));
     setNextPage(page.nextPage); setListCache(page.cache || null);
     setListError(page.cache?.stale ? { message: '显示离线缓存，请恢复网络后刷新' } : null);
   };
@@ -301,9 +305,9 @@ export default function App() {
     if (cacheWarning) setListError({ message: 'Bot已创建，本地缓存写入失败，请刷新同步' });
   };
   const deleteBot = async () => {
-    if (!deleting || deleteGuard.current || blockedIds.includes(deleting.id)) return;
+    if (!deleting || deleteGuard.current || blockedIds.includes(deleting.id) || renamePendingIdsRef.current.includes(deleting.id)) return;
     const target = deleting; const revision = config.revision;
-    deleteGuard.current = true; setDeleteBusy(true); setDeleteError(null);
+    deleteGuard.current = true; setDeleteBusy(true); setDeletePendingId(target.id); setDeleteError(null);
     try {
       const result = await apiRequest(`/api/bots/${encodeURIComponent(target.id)}`, { method: 'DELETE', body: {}, revision });
       if (!alive.current || configRef.current?.revision !== revision) return;
@@ -318,7 +322,7 @@ export default function App() {
         if (resultUnknown) setBlockedIds(before => [...new Set([...before, target.id])]);
         setDeleteError(resultUnknown ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : error); businessError(error, revision);
       }
-    } finally { deleteGuard.current = false; if (alive.current) setDeleteBusy(false); }
+    } finally { deleteGuard.current = false; if (alive.current) { setDeleteBusy(false); if (configRef.current?.revision === revision) setDeletePendingId(null); } }
   };
   const checkDeletion = async () => {
     if (!deleting || deleteGuard.current) return;
@@ -338,25 +342,28 @@ export default function App() {
       if (alive.current && configRef.current?.revision === revision) { setDeleteError({ code: 'DELETE_OUTCOME_UNKNOWN', message: `无法核对归档状态：${error.message}`, retryable: false }); businessError(error, revision); }
     } finally { deleteGuard.current = false; if (alive.current) setDeleteBusy(false); }
   };
-  const updateGroupedBot = useCallback((bot, cacheWarning) => {
+  const updateBot = useCallback((bot, cacheWarning) => {
     listEpoch.current++; listController.current?.abort(); setListLoading(false);
     setBots(before => before.map(item => item.id === bot.id ? bot : item));
     if (selectedRef.current?.id === bot.id) { selectedRef.current = bot; setSelected(bot); }
-    if (cacheWarning) setListError({ message: '分组已更新，本地缓存写入失败，请刷新同步' });
+    if (cacheWarning) setListError({ message: 'Bot信息已更新，本地缓存写入失败，请刷新同步' });
   }, []);
-  const archivedWhileMoving = useCallback(id => {
+  const archivedWhileUpdating = useCallback(id => {
     listEpoch.current++; listController.current?.abort(); setListLoading(false);
     setBots(before => before.filter(bot => bot.id !== id));
     if (selectedRef.current?.id === id) select(null);
   }, [select]);
-  const grouping = useBotGroups(config?.configured ? config.revision : null, updateGroupedBot, businessError, archivedWhileMoving);
+  const grouping = useBotGroups(config?.configured ? config.revision : null, updateBot, businessError, archivedWhileUpdating);
+  const renaming = useBotRename(config?.configured ? config.revision : null, updateBot, businessError, archivedWhileUpdating, [...blockedIds, ...grouping.movingIds, ...(deleting ? [deleting.id] : []), ...(deletePendingId ? [deletePendingId] : [])]);
+  renamePendingIdsRef.current = renaming.pendingIds;
+  metadataBlockedIdsRef.current = [...blockedIds, ...grouping.movingIds, ...renaming.pendingIds];
   const groups = [...new Map(bots.filter(bot => bot.group).map(bot => [bot.group.id, bot.group])).values()];
   const busyChanged = useCallback((sessionId, busy) => { setActiveBusy(busy); }, []);
   const modal = !config?.configured || showConfig || showCreate || deleting || grouping.moving;
 
   if (!config) return <div className="qb-boot" role="status">正在检查并自动恢复连接…</div>;
   return <><main className="dsb-frame" data-rail={collapsed || undefined} inert={modal ? true : undefined}>
-    {config.configured && <BotSidebar key={config.revision} bots={bots} selectedId={selected?.id} onMove={grouping.move} onOpenMove={grouping.open} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onDelete={bot => { setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
+    {config.configured && <BotSidebar key={config.revision} bots={bots} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
     <section className="dsb-main" aria-label="聊天区域">{environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
         ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} />

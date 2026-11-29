@@ -22,6 +22,11 @@ textarea { caret-color: var(--bt-accent); }
 .qb-side-top .bt-brand { padding-left: 0; }
 .dsb-frame[data-rail] .qb-side-top { flex-direction: column; }
 .qb-bot-row { position: relative; }
+.qb-bot-name { min-width: 0; width: 100%; height: 20px; padding: 0 3px; border: 1px solid var(--bt-line-2); border-radius: 4px; background: var(--bt-card); color: var(--bt-ink); font-size: inherit; line-height: inherit; }
+.qb-bot-name:focus { outline: 1px solid var(--bt-accent); }
+.qb-rename-feedback { padding: 0 8px 8px 52px; display: flex; flex-direction: column; gap: 4px; }
+.qb-rename-feedback .qb-secondary { align-self: flex-start; min-height: 28px; padding: 4px 8px; font-size: 12px; }
+.qb-bot-row:has(.qb-rename-feedback) .qb-bot-menu { top: 30px; bottom: auto; }
 .qb-bot-menu { position: absolute; bottom: 8px; right: 8px; width: 24px; height: 24px; border: 0; border-radius: 6px; padding: 4px; color: var(--bt-ink-2); background: transparent; }
 .qb-bot-menu:hover { background: var(--bt-hover); }
 .qb-bot-menu svg { width: 16px; height: 16px; }

@@ -113,6 +113,8 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     getAgent: async (id) => request('/agents/' + segment(id), { resource: 'agent' }),
     updateAgentDescription: async (id, description, version) => request('/agents/' + segment(id),
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { description, version } }),
+    updateAgentName: async (id, fields, version) => request('/agents/' + segment(id),
+      { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { ...fields, version } }),
     archiveAgent: async (id) => request('/agents/' + segment(id) + '/archive', { operation: 'archiveAgent', resource: 'agent', method: 'POST' }),
     listSessions: async (agentId, page, { includeArchived = false } = {}) => {
       if (typeof agentId !== 'string' || !agentId) throw new AppError('INVALID_INPUT');

@@ -1,6 +1,6 @@
 import { AppError, isTransient } from './errors.mjs';
 import { normalizeAgent, validateBotInput, validateDefaultModel, buildAgentBody,
-  validateBotGroupInput, mergeGroupDescription, normalizeBotGroup } from './bot-format.mjs';
+  validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate } from './bot-format.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 
 export function createBotService() {
@@ -88,6 +88,90 @@ export function createBotService() {
     const sessions = await collectPages(page => context.client.listSessions(id, page, { includeArchived: true }), context);
     if (sessions.some(session => (typeof session?.agent === 'string' ? session.agent : session?.agent?.id) !== id
       || !['idle', 'terminated'].includes(session.status) || isSessionPending(context, session.id))) throw new AppError('BOT_BUSY');
+  };
+  const matchesNameObservation = (agent, id, observation) => {
+    if (!observation || agent?.id !== id || agent.archived_at || !Number.isSafeInteger(agent.version)
+      || agent.version < observation.version || !observation.noWrite && agent.version === observation.version) return false;
+    if (observation.projectionFields.some(key => !Object.hasOwn(agent, key))) return false;
+    if (Object.hasOwn(agent, 'description') && agent.description !== null && typeof agent.description !== 'string'
+      || Object.hasOwn(agent, 'metadata') && (!agent.metadata || typeof agent.metadata !== 'object' || Array.isArray(agent.metadata)
+        || Object.values(agent.metadata).some(value => typeof value !== 'string'))
+      || Object.hasOwn(agent, 'archived_at') && agent.archived_at !== null && typeof agent.archived_at !== 'string') return false;
+    return agent.name === observation.fields.name
+      && (!Object.hasOwn(observation.fields, 'system') || agent.system === observation.fields.system);
+  };
+  const checkBotName = async (context, id, input) => {
+    const name = validateBotNameInput(input);
+    const guard = guardFor(context, id), observation = guard.nameObservation;
+    const generation = cacheGeneration(context);
+    const raw = await getRawAgent(context, id);
+    if (raw.archived_at && !guard.archived) markArchived(context, id, raw.archived_at);
+    const archived = Boolean(raw.archived_at) || archivedLocally(context, id);
+    const confirmed = !archived && guard.nameObservation === observation && observation?.name === name
+      && (generation === null || cacheGeneration(context) === generation) && matchesNameObservation(raw, id, observation);
+    const bot = normalizeAgent(raw);
+    if (confirmed) {
+      try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+    }
+    return { bot, archived, confirmed };
+  };
+  const updateBotName = async (context, id, input) => {
+    const name = validateBotNameInput(input);
+    const guard = guardFor(context, id);
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) throw new AppError('BOT_UPDATE_CONFLICT');
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    let generation = cacheGeneration(context);
+    try {
+      const raw = await getRawAgent(context, id);
+      if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+      if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+      if (!Number.isSafeInteger(raw.version) || raw.version <= 0) throw new AppError('CLOUD_ERROR');
+      const fields = buildAgentNameUpdate(raw, name);
+      const observation = { name, fields, version: raw.version, noWrite: raw.name === fields.name,
+        projectionFields: ['description', 'metadata', 'archived_at'].filter(key => Object.hasOwn(raw, key)) };
+      guard.nameObservation = observation;
+      let updated = raw;
+      if (!observation.noWrite) {
+        try {
+          updated = await context.client.updateAgentName(id, fields, raw.version);
+          assertCurrent(context);
+          if (!matchesNameObservation(updated, id, observation)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+        } catch (error) {
+          assertCurrent(context);
+          if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
+          try {
+            updated = context.withFreshClient
+              ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+          } catch (confirmationError) {
+            assertCurrent(context);
+            if (confirmationError.code === 'PAT_INVALID') throw confirmationError;
+            updated = null;
+          }
+          assertCurrent(context);
+          if (!matchesNameObservation(updated, id, observation)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+        }
+      }
+      assertCurrent(context);
+      if (generation !== null && cacheGeneration(context) !== generation) {
+        generation = cacheGeneration(context);
+        try {
+          updated = context.withFreshClient
+            ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+        } catch (error) {
+          assertCurrent(context);
+          if (error.code === 'PAT_INVALID') throw error;
+          throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+        }
+        assertCurrent(context);
+        if (!matchesNameObservation(updated, id, observation)
+          || generation !== null && cacheGeneration(context) !== generation) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      }
+      const bot = normalizeAgent(updated);
+      try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+      return { bot };
+    } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
   };
   const sameGroup = (left, right) => JSON.stringify(left) === JSON.stringify(right);
   const matchesStoredGroup = (agent, group, allowMissing = false) => {
@@ -257,7 +341,7 @@ export function createBotService() {
     return { bot };
   };
   return {
-    deleteBot, updateBotGroup, checkBotGroup, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
+    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
     reserveSession, isSessionPending,
     registerBotStream(context, id, stop) {
       if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');

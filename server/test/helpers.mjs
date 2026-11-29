@@ -170,9 +170,11 @@ export function mockCloud() {
       if (method === 'GET' && !agentMatch[2]) return json(agent);
       if (method === 'POST' && !agentMatch[2]) {
         if (agent.archived_at || body?.version !== agent.version) return error(409);
-        if (typeof body.description !== 'string' || [...body.description].length > 2048
-          || Object.keys(body).some(key => !['description', 'version'].includes(key))) return error(400);
-        agent.description = body.description;
+        if (Object.keys(body).some(key => !['description', 'name', 'system', 'version'].includes(key))
+          || Object.hasOwn(body, 'description') && (typeof body.description !== 'string' || [...body.description].length > 2048)
+          || Object.hasOwn(body, 'name') && (typeof body.name !== 'string' || !body.name || [...body.name].length > 256)
+          || Object.hasOwn(body, 'system') && (typeof body.system !== 'string' || [...body.system].length > 100000)) return error(400);
+        for (const key of ['description', 'name', 'system']) if (Object.hasOwn(body, key)) agent[key] = body[key];
         agent.version++;
         return json(agent);
       }

@@ -419,6 +419,27 @@ export const handlers = [
     if (getScenario() === 'create-unknown') reject('CREATE_OUTCOME_UNKNOWN');
     return reply({ bot, ...initializeBot(store, bot.id) }, 201, revision, true);
   }),
+  parameterRoute('post', '/api/bots/[^/?]+/name', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['name']);
+    requireCurrent(revision);
+    if (typeof body.name !== 'string' || !body.name.trim() || [...body.name.trim()].length > 100
+      || !body.name.isWellFormed() || /\p{Cc}/u.test(body.name)) reject('INVALID_INPUT');
+    const record = findBot(store, id, true);
+    record.bot = { ...record.bot, name: body.name.trim() };
+    record.nameObservation = record.bot.name;
+    return reply({ bot: record.bot }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/name/check', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['name']);
+    requireCurrent(revision);
+    if (typeof body.name !== 'string' || !body.name.trim() || [...body.name.trim()].length > 100
+      || !body.name.isWellFormed() || /\p{Cc}/u.test(body.name)) reject('INVALID_INPUT');
+    const record = findBot(store, id);
+    const name = body.name.trim();
+    const archived = isArchived(record);
+    const confirmed = !archived && record.nameObservation === name && record.bot.name === name;
+    return reply({ bot: record.bot, archived, confirmed }, 200, revision);
+  }),
   parameterRoute('post', '/api/bots/[^/?]+/group', async ({ request, id, store, revision }) => {
     const body = await jsonBody(request, ['group']);
     requireCurrent(revision);

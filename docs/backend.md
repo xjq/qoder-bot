@@ -5,7 +5,7 @@
 本文只维护后端实现细节、源码与回归定位及注明日期的验收证据，不另定义功能目标、行为或验收要求：
 
 - 产品总览、全局约束与运行纪律见[开发指引](../AGENTS.md)；具体功能以各节链接的 `docs/plans/2026-11-29-*.md` 为唯一来源。
-- 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v8](./api-contract.md)；界面实现见[前端开发](./frontend.md)。
+- 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v9](./api-contract.md)；界面实现见[前端开发](./frontend.md)。
 - 后端通过可注入的模拟上游独立验证；本文的源码说明、示例及回归索引不代表已执行或通过验收。
 
 ### 1.1 技术与层次
@@ -121,6 +121,12 @@ assert.deepEqual(normalizeAgent(cloudAgent), {
 `metadataMutation` 与 `archiveMutation` 分开守卫，分组写入只与同 Bot 元数据更新/归档互斥，不借 Session 发送、创建及 SSE blockers 禁止移动。现有会话运行快照不被更新。列表 generation 保证迟到旧页不反写已确认缓存；消息发送和会话创建保存也单独守卫 Bot 读取代次，继续保存已确认 Session/消息，不回放旧分组。配置切换通过请求上下文阻止旧 PAT 回调污染新库。
 
 定点验证见 [bot-groups.test.mjs](../server/test/bot-groups.test.mjs)，包括旧值、字段保留、输入安全、运行中更新、版本冲突、未知结果核对、缓存告警及配置切换；HTTP 适配见 [qca-client.test.mjs](../server/test/qca-client.test.mjs)、[transport-errors.test.mjs](../server/test/transport-errors.test.mjs)。
+
+### 3.5 Bot 名称更新
+
+交互与功能边界见[Bot 创建与内联重命名](./plans/2026-11-29-bot-creation.md)，格式只见[接口契约](./api-contract.md)。`updateBotName` 使用同一个 `metadataMutation` 守卫，精确读取 Agent 当前版本后只更新 name，以及精确匹配默认正文时的 system；不更新已有 Session 或其它 Agent 字段。`checkBotName` 持有最近 `nameObservation`，按原始 name、必要的 system、新版本与当前观察/缓存代次只读核对；未知结果不能按同名缓存成功，失败不自动重发。确认响应必须保留预读中已有的 description、metadata 和 archived_at 投影字段，缺失或类型损坏（含 metadata 非平面字符串值）转为只读核对，避免默认映射丢失头像、分组或欢迎标记。更新期间缓存代次变化时再精确只读查询当前云值，目标不符或再次代次变化则保持未知，不能用迟到成功响应覆盖新同步。确认写入后失效 Bot 分页；Session/历史仍按各自代次保存，避免迟到旧投影回滚新名字。
+
+回归入口：[bot-rename.test.mjs](../server/test/bot-rename.test.mjs)，覆盖字段保留、Unicode 输入、版本冲突、未知响应与只读核对、云成功缓存失败、分组/归档互斥、聊天保持、旧列表与旧 PAT 隔离。上游依据：[Agent 更新文档](https://docs.qoder.com/cloud-agents/api/agents/update)于 2026-11-29 核对，version 为整数、成功返回直接 Agent 对象、未提供的字段保持原值；文档核对和模拟回归不是本次真实云资源验收。
 
 ## 4. SQLite 同步、会话与历史实现
 
