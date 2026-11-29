@@ -1,0 +1,80 @@
+# QoderBot HTTP/SSE 接口契约
+
+本文件是本地接口格式的唯一文档来源。产品总览、功能索引与开发约束统一见 [AGENTS.md](../AGENTS.md)，功能语义按索引读取各功能文档；调用端与实现约束见 [前端开发](./frontend.md)、[后端开发](./backend.md)。修改契约时同步调用端与各端独立测试 fixture，不在其它文档维护契约副本。
+
+## 共同接口契约 v6
+
+这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v6仅改变凭据保存、启动恢复和断开生命周期，JSON结构、错误码集合与SSE格式不变；旧日期实测记录不代表v6已验收。
+
+### 对象与错误
+
+```js
+const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' } };
+const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false };
+const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', createdAt: null };
+const page = { items: [], nextPage: null };
+const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retryable: false } };
+```
+
+`role` 只为 `user | assistant`，首版消息按纯文本安全渲染；`createdAt` 可为 ISO 字符串或 null。ID 与分页令牌均为不透明字符串，不能按字典序排序。`status`归一化为idle/running/unavailable，云rescheduling映射running、terminated映射unavailable，归档由独立布尔值表达；删除活动检查直接使用云原始status，不依赖缓存归一化值。
+
+错误代码固定：`INVALID_INPUT`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`(409)、`BOT_ARCHIVED`(410)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。
+
+### HTTP 表
+
+所有 JSON 响应与 SSE 都 `Cache-Control: no-store`，这只限制HTTP/浏览器缓存，不禁止后端SQLite缓存。写请求使用 `application/json` 和 `X-QoderBot-Client: web`；除health和config外，所有业务请求（含fetch SSE）必须携带 `X-QoderBot-Revision`；后台先检查已配置（否则401 PAT_REQUIRED），再检查revision，不匹配返回409 CONFIG_CHANGED。业务响应头回传本次 `X-QoderBot-Revision`，前端只应用仍匹配当前revision的结果；同源前端不设置PAT认证头。
+
+配置对象为 `{configured,revision,sync:{status,lastSyncedAt}}`：revision是不透明随机字符串，status为 `none | ready | stale`；未连接时none/null，成功首次同步后ready/ISO时间，运行期同步失败标记stale，不回传PAT、指纹或数据库路径。Bot/Session/历史读取额外返回 `cache:{source:'cloud'|'cache',syncedAt:string|null,stale:boolean}`，不以缓存数据开启发送。
+
+| 方法与路径 | 请求 | 成功响应 | 语义 |
+|---|---|---|---|
+| GET `/api/health` | 无 | 200 `{status:'ok'}` | 本机健康，不访问云端 |
+| GET `/api/config` | 无 | 200 `{configured,revision,sync}` | 等待启动读取已存PAT、只读云验证与元数据同步完成（120秒上限），成功生成新revision；失败返回现有脱敏错误，临时失败保留PAT，后续GET可重试，401删除失效PAT；不回传PAT/指纹/路径，可核对未知结果 |
+| POST `/api/config` | `{pat:string}` | 200 `{configured:true,revision,sync}` | 覆盖启动恢复；候选验证、默认环境与对应业务SQLite首次同步成功后，同步保存当前PAT成功再原子激活；写凭据失败CACHE_ERROR保留旧配置/凭据，较早候选失效报409 |
+| DELETE `/api/config` | 无 | 204，响应头 `X-QoderBot-Revision` | 幂等断开：清空内存及凭据表PAT、失效候选/恢复、取消请求/流并关闭业务库；保留业务SQLite文件及云资源，凭据删除失败CACHE_ERROR且不能返回204 |
+| POST `/api/environment/default` | `{}` | 200 `{environment:{id,name}}` | 已验证配置下每次界面启动检测qoder-bot-env，缺失则创建；不提供选择器 |
+| GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache}` | 查询云端并更新对应PAT缓存；临时失败可返回明确标记stale的缓存页 |
+| POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description直接写头像JSON，tools=[]；不创建Session |
+| GET `/api/bots/:botId` | 无 | 200 `{bot:Bot,archived:boolean}` | 精确查询云Agent归档状态，含已归档对象；不用列表缺失或旧缓存代替确认 |
+| DELETE `/api/bots/:botId` | `{}` | 200 `{botId,archived:true}` | 用户确认后检查全部会话空闲，再归档Agent；BOT_BUSY拒绝，保留历史，不cancel |
+| GET `/api/bots/:botId/session` | 无 | 200 `{session:Session|null,cache}` | 云端恢复最新创建的非归档可用会话；Bot已归档报410，不静默创建替代；没有为null |
+| POST `/api/bots/:botId/session` | `{}` | 200 `{session:Session}` | 先复用既有会话及原环境；没有才在qoder-bot-env创建，不接受前端environmentId |
+| GET `/api/sessions/:sessionId/messages?page=…` | 可选 page | 200 `{items:[Message],nextPage,latestEventId:string|null,session:Session,cache}` | 上游每页100个事件、desc读取；本页消息转换为时间顺序；latestEventId只由首页最近完整原始事件决定，旧页不覆盖它 |
+| GET `/api/sessions/:sessionId/stream` | 可选 `Last-Event-ID` 头 | 200 `text/event-stream` | 本地归一化事件，下述规则；401/404 在写头前返回 JSON |
+| POST `/api/sessions/:sessionId/messages` | `{text:string}` | 202 `{sessionId,userMessage:Message}` | 仅空闲且无取消在途时发送；202只是接收，按真实事件ID与SSE去重 |
+| GET `/api/sessions/:sessionId` | 无 | 200 `{session:Session}` | 只读云端实时状态，不用stale缓存确认已停止 |
+| POST `/api/sessions/:sessionId/cancel` | `{}` | 200或202 `{sessionId,status:'canceling'}` | 用户打断当前轮；只是取消确认，待云idle后继续同会话，保留历史 |
+
+云端写入已确认后缓存落盘失败，仍返回原成功响应并加 `X-QoderBot-Cache-Status: error`；前端提示缓存异常但不重发云操作。首次连接业务库或凭据保存失败仍报CACHE_ERROR且不激活候选；DELETE凭据删除失败同样报CACHE_ERROR，不适用云写成功的缓存警告规则。普通shutdown保留PAT，GET启动恢复仅做只读云验证/元数据同步，不创建环境/Agent/Session或发送/取消/归档。没有单独的本地缓存删除接口；断开删除PAT但保留业务文件。新增的DELETE Bot仅在用户确认后归档Agent；不提供物理删除或Session归档，独立cancel只由用户打断对话触发，删除不自动cancel；不借测试清理历史资源。环境与Bot的上游字段按本地契约归一化；模型目录仅由后端用于验证默认配置，不向前端提供模型选择API。创建结果未知为retryable:false；不能把候选模型不支持当作PAT无效。
+
+### SSE 表与恢复
+
+本地帧统一采用 `event: qoderbot`，`data:` 为 JSON；仅完整云端事件的帧写 `id: <cloudEventId>`。连接相关事件与增量事件不写 SSE `id:`。
+
+| type | JSON 内容 | 处理 |
+|---|---|---|
+| `ready` | `{type,sessionId}` | 云端订阅成功且初始补齐完成，可以启用发送 |
+| `message.start` | `{type,sessionId,messageId}` | 建立/重置该 ID 的临时 assistant 气泡 |
+| `message.delta` | `{type,sessionId,messageId,text}` | 追加该次连接的临时文本，不推进恢复游标 |
+| `message.complete` | `{type,sessionId,message:Message}` | 按消息 ID upsert，最终全文覆盖 delta 文本 |
+| `session.status` | `{type,sessionId,status,archived}` | running 禁止双发；idle 结束等待但保持 SSE |
+| `cursor` | `{type,sessionId}` | 其他完整原始事件：不显示正文，只推进完整事件游标 |
+| `error` | `{type,sessionId,error:{code,message,retryable}}` | 显示脱敏错误；流内CACHE_ERROR仅警告缓存写入异常、不丢云消息或关闭正常流，其他永久错误停止重连 |
+
+例：
+```text
+id: evt_answer
+event: qoderbot
+data: {"type":"message.complete","sessionId":"sess_demo","message":{"id":"evt_answer","sessionId":"sess_demo","role":"assistant","text":"你好","createdAt":null}}
+
+```
+帧以两个换行结束。15秒无数据时写心跳注释，不转成 UI 消息。
+
+生命周期固定：
+1. 页面启动先GET config并显示自动恢复等待/失败重试GET入口；后端读取已存PAT只读验证和同步，不产生云写操作。已连接后独立POST environment/default检测/缺失创建qoder-bot-env，不显示环境选择；手动POST config仍先确保默认环境再保存PAT、激活。选择Bot先GET复用原Session及原环境；无会话仅显示“开始对话”，用户点击后POST空JSON，由后端默认环境创建。
+2. 获取首页历史与最近完整 `latestEventId` → 打开 fetch SSE，携带此 `Last-Event-ID` → 收到 `ready` 才允许发送。后台在写本地 ready 前确认上游响应成功，不把本地响应头写出当作云端已订阅。
+3. 空历史没有恢复游标时：先建立并缓冲上游流，再重查历史补齐建连前后的窗口，按完整事件 ID 合并后发送 ready；缓冲队列设 1 MiB 上限，溢出关闭并要求重同步，不能无限积压。
+4. 连接断开后保留最终消息，清空未完成 delta 气泡，从最近成功处理的完整事件 ID 重连（1、2、4、8、15秒封顶，切 Bot/卸载即取消）。有在途delta消息时保存其start之前的完整事件ID作为恢复锚点，直到final complete；即使其间收到其他完整事件，重连仍从此锚点重建临时全文。无完整游标时重走补齐流程；失效游标400/404先刷新Session和首页历史，再重新订阅，不自动新建会话。
+5. 每个完整事件按 ID 幂等处理；delta 不以消息 ID 整体去重，每条均需追加，但已拥有final complete的消息必须忽略迟到start/delta，不能再次变成临时气泡。最终 `message.complete` 覆盖临时内容。旧页面的历史加载不得倒退 live cursor；不以云事件 ID 的字典序判断新旧。
+6. 发送失败区分“明确拒绝”和“可能已被云接收”；后一种保留草稿、显示“结果待确认”，同步历史与 Session 状态，不自动重发、不宣称 exactly-once。
+7. 切换 Bot、卸载、修改/清空 PAT 都取消旧流；请求使用包含revision和对应cache引用的配置快照，禁止同一旧连接中混用新PAT或新数据库；断开后文件保留，旧回调不可重新打开库。后台给当前配置内每Session发送加锁，云Session状态仍为事实源；不宣称跨进程或跨客户端事务保证。
