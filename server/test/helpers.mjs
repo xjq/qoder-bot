@@ -167,6 +167,14 @@ export function mockCloud() {
       const agent = state.agents.find(item => item.id === decodeURIComponent(agentMatch[1]));
       if (!agent) return error(404);
       if (method === 'GET' && !agentMatch[2]) return json(agent);
+      if (method === 'POST' && !agentMatch[2]) {
+        if (agent.archived_at || body?.version !== agent.version) return error(409);
+        if (typeof body.description !== 'string' || [...body.description].length > 2048
+          || Object.keys(body).some(key => !['description', 'version'].includes(key))) return error(400);
+        agent.description = body.description;
+        agent.version++;
+        return json(agent);
+      }
       if (method === 'POST' && agentMatch[2]) { agent.archived_at = '2026-02-01T00:00:00Z'; return json(agent); }
     }
     if (path === '/sessions' && method === 'GET') {

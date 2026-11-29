@@ -7,6 +7,8 @@ import { BotSidebar } from './components/BotSidebar.jsx';
 import { ConfigDialog } from './components/ConfigDialog.jsx';
 import { CreateBotDialog } from './components/CreateBotDialog.jsx';
 import { DeleteBotDialog } from './components/DeleteBotDialog.jsx';
+import { MoveBotDialog } from './components/MoveBotDialog.jsx';
+import { useBotGroups } from './useBotGroups.js';
 import { SessionStart } from './components/SessionStart.jsx';
 import { MessageList } from './components/MessageList.jsx';
 import { Composer } from './components/Composer.jsx';
@@ -257,12 +259,25 @@ export default function App() {
       if (alive.current && configRef.current?.revision === revision) { setDeleteError({ code: 'DELETE_OUTCOME_UNKNOWN', message: `无法核对归档状态：${error.message}`, retryable: false }); businessError(error, revision); }
     } finally { deleteGuard.current = false; if (alive.current) setDeleteBusy(false); }
   };
+  const updateGroupedBot = useCallback((bot, cacheWarning) => {
+    listEpoch.current++; listController.current?.abort(); setListLoading(false);
+    setBots(before => before.map(item => item.id === bot.id ? bot : item));
+    if (selectedRef.current?.id === bot.id) { selectedRef.current = bot; setSelected(bot); }
+    if (cacheWarning) setListError({ message: '分组已更新，本地缓存写入失败，请刷新同步' });
+  }, []);
+  const archivedWhileMoving = useCallback(id => {
+    listEpoch.current++; listController.current?.abort(); setListLoading(false);
+    setBots(before => before.filter(bot => bot.id !== id));
+    if (selectedRef.current?.id === id) select(null);
+  }, [select]);
+  const grouping = useBotGroups(config?.configured ? config.revision : null, updateGroupedBot, businessError, archivedWhileMoving);
+  const groups = [...new Map(bots.filter(bot => bot.group).map(bot => [bot.group.id, bot.group])).values()];
   const busyChanged = useCallback((sessionId, busy) => { setActiveBusy(busy); }, []);
-  const modal = !config?.configured || showConfig || showCreate || deleting;
+  const modal = !config?.configured || showConfig || showCreate || deleting || grouping.moving;
 
   if (!config) return <div className="qb-boot" role="status">正在检查并自动恢复连接…</div>;
   return <><main className="dsb-frame" data-rail={collapsed || undefined} inert={modal ? true : undefined}>
-    {config.configured && <BotSidebar bots={bots} selectedId={selected?.id} onSelect={select} onCreate={() => setShowCreate(true)} onDelete={bot => { setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
+    {config.configured && <BotSidebar key={config.revision} bots={bots} selectedId={selected?.id} onMove={grouping.move} onOpenMove={grouping.open} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onDelete={bot => { setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
     <section className="dsb-main" aria-label="聊天区域">{environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
         ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} />
@@ -273,5 +288,6 @@ export default function App() {
   {(!config.configured || showConfig) && <ConfigDialog key={config.revision || 'unconfigured'} configured={config.configured} onSubmit={saveConfig} onDisconnect={disconnect} onClose={() => setShowConfig(false)} onRetry={!config.configured ? () => { setConfig(null); setConfigError(null); setBootRefresh(value => value + 1); } : undefined} error={configError} busy={configBusy} />}
   {showCreate && config.configured && <CreateBotDialog key={config.revision} revision={config.revision} onCreated={created} onChecked={checkedBots} onClose={() => setShowCreate(false)} onBusinessError={businessError} />}
   {deleting && config.configured && <DeleteBotDialog bot={deleting} busy={deleteBusy} error={deleteError} onConfirm={deleteBot} onCheck={checkDeletion} onClose={() => setDeleting(null)} />}
+  {grouping.moving && config.configured && <MoveBotDialog key={`${config.revision}:${grouping.moving.id}`} bot={grouping.moving} groups={groups} onMove={grouping.move} onCheck={grouping.check} onClose={grouping.close} busy={grouping.busy} error={grouping.error} unknown={grouping.unknown} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} />}
   </>;
 }

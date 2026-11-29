@@ -22,12 +22,51 @@ export function parseAvatarDescription(description) {
   } catch { return defaultAvatar(); }
 }
 
+export function normalizeBotGroup(group) {
+  if (!object(group) || Object.keys(group).some(key => key !== 'id' && key !== 'name')
+    || typeof group.id !== 'string' || !UUID.test(group.id)
+    || typeof group.name !== 'string' || !group.name.isWellFormed() || /\p{Cc}/u.test(group.name)) return null;
+  const name = group.name.trim();
+  if (!name || name === '未分组' || characterCount(name) > 50) return null;
+  return { id: group.id, name };
+}
+
+export function parseGroupDescription(description) {
+  if (typeof description !== 'string') return null;
+  try { return normalizeBotGroup(JSON.parse(description)?.group); } catch { return null; }
+}
+
+export function validateBotGroupInput(input) {
+  if (!object(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'group')) {
+    throw new AppError('INVALID_INPUT');
+  }
+  if (input.group === null) return null;
+  const group = normalizeBotGroup(input.group);
+  if (!group) throw new AppError('INVALID_INPUT');
+  return group;
+}
+
+export function mergeGroupDescription(description, group) {
+  let fields;
+  if (description === undefined || description === null || typeof description === 'string' && !description.trim()) {
+    fields = defaultAvatar();
+  } else {
+    if (typeof description !== 'string') throw new AppError('BOT_DESCRIPTION_INVALID');
+    try { fields = JSON.parse(description); } catch { throw new AppError('BOT_DESCRIPTION_INVALID'); }
+    if (!object(fields)) throw new AppError('BOT_DESCRIPTION_INVALID');
+  }
+  // Spread keeps unknown fields (including own __proto__) as inert JSON data.
+  const merged = JSON.stringify({ ...fields, group });
+  if (characterCount(merged) > 2048) throw new AppError('INVALID_INPUT');
+  return merged;
+}
+
 export function normalizeAgent(agent) {
   if (!object(agent) || typeof agent.id !== 'string' || !agent.id || typeof agent.name !== 'string') {
     throw new AppError('CLOUD_ERROR');
   }
   return { id: agent.id, name: agent.name.startsWith(PREFIX) ? agent.name.slice(PREFIX.length) : agent.name,
-    avatar: parseAvatarDescription(agent.description) };
+    avatar: parseAvatarDescription(agent.description), group: parseGroupDescription(agent.description) };
 }
 
 function normalizeInput(input, requireOperationId) {
@@ -59,7 +98,7 @@ export function buildAgentBody(input, modelConfig = DEFAULT_AGENT_MODEL) {
     throw new AppError('MODEL_UNAVAILABLE');
   }
   return { name: PREFIX + name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
-    system, description: JSON.stringify(avatar), tools: [] };
+    system, description: JSON.stringify({ ...avatar, group: null }), tools: [] };
 }
 
 export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL) {

@@ -5,7 +5,7 @@
 本文只维护后端实现细节、源码与回归定位及注明日期的验收证据，不另定义功能目标、行为或验收要求：
 
 - 产品总览、全局约束与运行纪律见[开发指引](../AGENTS.md)；具体功能以各节链接的 `docs/plans/2026-11-29-*.md` 为唯一来源。
-- 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v6](./api-contract.md)；界面实现见[前端开发](./frontend.md)。
+- 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v7](./api-contract.md)；界面实现见[前端开发](./frontend.md)。
 - 后端通过可注入的模拟上游独立验证；本文的源码说明、示例及回归索引不代表已执行或通过验收。
 
 ### 1.1 技术与层次
@@ -104,15 +104,23 @@ assert.deepEqual(JSON.parse(request.body), {
   name: 'qoderbot_abc',
   model: { id: 'auto', context_window: 1000000 },
   system: 'TEST ONLY: name=abc',
-  description: JSON.stringify({ shape: 'star', color: 'blue' }),
+  description: JSON.stringify({ shape: 'star', color: 'blue', group: null }),
   tools: []
 });
 assert.deepEqual(normalizeAgent(cloudAgent), {
-  id: cloudAgent.id, name: 'abc', avatar: { shape: 'star', color: 'blue' }
+  id: cloudAgent.id, name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null
 });
 ```
 
 合成 auto/1M 目录只证明适配逻辑，不证明真实账号可用。历史记录：2026-11-28 的目录核查记录中，auto 的 `max_input_tokens=200000`，可选档位包含 1000000；这不是当前账号或本次 v6 验收通过的证据。
+
+### 3.4 分组归属更新
+
+功能规则见[Bot 分组](./plans/2026-11-29-bot-groups.md)，对象、请求和错误只见[接口契约](./api-contract.md)。`updateBotGroup` 精确读取 Agent，通过 `mergeGroupDescription` 保留未知描述字段，以当前 version 调用 `updateAgentDescription`；冲突不自动重试，结果未知通过新客户端只读核对新版本和目标归属。`checkBotGroup` 根据最近 `groupObservation` 的基准版本及原始 group 字段继续核对，不以详情归一化的 null 判定移除成功，不向 UI 暴露原描述；核对期间缓存代次改变时不采纳旧确认，避免覆盖已同步的新归属。成功归一化后写当前 PAT 缓存并失效分页，缓存失败仍保持已确认云成功。
+
+`metadataMutation` 与 `archiveMutation` 分开守卫，分组写入只与同 Bot 元数据更新/归档互斥，不借 Session 发送、创建及 SSE blockers 禁止移动。现有会话运行快照不被更新。列表 generation 保证迟到旧页不反写已确认缓存；消息发送和会话创建保存也单独守卫 Bot 读取代次，继续保存已确认 Session/消息，不回放旧分组。配置切换通过请求上下文阻止旧 PAT 回调污染新库。
+
+定点验证见 [bot-groups.test.mjs](../server/test/bot-groups.test.mjs)，包括旧值、字段保留、输入安全、运行中更新、版本冲突、未知结果核对、缓存告警及配置切换；HTTP 适配见 [qca-client.test.mjs](../server/test/qca-client.test.mjs)、[transport-errors.test.mjs](../server/test/transport-errors.test.mjs)。
 
 ## 4. SQLite 同步、会话与历史实现
 

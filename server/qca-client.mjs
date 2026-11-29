@@ -6,6 +6,7 @@ const unknownCode = (operation) => ({
   createAgent: 'CREATE_OUTCOME_UNKNOWN', createSession: 'CREATE_OUTCOME_UNKNOWN',
   createEnvironment: 'ENVIRONMENT_CREATE_UNKNOWN', sendMessage: 'SEND_OUTCOME_UNKNOWN',
   cancelSession: 'CANCEL_OUTCOME_UNKNOWN', archiveAgent: 'DELETE_OUTCOME_UNKNOWN',
+  updateAgent: 'UPDATE_OUTCOME_UNKNOWN',
 })[operation];
 
 function segment(value) {
@@ -31,7 +32,8 @@ function httpError(response, operation, resource) {
   if (status === 429) return new AppError('CLOUD_RATE_LIMIT', { retryAfter: response.headers?.get('retry-after') });
   if (status === 400) return new AppError('INVALID_INPUT');
   if (status === 409) return new AppError(operation === 'sendMessage' ? 'SESSION_BUSY'
-    : operation === 'archiveAgent' ? 'BOT_BUSY' : resource === 'session' ? 'SESSION_UNAVAILABLE'
+    : operation === 'updateAgent' ? 'BOT_UPDATE_CONFLICT'
+      : operation === 'archiveAgent' ? 'BOT_BUSY' : resource === 'session' ? 'SESSION_UNAVAILABLE'
       : resource === 'environment' ? 'DEFAULT_ENVIRONMENT_UNAVAILABLE' : 'CLOUD_ERROR');
   if (status >= 500 && status <= 599) {
     const unknown = unknownCode(operation);
@@ -109,6 +111,8 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     listAgents: async (page) => request('/agents' + pagination(page), { resource: 'agent' }),
     createAgent: (input, { operationId } = {}) => request('/agents', { operation: 'createAgent', resource: 'agent', method: 'POST', input, operationId }),
     getAgent: async (id) => request('/agents/' + segment(id), { resource: 'agent' }),
+    updateAgentDescription: async (id, description, version) => request('/agents/' + segment(id),
+      { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { description, version } }),
     archiveAgent: async (id) => request('/agents/' + segment(id) + '/archive', { operation: 'archiveAgent', resource: 'agent', method: 'POST' }),
     listSessions: async (agentId, page, { includeArchived = false } = {}) => {
       if (typeof agentId !== 'string' || !agentId) throw new AppError('INVALID_INPUT');

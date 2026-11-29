@@ -91,6 +91,7 @@ qoder-bot/
 | 缓存与云端同步 | 每 PAT 隔离、完整分页、云优先与 stale 只读 | [2026-11-29-cache-sync.md](docs/plans/2026-11-29-cache-sync.md) |
 | Bot 列表与切换 | 可见未归档 Agent、分页刷新与切换隔离 | [2026-11-29-bot-list.md](docs/plans/2026-11-29-bot-list.md) |
 | Bot 创建 | 名字创建、操作 ID、防重复及结果核对 | [2026-11-29-bot-creation.md](docs/plans/2026-11-29-bot-creation.md) |
+| Bot 分组 | 描述共享、菜单/拖动移动、无空组及版本冲突核对 | [2026-11-29-bot-groups.md](docs/plans/2026-11-29-bot-groups.md) |
 | 固定提示词 | 既定正文、字面插名及隐藏编辑入口 | [2026-11-29-system-prompt.md](docs/plans/2026-11-29-system-prompt.md) |
 | 默认模型与上下文 | 后端 auto/1M 配置、目录档位校验与禁止降级 | [2026-11-29-default-model.md](docs/plans/2026-11-29-default-model.md) |
 | 头像选择与恢复 | 形状/颜色白名单、description 存储与受控渲染 | [2026-11-29-avatar.md](docs/plans/2026-11-29-avatar.md) |

@@ -68,13 +68,25 @@ test('Agent create transmits the exact supplied body and Idempotency-Key without
   const agent = { data: { id: 'agent_demo', name: 'qoderbot_abc', archived_at: null } };
   const { client, calls } = fixture(agent);
   const input = { name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 },
-    system: 'TEST ONLY', description: '{"shape":"star","color":"blue"}', tools: [] };
+    system: 'TEST ONLY', description: '{"shape":"star","color":"blue","group":null}', tools: [] };
   assert.deepEqual(await client.createAgent(input, { operationId }), agent);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].headers.get('idempotency-key'), operationId);
   assert.equal(calls[0].headers.get('content-type'), 'application/json');
   assert.deepEqual(JSON.parse(calls[0].body), input);
   assert.equal(calls[0].method, 'POST');
+});
+
+test('Agent description update posts only description/version to the encoded Agent endpoint without idempotency', async () => {
+  const { client, calls } = fixture({ id: 'agent/中?&', version: 2 });
+  const description = '{"shape":"star","color":"blue","group":null}';
+  assert.deepEqual(await client.updateAgentDescription('agent/中?&', description, 1), { id: 'agent/中?&', version: 2 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].url.pathname, '/api/v1/cloud/agents/agent%2F%E4%B8%AD%3F%26');
+  assert.deepEqual(JSON.parse(calls[0].body), { description, version: 1 });
+  assert.equal(calls[0].headers.get('idempotency-key'), null);
+  assert.equal(calls[0].headers.get('content-type'), 'application/json');
 });
 
 test('Session creation, send ack, cancel status and bodyless archive match the upstream contracts', async () => {
@@ -119,6 +131,11 @@ const rejectionCases = [
   [400, 'createAgent', [{}, { operationId }], 'INVALID_INPUT', 400, false],
   [409, 'sendMessage', ['s', 'hi'], 'SESSION_BUSY', 409, false],
   [409, 'archiveAgent', ['a'], 'BOT_BUSY', 409, false],
+  [409, 'updateAgentDescription', ['a', '{"group":null}', 1], 'BOT_UPDATE_CONFLICT', 409, false],
+  [401, 'updateAgentDescription', ['a', '{"group":null}', 1], 'PAT_INVALID', 401, false],
+  [403, 'updateAgentDescription', ['a', '{"group":null}', 1], 'CLOUD_FORBIDDEN', 403, false],
+  [404, 'updateAgentDescription', ['a', '{"group":null}', 1], 'BOT_NOT_FOUND', 404, false],
+  [429, 'updateAgentDescription', ['a', '{"group":null}', 1], 'CLOUD_RATE_LIMIT', 429, true],
   [409, 'createSession', ['a', 'e'], 'SESSION_UNAVAILABLE', 409, false],
   [503, 'listModels', [], 'CLOUD_ERROR', 502, true],
 ];
@@ -146,6 +163,7 @@ const unknownCases = [
   ['cancelSession', ['s'], 'CANCEL_OUTCOME_UNKNOWN'],
   ['createEnvironment', [{ name: 'qoder-bot-env', config: { type: 'cloud' } }], 'ENVIRONMENT_CREATE_UNKNOWN'],
   ['archiveAgent', ['a'], 'DELETE_OUTCOME_UNKNOWN'],
+  ['updateAgentDescription', ['a', '{"group":null}', 1], 'UPDATE_OUTCOME_UNKNOWN'],
 ];
 for (const [method, args, code] of unknownCases) {
   test(`${method}: network errors, ambiguous 5xx and damaged success bodies stay unknown`, async () => {

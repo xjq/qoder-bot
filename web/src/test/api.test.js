@@ -205,8 +205,8 @@ describe('independent v5 mock over real HTTP', () => {
     expect(response.headers.get('X-QoderBot-Revision')).toBe(alias.revision);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect((await response.json()).items).toEqual([
-      { id: 'agent_mock_a_star', name: '星星助手 A', avatar: { shape: 'star', color: 'blue' } },
-      { id: 'agent_mock_a_bunny', name: '灵感兔 A', avatar: { shape: 'bunny', color: 'orange' } },
+      { id: 'agent_mock_a_star', name: '星星助手 A', avatar: { shape: 'star', color: 'blue' }, group: null },
+      { id: 'agent_mock_a_bunny', name: '灵感兔 A', avatar: { shape: 'bunny', color: 'orange' }, group: null },
     ]);
   });
 

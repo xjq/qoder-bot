@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { openPatCache } from '../cache-store.mjs';
 import { AppError } from '../errors.mjs';
 
-const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' } };
+const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null };
 const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false };
 const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', createdAt: null };
 const syncedAt = '2026-05-18T15:27:11.187Z';
@@ -321,6 +321,43 @@ test('closing is idempotent and every subsequent operation fails as a sanitized 
       () => cache.savePage('bots', { items: [] }), () => cache.readPage('bots'),
       () => cache.readBot(bot.id), () => cache.readSession(session.id), () => cache.listBots(),
       () => cache.listSessions(bot.id), () => cache.listMessages(session.id), () => cache.generation]) cacheError(operation);
+  });
+});
+
+test('legacy SQLite Bot payloads and nested pages read with null group without rewriting stored payloads', async () => {
+  await withCache(async (cache, { cacheDir }) => {
+    const legacy = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' } };
+    cache.applyMetadata([bot], [session], syncedAt);
+    cache.savePage('legacy', { items: [bot], bot, nextPage: null });
+    const database = new DatabaseSync(join(cacheDir, `${cache.id}.sqlite`));
+    const stored = JSON.stringify(legacy);
+    try {
+      database.prepare('UPDATE bots SET payload_json = ? WHERE id = ?').run(stored, bot.id);
+      database.prepare('UPDATE pages SET page_json = ? WHERE scope = ?')
+        .run(JSON.stringify({ items: [legacy], bot: legacy, nextPage: null }), 'legacy');
+      assert.deepEqual(cache.readBot(bot.id), bot);
+      assert.deepEqual(cache.listBots(), [bot]);
+      assert.deepEqual(cache.readPage('legacy'), { items: [bot], bot, nextPage: null });
+      assert.equal(database.prepare('SELECT payload_json FROM bots WHERE id = ?').get(bot.id).payload_json, stored);
+    } finally { database.close(); }
+  });
+});
+
+test('Bot and page projections preserve valid groups and turn malformed legacy groups into null', async () => {
+  await withCache(async cache => {
+    const group = { id: 'b936c5a0-5345-4a55-9d65-775466af1171', name: '工作' };
+    const grouped = { ...bot, group };
+    cache.applyMetadata([grouped], [session], syncedAt);
+    cache.savePage('grouped', { items: [grouped], bot: grouped, nextPage: null });
+    assert.deepEqual(cache.readBot(bot.id), grouped);
+    assert.deepEqual(cache.readPage('grouped'), { items: [grouped], bot: grouped, nextPage: null });
+    for (const group of [undefined, {}, [], { id: 'bad', name: 'work' },
+      { id: 'b936c5a0-5345-4a55-9d65-775466af1171', name: '未分组' }]) {
+      cache.upsertBot({ ...bot, group });
+      cache.savePage('bad-group', { items: [{ ...bot, group }], nextPage: null });
+      assert.deepEqual(cache.readBot(bot.id), bot);
+      assert.deepEqual(cache.readPage('bad-group'), { items: [bot], nextPage: null });
+    }
   });
 });
 

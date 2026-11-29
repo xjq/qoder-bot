@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from './errors.mjs';
-import { SHAPES, COLORS } from './bot-format.mjs';
+import { SHAPES, COLORS, normalizeBotGroup } from './bot-format.mjs';
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 function string(value) {
@@ -15,7 +15,8 @@ function projectBot(value) {
   const avatar = value.avatar;
   return { id: string(value.id), name: value.name,
     avatar: object(avatar) && SHAPES.includes(avatar.shape) && COLORS.includes(avatar.color)
-      ? { shape: avatar.shape, color: avatar.color } : { shape: 'star', color: 'blue' } };
+      ? { shape: avatar.shape, color: avatar.color } : { shape: 'star', color: 'blue' },
+    group: normalizeBotGroup(value.group) };
 }
 function projectSession(value) {
   if (!object(value)) throw new AppError('CACHE_ERROR');
@@ -171,7 +172,7 @@ export function openPatCache({ cacheDir, pat } = {}) {
   const readBot = (botId) => {
     const row = database.prepare(`SELECT b.payload_json FROM bots b
       WHERE b.id = ? AND NOT EXISTS (SELECT 1 FROM archived_bots a WHERE a.bot_id = b.id)`).get(botId);
-    return row ? JSON.parse(row.payload_json) : null;
+    return row ? projectBot(JSON.parse(row.payload_json)) : null;
   };
   const readSession = (sessionId) => {
     const row = database.prepare(`SELECT s.payload_json FROM sessions s JOIN bots b ON b.id = s.bot_id
@@ -275,7 +276,7 @@ export function openPatCache({ cacheDir, pat } = {}) {
       return guard(() => {
         const row = database.prepare('SELECT page_json FROM pages WHERE scope = ?').get(string(scope));
         if (!row) return null;
-        const page = filterPage(JSON.parse(row.page_json));
+        const page = filterPage(projectPage(JSON.parse(row.page_json)));
         return page === HIDDEN ? null : page;
       });
     },
@@ -284,7 +285,7 @@ export function openPatCache({ cacheDir, pat } = {}) {
     listBots() {
       return guard(() => database.prepare(`SELECT b.payload_json FROM bots b
         WHERE NOT EXISTS (SELECT 1 FROM archived_bots a WHERE a.bot_id = b.id) ORDER BY b.rowid`)
-        .all().map((row) => JSON.parse(row.payload_json)));
+        .all().map((row) => projectBot(JSON.parse(row.payload_json))));
     },
     listSessions(botId) {
       return guard(() => database.prepare(`SELECT s.payload_json FROM sessions s JOIN bots b ON b.id = s.bot_id

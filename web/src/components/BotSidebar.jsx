@@ -1,17 +1,75 @@
+import { useEffect, useRef, useState } from 'react';
 import { StackIcon, GearIcon, PlusIcon, SidebarIcon, DotsIcon } from '../dsbot-ui/icons.jsx';
 import { BotAvatar } from './BotAvatar.jsx';
 
-export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onSettings, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], activeBusy = false }) {
+export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onMove, onOpenMove, onSettings, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], activeBusy = false }) {
+  const [menu, setMenu] = useState(null);
+  const [folded, setFolded] = useState([]);
+  const [dropTarget, setDropTarget] = useState(null);
+  const dragged = useRef(null);
+  const menuElement = useRef(null);
+  const menuTrigger = useRef(null);
+  const closeMenu = () => { setMenu(null); menuTrigger.current?.focus(); };
+  useEffect(() => {
+    if (!menu) return;
+    menuElement.current?.querySelector('button:not(:disabled)')?.focus();
+    const outside = event => {
+      if (!menuElement.current?.contains(event.target) && !menuTrigger.current?.contains(event.target)) setMenu(null);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [menu]);
+  const menuKey = event => {
+    if (event.key === 'Escape') { event.preventDefault(); closeMenu(); }
+    if (event.key === 'Tab') setMenu(null);
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault();
+      const controls = [...menuElement.current.querySelectorAll('button:not(:disabled)')];
+      const current = controls.indexOf(document.activeElement);
+      const index = event.key === 'Home' ? 0 : event.key === 'End' ? controls.length - 1
+        : (current + (event.key === 'ArrowDown' ? 1 : -1) + controls.length) % controls.length;
+      controls[index]?.focus();
+    }
+  };
+  const grouped = new Map([['ungrouped', { group: null, bots: [] }]]);
+  for (const bot of bots) {
+    const key = bot.group?.id || 'ungrouped';
+    if (!grouped.has(key)) grouped.set(key, { group: bot.group, bots: [] });
+    grouped.get(key).bots.push(bot);
+  }
+  const drop = (event, group) => {
+    event.preventDefault();
+    const bot = bots.find(item => item.id === dragged.current);
+    dragged.current = null; setDropTarget(null);
+    if (!bot || blockedIds.includes(bot.id) || movingIds.includes(bot.id) || (bot.group?.id || null) === (group?.id || null)) return;
+    void onMove(bot, group);
+  };
+  const row = bot => <div key={bot.id} className="qb-bot-row" draggable={!collapsed && !blockedIds.includes(bot.id) && !movingIds.includes(bot.id)}
+    onDragStart={event => { dragged.current = bot.id; setMenu(null); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('application/x-qoderbot-id', bot.id); }}
+    onDragEnd={() => { dragged.current = null; setDropTarget(null); }}>
+    <button type="button" className="bt-row" aria-label={`打开 Bot ${bot.name}`} aria-current={selectedId === bot.id ? 'page' : undefined} onClick={() => onSelect(bot)}>
+      <BotAvatar avatar={bot.avatar} label={`${bot.name}头像`} size={36} />{!collapsed && <span className="bt-row-body"><span className="bt-row-name"><span className="bt-row-title">{bot.name}</span></span><span className="bt-row-preview">{blockedIds.includes(bot.id) ? '结果待确认' : movingIds.includes(bot.id) ? '分组更新待核对' : selectedId === bot.id && activeBusy ? '正在处理' : '云端对话'}</span></span>}
+    </button>{!collapsed && <button type="button" className="qb-bot-menu" aria-label={`Bot ${bot.name} 操作`} aria-haspopup="menu" aria-expanded={menu === bot.id} onClick={event => { menuTrigger.current = event.currentTarget; setMenu(menu === bot.id ? null : bot.id); }}><DotsIcon /></button>}
+    {menu === bot.id && !collapsed && <div ref={menuElement} className="qb-bot-actions" role="menu" aria-label={`Bot ${bot.name} 菜单`} onKeyDown={menuKey}>
+      <button type="button" role="menuitem" disabled={blockedIds.includes(bot.id)} onClick={() => { closeMenu(); onOpenMove(bot); }}>{movingIds.includes(bot.id) ? '核对分组…' : '移至…'}</button>
+      <button type="button" role="menuitem" disabled={movingIds.includes(bot.id) || (!blockedIds.includes(bot.id) && selectedId === bot.id && activeBusy)} onClick={() => { closeMenu(); onDelete(bot); }}>{blockedIds.includes(bot.id) ? '核对归档状态' : '删除 Bot'}</button>
+    </div>}
+  </div>;
   return <aside className="dsb-side" aria-label="Bot侧栏"><div className="qb-side-top">
     <div className="bt-brand"><StackIcon size={20} />{!collapsed && <span>QoderBot</span>}</div>
     <button type="button" className="bt-round" aria-label="折叠或展开侧栏" onClick={onToggle}><SidebarIcon /></button>
     {!collapsed && <button type="button" className="bt-round" aria-label="新建 Bot" onClick={onCreate}><PlusIcon /></button>}
-  </div><div className="dsb-side-list bt-list">
+  </div><div className="dsb-side-list bt-list" onScroll={() => setMenu(null)}>
     {loading && !bots.length && <p className="bt-empty">正在加载 Bot…</p>}
     {!loading && !bots.length && <div className="qb-side-empty"><p>还没有 Bot</p><button type="button" className="qb-secondary" onClick={onCreate}>创建第一个 Bot</button></div>}
-    {bots.map(bot => <div key={bot.id} className="qb-bot-row"><button type="button" className="bt-row" aria-label={`打开 Bot ${bot.name}`} aria-current={selectedId === bot.id ? 'page' : undefined} onClick={() => onSelect(bot)}>
-      <BotAvatar avatar={bot.avatar} label={`${bot.name}头像`} size={36} />{!collapsed && <span className="bt-row-body"><span className="bt-row-name"><span className="bt-row-title">{bot.name}</span></span><span className="bt-row-preview">{blockedIds.includes(bot.id) ? '结果待确认' : selectedId === bot.id && activeBusy ? '正在处理' : '云端对话'}</span></span>}
-    </button>{!collapsed && <button type="button" className="qb-bot-menu" aria-label={`${blockedIds.includes(bot.id) ? '核对' : '删除'} Bot ${bot.name}`} disabled={!blockedIds.includes(bot.id) && selectedId === bot.id && activeBusy} onClick={() => onDelete(bot)}><DotsIcon /></button>}</div>)}
+    {collapsed ? bots.map(row) : [...grouped].map(([key, entry]) => <section key={key} className="qb-bot-group" role="region" aria-label={`分组 ${entry.group?.name || '未分组'}`} data-drop-target={dropTarget === key || undefined}
+      onDragOver={event => { if (dragged.current) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropTarget(key); } }}
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropTarget(null); }} onDrop={event => drop(event, entry.group)}>
+      <button type="button" className="qb-group-heading" aria-label={`展开或收起分组 ${entry.group?.name || '未分组'}`} aria-expanded={!folded.includes(key)} onClick={() => setFolded(before => before.includes(key) ? before.filter(id => id !== key) : [...before, key])}>
+        <span className="qb-group-chevron" aria-hidden="true">{folded.includes(key) ? '›' : '⌄'}</span><span>{entry.group?.name || '未分组'}</span>
+      </button>
+      {!folded.includes(key) && entry.bots.map(row)}
+    </section>)}
     {cache && !collapsed && <p className="qb-note" role="status">{cache.syncedAt ? <>上次同步：<time dateTime={cache.syncedAt}>{cache.syncedAt}</time></> : '尚未同步'}</p>}
     {nextPage && <button type="button" className="qb-load-older" disabled={loading} onClick={() => void onLoadMore()}>加载更多 Bot</button>}
     {error && <div className="qb-sidebar-error"><p role="alert" className="qb-error">{error.message}</p><button type="button" className="qb-secondary" onClick={onRefresh}>刷新列表</button></div>}

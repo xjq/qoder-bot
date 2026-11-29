@@ -93,6 +93,7 @@ const unknownCases = [
   ['cancelSession', ['s'], 'CANCEL_OUTCOME_UNKNOWN'],
   ['createEnvironment', [{}], 'ENVIRONMENT_CREATE_UNKNOWN'],
   ['archiveAgent', ['a'], 'DELETE_OUTCOME_UNKNOWN'],
+  ['updateAgentDescription', ['a', '{"group":null}', 1], 'UPDATE_OUTCOME_UNKNOWN'],
 ];
 for (const [method, args, code] of unknownCases) {
   test(`${method} body network causes remain nonretryable unknown outcomes`, async () => {

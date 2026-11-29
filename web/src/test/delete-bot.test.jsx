@@ -13,6 +13,11 @@ afterAll(() => server.close());
 const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync });
 const messageIds = () => [...screen.getByRole('log', { name: '聊天消息' }).querySelectorAll('[data-message-id]')].map(element => element.dataset.messageId);
 
+async function openDeleteDialog(events, bot) {
+  await events.click(screen.getByRole('button', { name: `Bot ${bot.name} 操作` }));
+  await events.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '删除 Bot', exact: true }));
+}
+
 describe('App通过MSW归档已有Bot', () => {
   it('取消确认不发DELETE；确认当前Bot仅发一次精确归档并移除消息视图', async () => {
     const requests = observeHttp();
@@ -21,13 +26,13 @@ describe('App通过MSW归档已有Bot', () => {
     const bot = bots[0];
     const { history, stream } = await openExistingBot(bot, requests, events);
     expect(messageIds()).toEqual(history.map(message => message.id));
-    await events.click(screen.getByRole('button', { name: `删除 Bot ${bot.name}` }));
+    await openDeleteDialog(events, bot);
     await events.click(within(screen.getByRole('dialog')).getByRole('button', { name: '取消' }));
     expect(requests.filter(request => request.method === 'DELETE')).toHaveLength(0);
     expect(messageIds()).toEqual(history.map(message => message.id));
     expect(stream.signal.aborted).toBe(false);
 
-    await events.click(screen.getByRole('button', { name: `删除 Bot ${bot.name}` }));
+    await openDeleteDialog(events, bot);
     await events.click(screen.getByRole('button', { name: '确认删除' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const deletes = requests.filter(request => request.method === 'DELETE');
@@ -50,7 +55,7 @@ describe('App通过MSW归档已有Bot', () => {
     await events.type(input, '保持当前轮{Enter}');
     await waitFor(() => expect(requests.find(request => request.path === `${path}/messages` && request.method === 'POST')?.status).toBe(202));
     expect(screen.getByRole('button', { name: '打断对话' })).not.toBeDisabled();
-    await events.click(screen.getByRole('button', { name: `删除 Bot ${other.name}` }));
+    await openDeleteDialog(events, other);
     await events.click(screen.getByRole('button', { name: '确认删除' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(requests.filter(request => request.method === 'DELETE')).toEqual([expect.objectContaining({ path: `/api/bots/${encodeURIComponent(other.id)}`, revision, data: { botId: other.id, archived: true } })]);

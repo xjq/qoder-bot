@@ -16,7 +16,7 @@ import type { Avatar, Bot, Message } from '../types';
 const avatar: Avatar = { shape: 'star', color: 'blue' };
 const shapes = ['whale', 'star', 'moon', 'wave', 'squircle', 'zed', 'hex', 'gumdrop', 'peanut', 'saucer', 'bunny', 'kitty', 'beacon', 'plus', 'magnet', 'acorn', 'pebbles', 'cushion', 'ring', 'gem'];
 const colors = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'violet', 'magenta', 'gray', 'aurora'];
-const bot: Bot = { id: 'opaque/bot:α', name: '小星', avatar };
+const bot: Bot = { id: 'opaque/bot:α', name: '小星', avatar, group: null };
 const insets = { top: 24, right: 0, bottom: 34, left: 0 };
 const boundary = (node: React.ReactNode, bottom = 34) => <SafeAreaInsetsContext.Provider value={{ ...insets, bottom }}>{node}</SafeAreaInsetsContext.Provider>;
 function deferred<T>() {

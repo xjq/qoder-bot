@@ -34,8 +34,9 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     observeSessionStatus(context, id, raw.status, observation);
     return { raw, session, bot };
   };
-  const saveSession = (cache, session, bot) => {
-    if (JSON.stringify(cache.readBot(bot.id)) !== JSON.stringify(bot)) cache.upsertBot(bot);
+  const saveSession = (cache, session, bot, botGeneration = cache.generation) => {
+    if (cache.generation === botGeneration
+      && JSON.stringify(cache.readBot(bot.id)) !== JSON.stringify(bot)) cache.upsertBot(bot);
     if (JSON.stringify(cache.readSession(session.id)) !== JSON.stringify(session)) cache.upsertSession(session);
   };
   const findFresh = async (context, botId) => {
@@ -83,6 +84,7 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     const existing = starts.get(key);
     if (existing) { const result = await existing; assertCurrent(context); return result; }
     const promise = botService.withBotMutation(context, botId, async () => {
+      const botGeneration = cacheGeneration(context);
       const { session: found, bot } = await findFresh(context, botId);
       let session = found;
       if (session && botService.isSessionPending(context, session.id)) throw new AppError('BOT_BUSY');
@@ -94,7 +96,7 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
         try { session = normalizeSession(created); } catch { throw new AppError('CREATE_OUTCOME_UNKNOWN'); }
         if (session.botId !== botId || session.environmentId !== environment.id) throw new AppError('CREATE_OUTCOME_UNKNOWN');
       }
-      try { saveSession(context.cache, session, bot); } catch { context.cacheWarning?.(); }
+      try { saveSession(context.cache, session, bot, botGeneration); } catch { context.cacheWarning?.(); }
       return { session };
     });
     starts.set(key, promise);
@@ -156,6 +158,7 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
       releaseReservation = null;
       return await botService.withBotMutation(context, state.session.botId, async () => {
         // A fresh read inside the shared guard is the only authority for sending.
+        const botGeneration = cacheGeneration(context);
         const { raw, session, bot } = await getRawSession(context, id);
         if (raw.status !== 'idle' || session.archived || control.cancel) throw new AppError('SESSION_BUSY');
         const accepted = await context.client.sendMessage(id, text);
@@ -166,7 +169,7 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
         catch { throw new AppError('SEND_OUTCOME_UNKNOWN'); }
         if (!userMessage) throw new AppError('SEND_OUTCOME_UNKNOWN');
         try {
-          saveSession(context.cache, session, bot);
+          saveSession(context.cache, session, bot, botGeneration);
           context.cache.upsertMessages(id, [userMessage]);
         } catch { context.cacheWarning?.(); }
         return { sessionId: id, userMessage };

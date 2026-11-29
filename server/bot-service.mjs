@@ -1,5 +1,6 @@
 import { AppError, isTransient } from './errors.mjs';
-import { normalizeAgent, validateBotInput, validateDefaultModel, buildAgentBody } from './bot-format.mjs';
+import { normalizeAgent, validateBotInput, validateDefaultModel, buildAgentBody,
+  validateBotGroupInput, mergeGroupDescription, normalizeBotGroup } from './bot-format.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 
 export function createBotService() {
@@ -8,7 +9,8 @@ export function createBotService() {
   const guardFor = (context, id) => {
     assertCurrent(context);
     const key = keyFor(context, id);
-    if (!guards.has(key)) guards.set(key, { mutation: false, blockers: new Set(), archived: false, unknown: false, streams: new Set() });
+    if (!guards.has(key)) guards.set(key, { mutation: false, archiveMutation: false, metadataMutation: false,
+      blockers: new Set(), archived: false, unknown: false, streams: new Set() });
     return guards.get(key);
   };
   const archivedLocally = (context, id) => {
@@ -87,11 +89,94 @@ export function createBotService() {
     if (sessions.some(session => (typeof session?.agent === 'string' ? session.agent : session?.agent?.id) !== id
       || !['idle', 'terminated'].includes(session.status) || isSessionPending(context, session.id))) throw new AppError('BOT_BUSY');
   };
+  const sameGroup = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+  const matchesStoredGroup = (agent, group, allowMissing = false) => {
+    if (agent.description === undefined || agent.description === null || typeof agent.description === 'string' && !agent.description.trim()) {
+      return allowMissing && group === null;
+    }
+    let fields;
+    try { fields = JSON.parse(agent.description); } catch { return false; }
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return false;
+    if (!Object.hasOwn(fields, 'group')) return allowMissing && group === null;
+    return group === null ? fields.group === null : sameGroup(normalizeBotGroup(fields.group), group);
+  };
+  const matchesGroupObservation = (agent, id, observation) => {
+    if (!observation || agent?.id !== id || agent.archived_at || !Number.isSafeInteger(agent.version)
+      || agent.version < observation.version || !observation.noWrite && agent.version === observation.version) return false;
+    try { normalizeAgent(agent); } catch { return false; }
+    return matchesStoredGroup(agent, observation.group, observation.noWrite);
+  };
+  const checkBotGroup = async (context, id, input) => {
+    const group = validateBotGroupInput(input);
+    const generation = cacheGeneration(context);
+    const raw = await getRawAgent(context, id);
+    const guard = guardFor(context, id);
+    if (raw.archived_at && !guard.archived) markArchived(context, id, raw.archived_at);
+    const archived = Boolean(raw.archived_at) || archivedLocally(context, id);
+    const unchanged = generation === null || cacheGeneration(context) === generation;
+    const confirmed = unchanged && !archived && sameGroup(guard.groupObservation?.group, group)
+      && matchesGroupObservation(raw, id, guard.groupObservation);
+    const bot = normalizeAgent(raw);
+    if (confirmed) {
+      try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+    }
+    return { bot, archived, confirmed };
+  };
+  const updateBotGroup = async (context, id, input) => {
+    const group = validateBotGroupInput(input);
+    assertCurrent(context);
+    const guard = guardFor(context, id);
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    // Metadata must not block Session creation, sending or live streams.
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) throw new AppError('BOT_UPDATE_CONFLICT');
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    try {
+      const raw = await getRawAgent(context, id);
+      assertCurrent(context);
+      if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+      if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+      if (!Number.isSafeInteger(raw.version) || raw.version <= 0) throw new AppError('CLOUD_ERROR');
+      const description = mergeGroupDescription(raw.description, group);
+      const persist = confirmed => {
+        assertCurrent(context);
+        const bot = normalizeAgent(confirmed);
+        try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+        return { bot };
+      };
+      const observation = { version: raw.version, group, noWrite: matchesStoredGroup(raw, group, true) };
+      guard.groupObservation = observation;
+      if (observation.noWrite) return persist(raw);
+      const confirmedUpdate = candidate => matchesGroupObservation(candidate, id, observation);
+      let updated;
+      try {
+        assertCurrent(context);
+        updated = await context.client.updateAgentDescription(id, description, raw.version);
+        assertCurrent(context);
+        if (!confirmedUpdate(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      } catch (error) {
+        assertCurrent(context);
+        if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
+        try {
+          updated = context.withFreshClient
+            ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+          assertCurrent(context);
+        } catch (confirmationError) {
+          assertCurrent(context);
+          if (confirmationError.code === 'PAT_INVALID') throw confirmationError;
+          updated = null;
+        }
+        if (!confirmedUpdate(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      }
+      return persist(updated);
+    } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
+  };
   const deleteBot = async (context, id) => {
     const guard = guardFor(context, id);
-    if (guard.mutation || guard.blockers.size) throw new AppError('BOT_BUSY');
+    if (guard.mutation || guard.metadataMutation || guard.blockers.size) throw new AppError('BOT_BUSY');
     const mutation = {};
     guard.mutation = mutation;
+    guard.archiveMutation = mutation;
     try {
       const raw = await getRawAgent(context, id);
       if (raw.archived_at || archivedLocally(context, id)) {
@@ -128,7 +213,10 @@ export function createBotService() {
       }
       markArchived(context, id, archived.archived_at);
       return { botId: id, archived: true };
-    } finally { if (guard.mutation === mutation) guard.mutation = false; }
+    } finally {
+      if (guard.mutation === mutation) guard.mutation = false;
+      if (guard.archiveMutation === mutation) guard.archiveMutation = false;
+    }
   };
   const listBots = async (context, page = null) => {
     const scope = JSON.stringify(['bots', page]);
@@ -169,7 +257,7 @@ export function createBotService() {
     return { bot };
   };
   return {
-    deleteBot, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
+    deleteBot, updateBotGroup, checkBotGroup, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
     reserveSession, isSessionPending,
     registerBotStream(context, id, stop) {
       if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');

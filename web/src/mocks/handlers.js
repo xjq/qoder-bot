@@ -368,11 +368,43 @@ export const handlers = [
       if (existing.input !== JSON.stringify(body)) reject('INVALID_INPUT');
       return reply({ bot: existing.bot }, 201, revision, true);
     }
-    const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: body.avatar.shape, color: body.avatar.color } };
+    const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: body.avatar.shape, color: body.avatar.color }, group: null };
     store.bots.set(bot.id, { bot, archived: false });
     store.operations.set(body.operationId, { input: JSON.stringify(body), bot });
     if (getScenario() === 'create-unknown') reject('CREATE_OUTCOME_UNKNOWN');
     return reply({ bot }, 201, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/group', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['group']);
+    requireCurrent(revision);
+    if (!Object.hasOwn(body, 'group')) reject('INVALID_INPUT');
+    const group = body.group;
+    if (group !== null && (!group || typeof group !== 'object' || Array.isArray(group)
+      || Object.keys(group).some(key => !['id', 'name'].includes(key))
+      || typeof group.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(group.id)
+      || typeof group.name !== 'string' || !group.name.trim() || [...group.name.trim()].length > 50
+      || !group.name.isWellFormed() || /\p{Cc}/u.test(group.name) || group.name.trim() === '未分组')) reject('INVALID_INPUT');
+    const record = findBot(store, id, true);
+    record.bot = { ...record.bot, group: group === null ? null : { id: group.id, name: group.name.trim() } };
+    record.groupObservation = record.bot.group;
+    return reply({ bot: record.bot }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/group/check', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['group']);
+    requireCurrent(revision);
+    if (!Object.hasOwn(body, 'group')) reject('INVALID_INPUT');
+    const group = body.group;
+    if (group !== null && (!group || typeof group !== 'object' || Array.isArray(group)
+      || Object.keys(group).some(key => !['id', 'name'].includes(key))
+      || typeof group.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(group.id)
+      || typeof group.name !== 'string' || !group.name.trim() || [...group.name.trim()].length > 50
+      || !group.name.isWellFormed() || /\p{Cc}/u.test(group.name) || group.name.trim() === '未分组')) reject('INVALID_INPUT');
+    const record = findBot(store, id);
+    const target = group === null ? null : { id: group.id, name: group.name.trim() };
+    const archived = isArchived(record);
+    const confirmed = !archived && Object.hasOwn(record, 'groupObservation')
+      && JSON.stringify(record.groupObservation) === JSON.stringify(target) && JSON.stringify(record.bot.group) === JSON.stringify(target);
+    return reply({ bot: record.bot, archived, confirmed }, 200, revision);
   }),
   parameterRoute('get', '/api/bots/[^/?]+', ({ id, store, revision }) => {
     const record = findBot(store, id);

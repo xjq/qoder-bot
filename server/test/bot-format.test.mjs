@@ -13,13 +13,13 @@ test('creation maps the trimmed name, fixed model and compact avatar without ope
   assert.deepEqual(validateBotInput(draft), { ...draft, name: 'abc' });
   assert.deepEqual(buildAgentBody(draft), {
     name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 },
-    system: 'TEST ONLY: name=abc', description: '{"shape":"star","color":"blue"}', tools: [],
+    system: 'TEST ONLY: name=abc', description: '{"shape":"star","color":"blue","group":null}', tools: [],
   });
   assert.deepEqual(DEFAULT_AGENT_MODEL, { id: 'auto', context_window: 1000000 });
   assert.ok(Object.isFrozen(DEFAULT_AGENT_MODEL));
   assert.deepEqual(buildAgentBody({ name: 'abc', system: 'TEST ONLY' }, DEFAULT_AGENT_MODEL), {
     name: 'qoderbot_abc', system: 'TEST ONLY', model: { id: 'auto', context_window: 1000000 },
-    description: '{"shape":"star","color":"blue"}', tools: [],
+    description: '{"shape":"star","color":"blue","group":null}', tools: [],
   });
 });
 
@@ -28,7 +28,7 @@ test('normalization removes only one leading prefix and never exposes cloud secr
     description: '{"shape":"moon","color":"cyan","url":"javascript:bad"}',
     model: 'secret-model', system: 'secret-system', pat: 'secret-pat', archived_at: null };
   assert.deepEqual(normalizeAgent(cloud), { id: 'agent_demo', name: 'abc',
-    avatar: { shape: 'moon', color: 'cyan' } });
+    avatar: { shape: 'moon', color: 'cyan' }, group: null });
   assert.equal(normalizeAgent({ ...cloud, name: 'qoderbot_qoderbot_abc' }).name, 'qoderbot_abc');
   assert.equal(normalizeAgent({ ...cloud, name: 'abc_qoderbot_def' }).name, 'abc_qoderbot_def');
   assert.equal(cloud.description, '{"shape":"moon","color":"cyan","url":"javascript:bad"}');

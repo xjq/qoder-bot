@@ -39,9 +39,9 @@ test('creating Bot uses fixed model, prefixed name, JSON avatar and no Session o
     const body = input();
     const result = await api(origin, '/api/bots', { method: 'POST', body, revision });
     assert.equal(result.status, 201);
-    assert.deepEqual(result.data.bot, { id: 'agent_2', name: 'abc', avatar: { shape: 'star', color: 'blue' } });
+    assert.deepEqual(result.data.bot, { id: 'agent_2', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null });
     const call = cloud.calls.find(call => call.path === '/agents' && call.method === 'POST');
-    assert.deepEqual(call.body, { name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 }, system: body.system, description: '{"shape":"star","color":"blue"}', tools: [] });
+    assert.deepEqual(call.body, { name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 }, system: body.system, description: '{"shape":"star","color":"blue","group":null}', tools: [] });
     assert.equal(call.headers.get('idempotency-key'), body.operationId);
     assert.equal(cloud.calls.some(call => call.method === 'POST' && call.path === '/sessions'), false);
     assert.equal(cloud.calls.some(call => call.path.startsWith('/files')), false);

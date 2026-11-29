@@ -61,6 +61,11 @@ async function connect() {
   await screen.findByRole('button', { name: '打开 Bot 测试助手' });
 }
 
+async function openBotAction(action = '删除 Bot') {
+  await userEvent.click(screen.getByRole('button', { name: 'Bot 测试助手 操作' }));
+  return within(screen.getByRole('menu')).getByRole('menuitem', { name: action, exact: true });
+}
+
 describe('完整前端流程', () => {
   it('自动恢复检查等待期间不展示PAT表单，完成后直接进入已有Bot', async () => {
     let release;
@@ -193,7 +198,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await connect();
     deleteUnknown = true;
-    await userEvent.click(screen.getByRole('button', { name: '删除 Bot 测试助手' }));
+    await userEvent.click(await openBotAction());
     await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: '取消' }));
@@ -215,7 +220,7 @@ describe('完整前端流程', () => {
     expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(screen.getByRole('button', { name: '打开 Bot 同名' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '核对 Bot 测试助手' })).not.toBeDisabled();
+    expect(await openBotAction('核对归档状态')).not.toBeDisabled();
     expect(within(screen.getByLabelText('Bot侧栏')).getByText('2026-11-03T10:00:00Z')).toBeInTheDocument();
     expect(posts).toBe(1);
     expect(gets).toBe(1);
@@ -374,7 +379,7 @@ describe('完整前端流程', () => {
     });
     render(<App />);
     await connect();
-    await userEvent.click(screen.getByRole('button', { name: '删除 Bot 测试助手' }));
+    await userEvent.click(await openBotAction());
     await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/待确认/);
     expect(screen.getByRole('button', { name: '打开 Bot 测试助手' })).toBeInTheDocument();
@@ -385,7 +390,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await connect();
     deleteUnknown = true;
-    await userEvent.click(screen.getByRole('button', { name: '删除 Bot 测试助手' }));
+    await userEvent.click(await openBotAction());
     await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/待确认/);
     expect(screen.getByRole('button', { name: '确认删除' })).toBeDisabled();
@@ -414,14 +419,14 @@ describe('完整前端流程', () => {
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
     await screen.findByRole('button', { name: '开始对话' });
     deleteUnknown = true;
-    await userEvent.click(screen.getByRole('button', { name: '删除 Bot 测试助手' }));
+    await userEvent.click(await openBotAction());
     await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(screen.getByRole('button', { name: '开始对话' })).toBeDisabled();
     expect(screen.queryByText(/离线缓存/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: '开始对话' }));
-    const check = screen.getByRole('button', { name: '核对 Bot 测试助手' });
+    const check = await openBotAction('核对归档状态');
     expect(check).not.toBeDisabled();
     await userEvent.click(check);
     expect(screen.getByRole('button', { name: '确认删除' })).toBeDisabled();
@@ -432,7 +437,7 @@ describe('完整前端流程', () => {
     expect(requests.filter(request => request.path.endsWith('/session') && request.method === 'POST')).toHaveLength(0);
     expect(screen.getByRole('button', { name: '开始对话' })).toBeDisabled();
     archived = true;
-    await userEvent.click(screen.getByRole('button', { name: '核对 Bot 测试助手' }));
+    await userEvent.click(await openBotAction('核对归档状态'));
     await userEvent.click(screen.getByRole('button', { name: '核对归档状态' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: '打开 Bot 测试助手' })).toBeNull());
     expect(requests.filter(request => request.path === '/api/bots/a' && request.method === 'DELETE')).toHaveLength(1);
@@ -454,7 +459,7 @@ describe('完整前端流程', () => {
     await screen.findByRole('button', { name: '开始对话' });
     const oldStart = startView.mock.calls.at(-1)[0].onStart;
     deleteUnknown = true;
-    await userEvent.click(screen.getByRole('button', { name: '删除 Bot 测试助手' }));
+    await userEvent.click(await openBotAction());
     await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: '取消' }));
@@ -470,7 +475,7 @@ describe('完整前端流程', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     const stream = requests.find(request => request.path.endsWith('/stream'));
     deleteUnknown = true;
-    await userEvent.click(screen.getByRole('button', { name: '删除 Bot 测试助手' }));
+    await userEvent.click(await openBotAction());
     await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: '取消' }));
@@ -478,15 +483,16 @@ describe('完整前端流程', () => {
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
     expect(screen.queryByText(/离线缓存/)).toBeNull();
     expect(stream.signal.aborted).toBe(false);
-    expect(screen.getByRole('button', { name: '核对 Bot 测试助手' })).not.toBeDisabled();
+    expect(await openBotAction('核对归档状态')).not.toBeDisabled();
   });
   it('二次确认删除当前Bot，保留历史文案并清空当前聊天', async () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
     await screen.findByText('已有历史');
-    await waitFor(() => expect(screen.getByRole('button', { name: '删除 Bot 测试助手' })).not.toBeDisabled());
-    await userEvent.click(screen.getByRole('button', { name: '删除 Bot 测试助手' }));
+    const deleteAction = await openBotAction();
+    await waitFor(() => expect(deleteAction).not.toBeDisabled());
+    await userEvent.click(deleteAction);
     expect(screen.getByText(/保留聊天历史/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: '打开 Bot 测试助手' })).toBeNull());

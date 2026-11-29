@@ -2,14 +2,15 @@
 
 本文件是本地接口格式的唯一文档来源。产品总览、功能索引与开发约束统一见 [AGENTS.md](../AGENTS.md)，功能语义按索引读取各功能文档；调用端与实现约束见 [前端开发](./frontend.md)、[后端开发](./backend.md)。修改契约时同步调用端与各端独立测试 fixture，不在其它文档维护契约副本。
 
-## 共同接口契约 v6
+## 共同接口契约 v7
 
-这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v6仅改变凭据保存、启动恢复和断开生命周期，JSON结构、错误码集合与SSE格式不变；旧日期实测记录不代表v6已验收。
+这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v7增加 Bot 分组字段、归属更新接口和对应错误码，保留 v6 凭据保存、启动恢复和断开生命周期及既有 SSE 格式；旧日期实测记录不代表 v7 已验收。
 
 ### 对象与错误
 
 ```js
-const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' } };
+const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null };
+const group = { id: '11111111-1111-4111-8111-111111111111', name: '工作' };
 const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false };
 const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', createdAt: null };
 const page = { items: [], nextPage: null };
@@ -18,7 +19,9 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 
 `role` 只为 `user | assistant`，首版消息按纯文本安全渲染；`createdAt` 可为 ISO 字符串或 null。ID 与分页令牌均为不透明字符串，不能按字典序排序。`status`归一化为idle/running/unavailable，云rescheduling映射running、terminated映射unavailable，归档由独立布尔值表达；删除活动检查直接使用云原始status，不依赖缓存归一化值。
 
-错误代码固定：`INVALID_INPUT`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`(409)、`BOT_ARCHIVED`(410)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。
+`Bot.group` 为 `{id,name}` 或 `null`；`null` 表示内置未分组。输入分组 ID 为 UUID，名称 trim 后 1–50 个 Unicode 字符，不含控制字符，不能为保留名称“未分组”；不接受额外字段。新 Bot 的云 `description` 为 `JSON.stringify({shape,color,group:null})`，既有组写入同一对象的 `group` 字段。旧描述缺失或非法 group 读取为 null，头像读取规则不变；description 不向 UI 返回。分组仅由未归档成员的描述汇总，没有独立组资源或空组创建接口；未完成列表分页不能把未发现的组当作删除。
+
+错误代码固定：`INVALID_INPUT`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`/`BOT_UPDATE_CONFLICT`/`BOT_DESCRIPTION_INVALID`(409)、`BOT_ARCHIVED`(410)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`/`UPDATE_OUTCOME_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。
 
 ### HTTP 表
 
@@ -34,9 +37,11 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | DELETE `/api/config` | 无 | 204，响应头 `X-QoderBot-Revision` | 幂等断开：清空内存及凭据表PAT、失效候选/恢复、取消请求/流并关闭业务库；保留业务SQLite文件及云资源，凭据删除失败CACHE_ERROR且不能返回204 |
 | POST `/api/environment/default` | `{}` | 200 `{environment:{id,name}}` | 已验证配置下每次界面启动检测qoder-bot-env，缺失则创建；不提供选择器 |
 | GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache}` | 查询云端并更新对应PAT缓存；临时失败可返回明确标记stale的缓存页 |
-| POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description直接写头像JSON，tools=[]；不创建Session |
+| POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=[]；不接受创建时指定分组，不创建Session |
 | GET `/api/bots/:botId` | 无 | 200 `{bot:Bot,archived:boolean}` | 精确查询云Agent归档状态，含已归档对象；不用列表缺失或旧缓存代替确认 |
 | DELETE `/api/bots/:botId` | `{}` | 200 `{botId,archived:true}` | 用户确认后检查全部会话空闲，再归档Agent；BOT_BUSY拒绝，保留历史，不cancel |
+| POST `/api/bots/:botId/group` | `{group:{id,name}\|null}` | 200 `{bot:Bot}` | 精确读取未归档Agent，以current version仅更新description中的group；同组无写，云确认才更新缓存，允许运行中移动且不改Session |
+| POST `/api/bots/:botId/group/check` | `{group:{id,name}\|null}` | 200 `{bot:Bot,archived:boolean,confirmed:boolean}` | 只读精确查询云Agent，以本进程当前Bot最近归属更新观察的基准version与原始group字段判定；无观察、版本不足、原group非法或核对时缓存代次变化时confirmed:false；不发云写 |
 | GET `/api/bots/:botId/session` | 无 | 200 `{session:Session|null,cache}` | 云端恢复最新创建的非归档可用会话；Bot已归档报410，不静默创建替代；没有为null |
 | POST `/api/bots/:botId/session` | `{}` | 200 `{session:Session}` | 先复用既有会话及原环境；没有才在qoder-bot-env创建，不接受前端environmentId |
 | GET `/api/sessions/:sessionId/messages?page=…` | 可选 page | 200 `{items:[Message],nextPage,latestEventId:string|null,session:Session,cache}` | 上游每页100个事件、desc读取；本页消息转换为时间顺序；latestEventId只由首页最近完整原始事件决定，旧页不覆盖它 |
@@ -44,6 +49,8 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | POST `/api/sessions/:sessionId/messages` | `{text:string}` | 202 `{sessionId,userMessage:Message}` | 仅空闲且无取消在途时发送；202只是接收，按真实事件ID与SSE去重 |
 | GET `/api/sessions/:sessionId` | 无 | 200 `{session:Session}` | 只读云端实时状态，不用stale缓存确认已停止 |
 | POST `/api/sessions/:sessionId/cancel` | `{}` | 200或202 `{sessionId,status:'canceling'}` | 用户打断当前轮；只是取消确认，待云idle后继续同会话，保留历史 |
+
+分组更新只接受 group，不接受 description、version、头像或运行配置覆盖。后端使用当前云 version 合并描述，保留未知 JSON 字段，合并后 description 最多 2048 Unicode 字符；非空非对象 JSON 或非 JSON 描述报 BOT_DESCRIPTION_INVALID。BOT_UPDATE_CONFLICT 不自动重试；UPDATE_OUTCOME_UNKNOWN 为 retryable:false，服务可用新客户端精确只读核对新版本与目标归属，未证实则客户端通过分组 check 接口只读核对，不重复归属更新 POST。普通 GET Bot 的归一化 group:null 仅用于展示，不能证明云端已显式移除分组；check 必须按原字段与基准 version 判断，本进程没有该观察时返回 confirmed:false。客户端无法确定明确拒绝的代理 5xx 或损坏成功响应也保持结果未知。更新与同 Bot 归档互斥，但不与 Session 创建、发送或 SSE 互斥；不会更新既有 Session 运行快照。
 
 云端写入已确认后缓存落盘失败，仍返回原成功响应并加 `X-QoderBot-Cache-Status: error`；前端提示缓存异常但不重发云操作。首次连接业务库或凭据保存失败仍报CACHE_ERROR且不激活候选；DELETE凭据删除失败同样报CACHE_ERROR，不适用云写成功的缓存警告规则。普通shutdown保留PAT，GET启动恢复仅做只读云验证/元数据同步，不创建环境/Agent/Session或发送/取消/归档。没有单独的本地缓存删除接口；断开删除PAT但保留业务文件。新增的DELETE Bot仅在用户确认后归档Agent；不提供物理删除或Session归档，独立cancel只由用户打断对话触发，删除不自动cancel；不借测试清理历史资源。环境与Bot的上游字段按本地契约归一化；模型目录仅由后端用于验证默认配置，不向前端提供模型选择API。创建结果未知为retryable:false；不能把候选模型不支持当作PAT无效。
 

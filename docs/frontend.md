@@ -65,6 +65,14 @@
 
 **前端实施要点：**App 将已连接环境准备 effect 与启动配置 effect 分开，环境错误存入 `environmentError`；Bot 选择使用 `sessionEpoch`/`sessionController`，`SessionStart` 接收 loading/starting/error/cache/stale/blocked 与 owner 回调。`sessionGuard` 在更新异步 state 前阻止重复开始；查询复用与环境选择交由 BFF，API 调用格式不在这里另列。
 
+### Bot 分组
+
+功能边界见[Bot 分组](./plans/2026-11-29-bot-groups.md)，格式见[接口契约](./api-contract.md)。[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 按已加载 Bot 归属汇总分组、维护展开状态、三点菜单与内部拖动；加号只创建 Bot。[MoveBotDialog.jsx](../web/src/components/MoveBotDialog.jsx) 提供已有组、未分组和创建并移入，分页未完成时可继续加载，不持久化空组。
+
+[useBotGroups.js](../web/src/useBotGroups.js) 持有归属写入与只读核对的 controller、revision 和目标级在途状态。App 的 `updateGroupedBot` 失效旧列表请求，更新已确认条目与当前 Bot 展示对象，但不调用 `select`，保持 Session、草稿和 SSE。未知写入及代理 5xx 不自动重发，只读核对入口可在关闭弹窗后重开；仅采纳后端按原始字段和观察版本判定的 confirmed，不以展示 null 证明移除。异步弹窗开关校验 owner/generation，旧结果不抢占后开的其它 Bot 窗口；配置变化取消旧更新与核对。归档菜单项继续遵守当前 Bot 运行和未知结果守卫。
+
+回归入口：[bot-groups.test.jsx](../web/src/test/bot-groups.test.jsx)、[bot-groups-http.test.js](../web/src/test/bot-groups-http.test.js)，包括无空组、拖动、名称边界、运行中移动、消息/草稿/流保持及旧配置响应隔离。Web 自动回归不代表 Electron 或 Android/iOS 原生分组验收。
+
 ## 6. 删除确认与目标视图清理（A4）
 
 **功能规则与验收：**[Bot 归档](./plans/2026-11-29-bot-archive.md)、[Bot 列表与切换](./plans/2026-11-29-bot-list.md)、[打断当前轮](./plans/2026-11-29-cancel-turn.md)、[异常隔离](./plans/2026-11-29-error-isolation.md)。
