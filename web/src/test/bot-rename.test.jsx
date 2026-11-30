@@ -266,7 +266,7 @@ it('updates selected sidebar and chat title without changing session, history, d
   expect(screen.getByRole('textbox', { name: '消息' })).toHaveValue('保留草稿');
   expect(screen.getByRole('button', { name: '打断对话' })).toBeInTheDocument();
   expect(stream.signal.aborted).toBe(false);
-  act(() => streamController.enqueue(new TextEncoder().encode('id: live\nevent: qoderbot\ndata: {"type":"message.complete","sessionId":"s","message":{"id":"live","sessionId":"s","role":"assistant","text":"重命名后流继续","createdAt":null}}\n\n')));
+  act(() => streamController.enqueue(new TextEncoder().encode('id: live\nevent: qoderbot\ndata: {"type":"message.complete","sessionId":"s","message":{"id":"live","sessionId":"s","role":"assistant","text":"重命名后流继续","images":[],"createdAt":null}}\n\n')));
   await screen.findByText('重命名后流继续');
   expect(calls.filter(call => call.path.endsWith('/stream'))).toHaveLength(1);
   expect(calls.filter(call => call.path.endsWith('/session'))).toHaveLength(1);

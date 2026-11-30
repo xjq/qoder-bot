@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { apiRequest } from './api.js';
 import { chatReducer, initialChatState } from './chat-state.js';
 import { subscribeSession } from './sse.js';
+import { releaseAttachment } from './attachments.js';
 
 const delay = (milliseconds, signal) => new Promise(resolve => {
   const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
@@ -125,7 +126,7 @@ export function useChatSession(session, revision, blocked = false) {
     };
     context.restart = start;
     void start();
-    return () => { context.controller.abort(); };
+    return () => { stateRef.current.attachments.forEach(releaseAttachment); context.controller.abort(); };
   }, [session?.id, revision, commit]);
 
   useEffect(() => {
@@ -138,12 +139,16 @@ export function useChatSession(session, revision, blocked = false) {
     if (['pending', 'unknown'].includes(now.welcome?.status) || blockedRef.current || !context?.session || !active(context) || now.connection !== 'ready' || now.status !== 'idle' || now.submitting || now.turnPending || now.canceling) return;
     const draft = now.draft;
     const text = draft.trim();
-    if (!text || text.length > 20000) return;
+    const attachments = now.attachments;
+    if ((!text && !attachments.length) || text.length > 20000 || attachments.some(attachment => attachment.error)) return;
     context.statusEpoch++;
     context.actionError = null;
     commit({ type: 'send.started' });
     try {
-      const response = await request(context, `${sessionPath(context)}/messages`, { method: 'POST', body: { text } });
+      const form = new FormData();
+      form.append('text', text);
+      for (const attachment of attachments) form.append(attachment.kind === 'image' ? 'image' : 'file', attachment.file, attachment.name);
+      const response = await request(context, `${sessionPath(context)}/messages`, { method: 'POST', body: form });
       if (active(context)) {
         commit({ type: 'send.accepted', message: response.userMessage, draft });
         if (response.cacheWarning) {
@@ -215,5 +220,5 @@ export function useChatSession(session, revision, blocked = false) {
       }
     } catch (error) { if (active(context) && context.statusEpoch === statusEpoch) commit({ type: 'error.changed', error }); }
   };
-  return { ...state, send, cancel, loadOlder, resync, confirmWelcome: welcome => commit({ type: 'welcome.synced', welcome, confirmed: true }), setDraft: draft => commit({ type: 'draft.changed', draft }) };
+  return { ...state, send, cancel, loadOlder, resync, confirmWelcome: welcome => commit({ type: 'welcome.synced', welcome, confirmed: true }), setDraft: draft => commit({ type: 'draft.changed', draft }), setAttachments: attachments => commit({ type: 'attachments.changed', attachments }) };
 }

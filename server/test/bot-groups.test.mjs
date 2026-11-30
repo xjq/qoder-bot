@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { api, withApp, mockCloud, cloudAgent, deferred } from './helpers.mjs';
+import { api, withApp, mockCloud, cloudAgent, deferred , textBody } from './helpers.mjs';
 
 const group = { id: 'b936c5a0-5345-4a55-9d65-775466af1171', name: '工作' };
 const otherGroup = { id: '9fbe879b-8c54-4947-868d-a7bbf348d542', name: '生活' };
@@ -198,7 +198,7 @@ test('metadata update does not block sending or open SSE and never rebuilds or c
     const pending = move(origin, revision);
     try {
       await entered.promise;
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'during metadata' }, revision })).status, 202);
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('during metadata'), revision })).status, 202);
       assert.equal(cloud.sessions[0].status, 'running');
       release.resolve();
       assert.equal((await pending).status, 200);
@@ -213,7 +213,7 @@ test('metadata update does not block sending or open SSE and never rebuilds or c
       assert.equal(cloud.sessions.length, 1);
       assert.equal(cloud.calls.some(call => call.path.endsWith('/cancel') || call.path.endsWith('/archive') || call.path === '/sessions' && call.method === 'POST'), false);
       cloud.sessions[0].status = 'idle';
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'same session continues' }, revision })).status, 202);
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('same session continues'), revision })).status, 202);
       assert.equal(app.locals.configStore.snapshot().cache.readSession('sess_demo').environmentId, 'env_old');
     } finally { release.resolve(); await pending; streamAbort.abort(); await reader.cancel().catch(() => {}); }
   });
@@ -224,7 +224,7 @@ test('a pending chat preflight does not block group metadata updates', async () 
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
     cloud.hooks.set('GET /sessions/sess_demo', async () => { entered.resolve(); await release.promise; });
-    const send = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'pending preflight' }, revision });
+    const send = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('pending preflight'), revision });
     try {
       await entered.promise;
       assert.equal((await move(origin, revision)).status, 200);
@@ -275,7 +275,7 @@ test('cloud version conflict is explicit and never retried or written into the o
     assert.equal(updates(cloud).length, 1);
     assert.deepEqual(cache.readBot('agent_demo'), before);
     assert.equal(cloud.calls.filter(call => call.path === '/agents/agent_demo' && call.method === 'GET').length, 1);
-    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'conflict does not block chat' }, revision })).status, 202);
+    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('conflict does not block chat'), revision })).status, 202);
   });
 });
 
@@ -329,7 +329,7 @@ for (const confirmation of ['unchanged-version', 'wrong-group', 'unavailable', '
       assert.equal(cache.generation, generation);
       assert.deepEqual(cache.readBot('agent_demo'), { id: 'agent_demo', name: 'demo', avatar, group });
       cloud.hooks.delete('GET /agents/agent_demo');
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'unknown metadata is not a chat blocker' }, revision })).status, 202);
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('unknown metadata is not a chat blocker'), revision })).status, 202);
     });
   });
 }
@@ -462,7 +462,7 @@ test('in-flight message confirmation preserves a newer group and caches the conf
     const cache = app.locals.configStore.snapshot().cache;
     assert.equal(cache.readBot('agent_demo').group, null);
     const pending = api(origin, '/api/sessions/sess_demo/messages', {
-      method: 'POST', body: { text: 'message spanning group move' }, revision,
+      method: 'POST', ...textBody('message spanning group move'), revision,
     });
     try {
       await entered.promise;
@@ -473,7 +473,7 @@ test('in-flight message confirmation preserves a newer group and caches the conf
       assert.equal(result.status, 202);
       assert.deepEqual(result.data, { sessionId: 'sess_demo', userMessage: {
         id: 'evt_user_1', sessionId: 'sess_demo', role: 'user', text: 'message spanning group move',
-        createdAt: '2026-01-03T00:00:00Z',
+        images: [], createdAt: '2026-01-03T00:00:00Z',
       } });
       assert.deepEqual(cache.readSession('sess_demo'), {
         id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_old', status: 'idle', archived: false,

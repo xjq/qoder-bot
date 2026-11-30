@@ -115,6 +115,51 @@ async function jsonBody(request, keys) {
     || Object.keys(body).some((key) => !keys.includes(key))) reject('INVALID_INPUT');
   return body;
 }
+// MSW/undici request.formData() is broken in the Vitest stack; parse the buffered
+// body directly. Browser-safe (no Node Buffer): runs in both worker and node.
+function parseMultipart(arrayBuffer, contentType) {
+  const match = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || '');
+  const boundary = (match?.[1] || match?.[2] || '').trim();
+  if (!boundary) throw new Error('missing boundary');
+  const raw = new Uint8Array(arrayBuffer);
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const find = (haystack, needle, from) => {
+    outer: for (let i = from; i <= haystack.length - needle.length; i++) {
+      for (let j = 0; j < needle.length; j++) if (haystack[i + j] !== needle[j]) continue outer;
+      return i;
+    }
+    return -1;
+  };
+  const delimiter = enc.encode(`--${boundary}`);
+  const separator = enc.encode('\r\n\r\n');
+  const parts = [];
+  let start = find(raw, delimiter, 0);
+  while (start >= 0) {
+    const next = find(raw, delimiter, start + delimiter.length);
+    if (next < 0) break;
+    let segment = raw.subarray(start + delimiter.length, next);
+    if (segment[0] === 13 && segment[1] === 10) segment = segment.subarray(2);
+    if (segment[segment.length - 2] === 13 && segment[segment.length - 1] === 10) segment = segment.subarray(0, segment.length - 2);
+    const headerEnd = find(segment, separator, 0);
+    if (headerEnd >= 0) {
+      const headers = dec.decode(segment.subarray(0, headerEnd));
+      parts.push({
+        name: /name="([^"]*)"/.exec(headers)?.[1],
+        filename: /filename="([^"]*)"/.exec(headers)?.[1],
+        type: /Content-Type:\s*([^\r\n]+)/i.exec(headers)?.[1],
+        body: segment.subarray(headerEnd + 4),
+      });
+    }
+    start = next;
+  }
+  return parts;
+}
+function bytesToBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
 function requireCurrent(revision) {
   if (!config.configured || config.revision !== revision) reject('CONFIG_CHANGED');
 }
@@ -202,13 +247,13 @@ function complete(store, session, message) {
   const messages = store.history.get(session.id);
   const index = messages.findIndex((item) => item.id === message.id);
   if (index < 0) messages.push(message); else messages[index] = message;
-  if (!store.hiddenMessageIds.has(message.id)) emit(store, session.id, { type: 'message.complete', sessionId: session.id, message }, message.id);
+  if (!store.hiddenMessageIds.has(message.id)) emit(store, session.id, { type: 'message.complete', sessionId: session.id, message: { ...message, images: (message.images ?? []).map(image => ({ ...image, data: null })) } }, message.id);
   if (getScenario() === 'cache-error') emit(store, session.id, {
     type: 'error', sessionId: session.id, error: { code: 'CACHE_ERROR', message: '本地缓存异常', retryable: false },
   });
 }
-function startRun(store, session, text, welcome = false) {
-  const userMessage = { id: opaque('evt'), sessionId: session.id, role: 'user', text, createdAt: MOCK_TIME };
+function startRun(store, session, text, welcome = false, images = []) {
+  const userMessage = { id: opaque('evt'), sessionId: session.id, role: 'user', text, images, createdAt: MOCK_TIME };
   if (welcome) {
     store.hiddenMessageIds.add(userMessage.id);
     session.welcome = { status: 'sent', messageId: userMessage.id };
@@ -232,7 +277,7 @@ function startRun(store, session, text, welcome = false) {
   schedule(160 * factor, () => {
     run.complete = true;
     complete(store, session, {
-      id: run.messageId, sessionId: session.id, role: 'assistant', text: run.text, createdAt: MOCK_TIME,
+      id: run.messageId, sessionId: session.id, role: 'assistant', text: run.text, images: [], createdAt: MOCK_TIME,
     });
   }, run.timers);
   schedule(180 * factor, () => { store.runs.delete(session.id); session.status = 'idle'; emitStatus(store, session); }, run.timers);
@@ -282,7 +327,7 @@ function cancelRun(store, session) {
   run.canceling = true;
   schedule(80, () => {
     if (run.text) complete(store, session, {
-      id: run.messageId, sessionId: session.id, role: 'assistant', text: run.text, createdAt: MOCK_TIME,
+      id: run.messageId, sessionId: session.id, role: 'assistant', text: run.text, images: [], createdAt: MOCK_TIME,
     });
     store.runs.delete(session.id);
     session.status = 'idle';
@@ -516,12 +561,20 @@ export const handlers = [
     return streamResponse(request, store, session, revision);
   }),
   parameterRoute('post', '/api/sessions/[^/?]+/messages', async ({ request, id, store, revision }) => {
-    const { text } = await jsonBody(request, ['text']);
+    if (request.headers.get('X-QoderBot-Client') !== 'web'
+      || !/^multipart\/form-data/i.test(request.headers.get('Content-Type') || '')) reject('INVALID_INPUT');
+    let parts;
+    try { parts = parseMultipart(await request.clone().arrayBuffer(), request.headers.get('Content-Type')); } catch { reject('INVALID_INPUT'); }
     requireCurrent(revision);
-    if (typeof text !== 'string' || !text.trim() || text.length > 100000) reject('INVALID_INPUT');
+    const text = (parts.find(part => part.name === 'text') ? new TextDecoder().decode(parts.find(part => part.name === 'text').body) : '').trim();
+    const imageParts = parts.filter(part => part.name === 'image');
+    const fileParts = parts.filter(part => part.name === 'file');
+    if ((!text && !imageParts.length && !fileParts.length) || text.length > 100000 || imageParts.length > 4 || fileParts.length > 5) reject('INVALID_INPUT');
     const session = findSession(store, id, true);
     if (session.status !== 'idle' || store.runs.has(id) || ['pending', 'unknown'].includes(session.welcome?.status)) reject('SESSION_BUSY');
-    const userMessage = startRun(store, session, text);
+    const images = imageParts.map(part => ({ mediaType: part.type, sizeBytes: part.body.length, data: bytesToBase64(part.body) }));
+    const notes = fileParts.map(part => `\n\n[附件] ${part.filename} 已挂载到 /mnt/session/uploads/${part.filename}`);
+    const userMessage = startRun(store, session, (text + notes.join('')).trim(), false, images);
     if (getScenario() === 'send-unknown') reject('SEND_OUTCOME_UNKNOWN');
     return reply({ sessionId: id, userMessage }, 202, revision, true);
   }),

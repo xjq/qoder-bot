@@ -129,7 +129,7 @@ function normalizeRawFrame(raw, sessionId) {
   }
   const id = eventId(raw.id);
   const message = normalizeMessage(raw, sessionId);
-  if (message) return wrap({ type: 'message.complete', message }, id);
+  if (message) return wrap({ type: 'message.complete', message: { ...message, images: message.images.map(image => ({ ...image, data: null })) } }, id);
   const statuses = {
     'session.status_running': 'running', 'session.status_rescheduled': 'running',
     'session.status_idle': 'idle',

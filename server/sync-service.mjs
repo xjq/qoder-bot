@@ -52,11 +52,23 @@ export function normalizeMessage(event, sessionId) {
   if (typeof event.id !== 'string' || !event.id || !Array.isArray(event.content)) throw new AppError('CLOUD_ERROR');
   if (event.content.some(block => block === null || typeof block !== 'object' || Array.isArray(block)
     || typeof block.type !== 'string' || !block.type.trim())) throw new AppError('CLOUD_ERROR');
+  const role = event.type === 'user.message' ? 'user' : 'assistant';
   const blocks = event.content.filter(block => block.type === 'text');
   if (blocks.some(block => typeof block.text !== 'string')) throw new AppError('CLOUD_ERROR');
-  if (!blocks.length) return null;
-  return { id: event.id, sessionId, role: event.type === 'user.message' ? 'user' : 'assistant',
-    text: blocks.map(block => block.text).join(''),
+  const images = [];
+  if (role === 'user') for (const block of event.content) {
+    if (block.type !== 'image') continue;
+    const source = block.source;
+    if (source === null || typeof source !== 'object' || Array.isArray(source)) throw new AppError('CLOUD_ERROR');
+    if (source.type === 'base64') {
+      if (typeof source.data !== 'string' || typeof source.media_type !== 'string') throw new AppError('CLOUD_ERROR');
+      images.push({ mediaType: source.media_type, sizeBytes: Math.floor(source.data.length * 3 / 4), data: source.data });
+    } else if (source.type === 'url' || source.type === 'file') {
+      images.push({ mediaType: null, sizeBytes: null, data: null });
+    } else throw new AppError('CLOUD_ERROR');
+  }
+  if (!blocks.length && !images.length) return null;
+  return { id: event.id, sessionId, role, text: blocks.map(block => block.text).join(''), images,
     createdAt: typeof event.processed_at === 'string' && Number.isFinite(Date.parse(event.processed_at)) ? event.processed_at : null };
 }
 

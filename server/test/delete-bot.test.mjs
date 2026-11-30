@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { api, withApp, mockCloud, cloudSession, deferred } from './helpers.mjs';
+import { api, withApp, mockCloud, cloudSession, deferred , textBody } from './helpers.mjs';
 
 const connect = async origin => (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-pat' } })).data.revision;
 
@@ -9,7 +9,7 @@ test('send preflight pending already blocks Bot deletion and session start', asy
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
     cloud.hooks.set('GET /sessions/sess_demo', async () => { entered.resolve(); await release.promise; });
-    const send = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'preflight pending' }, revision });
+    const send = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('preflight pending'), revision });
     await entered.promise;
     try {
       assert.equal((await api(origin, '/api/bots/agent_demo', { method: 'DELETE', body: {}, revision })).data.error?.code, 'BOT_BUSY');
@@ -59,7 +59,7 @@ test('confirmed archive suppression survives same-PAT reconnect after cache fail
     assert.equal((await api(origin, '/api/bots', { revision: newer })).data.items.length, 0);
     assert.equal((await api(origin, '/api/bots/agent_demo', { revision: newer })).data.archived, true);
     assert.equal((await api(origin, '/api/bots/agent_demo/session', { method: 'POST', body: {}, revision: newer })).data.error.code, 'BOT_ARCHIVED');
-    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'cannot revive' }, revision: newer })).data.error.code, 'BOT_ARCHIVED');
+    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('cannot revive'), revision: newer })).data.error.code, 'BOT_ARCHIVED');
     assert.equal((await api(origin, '/api/bots/agent_demo', { method: 'DELETE', body: {}, revision: newer })).status, 200);
     assert.equal(cloud.calls.filter(call => call.path.endsWith('/archive')).length, 1);
     assert.equal(cloud.calls.filter(call => call.method === 'POST' && call.path.endsWith('/events')).length, 0);

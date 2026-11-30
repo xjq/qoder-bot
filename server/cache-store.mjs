@@ -36,6 +36,11 @@ function projectMessage(value) {
     throw new AppError('CACHE_ERROR');
   }
   return { id: string(value.id), sessionId: string(value.sessionId), role: value.role, text: value.text,
+    images: Array.isArray(value.images) ? value.images.map(image => ({
+      mediaType: typeof image?.mediaType === 'string' ? image.mediaType : null,
+      sizeBytes: Number.isSafeInteger(image?.sizeBytes) ? image.sizeBytes : null,
+      data: null,
+    })) : [],
     createdAt: typeof value.createdAt === 'string' ? value.createdAt : null };
 }
 function nullableString(value) {

@@ -23,7 +23,7 @@ beforeEach(() => {
     if (options.method === 'POST') {
       if (failSend) throw new TypeError('network failure');
       liveStatus = 'running';
-      return json({ sessionId: 's', userMessage: { id: 'u', sessionId: 's', role: 'user', text: JSON.parse(options.body).text, createdAt: null } }, 202);
+      return json({ sessionId: 's', userMessage: { id: 'u', sessionId: 's', role: 'user', text: options.body instanceof FormData ? options.body.get('text') : JSON.parse(options.body).text, images: [], createdAt: null } }, 202);
     }
     if (path.endsWith('/messages')) return json({ items: [], nextPage: null, latestEventId: 'last', session: { ...session, status: liveStatus }, cache: { source: 'cloud', stale: false, syncedAt: null } });
     return json({ session: { ...session, status: liveStatus } });
@@ -252,7 +252,7 @@ describe('会话 hook', () => {
   it.each(['history', 'status'])('resync的%s GET迟到idle不能解除其后send开启的新轮，历史仍按ID合并', async delayed => {
     const { result } = renderHook(() => useChatSession(session, 'r'));
     await waitFor(() => expect(result.current.connection).toBe('ready'));
-    act(() => push({ type: 'message.complete', message: { id: 'shared', sessionId: 's', role: 'assistant', text: '直播完整消息', createdAt: null } }, 'shared'));
+    act(() => push({ type: 'message.complete', message: { id: 'shared', sessionId: 's', role: 'assistant', text: '直播完整消息', images: [], createdAt: null } }, 'shared'));
     await waitFor(() => expect(result.current.messages).toHaveLength(1));
     const previousFetch = globalThis.fetch;
     let release;

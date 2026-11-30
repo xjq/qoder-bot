@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { api, withApp, mockCloud } from './helpers.mjs';
+import { api, withApp, mockCloud , textBody } from './helpers.mjs';
 
 test('all JSON endpoints prohibit caching and business responses retain the captured revision', async () => {
   const cloud = mockCloud();
@@ -31,7 +31,7 @@ test('all JSON endpoints prohibit caching and business responses retain the capt
     await checked('/api/sessions/sess_demo', { revision });
     await checked('/api/sessions/sess_demo/cancel', { method: 'POST', body: {}, revision });
     await checked('/api/sessions/sess_demo', { revision });
-    await checked('/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'headers' }, revision }, 202);
+    await checked('/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('headers'), revision }, 202);
     cloud.sessions.find(session => session.id === created.data.session.id).status = 'idle';
     await checked(`/api/bots/${created.data.bot.id}`, { method: 'DELETE', body: {}, revision });
     const disconnected = await checked('/api/config', { method: 'DELETE' }, 204);

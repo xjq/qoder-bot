@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { api, withApp, mockCloud, deferred, cloudAgent, cloudSession } from './helpers.mjs';
+import { api, withApp, mockCloud, deferred, cloudAgent, cloudSession , textBody } from './helpers.mjs';
 import { createSessionService } from '../session-service.mjs';
 
 test('same-PAT reconnect retains unknown cancel guards while a different PAT with identical IDs is independent', async () => {
@@ -16,13 +16,13 @@ test('same-PAT reconnect retains unknown cancel guards while a different PAT wit
     assert.notEqual(same.data.revision, first.data.revision);
     assert.equal(app.locals.configStore.snapshot().cache.id, oldCache.id);
     assert.equal((await api(origin, '/api/sessions/sess_demo', { revision: same.data.revision })).data.session.status, 'idle');
-    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'blocked in same scope' }, revision: same.data.revision })).data.error?.code, 'SESSION_BUSY');
+    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('blocked in same scope'), revision: same.data.revision })).data.error?.code, 'SESSION_BUSY');
     assert.equal((await api(origin, '/api/bots/agent_demo', { method: 'DELETE', body: {}, revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
     assert.equal((await api(origin, '/api/sessions/sess_demo/cancel', { method: 'POST', body: {}, revision: same.data.revision })).data.error.code, 'CANCEL_OUTCOME_UNKNOWN');
     const different = await api(origin, '/api/config', { method: 'POST', body: { pat: 'guard-scope-b' } });
     assert.equal(different.status, 200);
     assert.notEqual(app.locals.configStore.snapshot().cache.id, oldCache.id);
-    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'independent scope' }, revision: different.data.revision })).status, 202);
+    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('independent scope'), revision: different.data.revision })).status, 202);
     assert.equal(cloud.calls.filter(call => call.path.endsWith('/cancel')).length, 1);
     assert.equal(cloud.calls.filter(call => call.path.endsWith('/archive')).length, 0);
     assert.equal((await api(origin, '/api/sessions/sess_demo', { revision: first.data.revision })).data.error.code, 'CONFIG_CHANGED');
@@ -39,9 +39,9 @@ test('same-PAT reconnect retains unconfirmed archive blockers without transferri
     assert.equal(same.status, 200);
     assert.equal((await api(origin, '/api/bots/agent_demo', { revision: same.data.revision })).data.archived, false);
     assert.equal((await api(origin, '/api/bots/agent_demo/session', { method: 'POST', body: {}, revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
-    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'blocked archive' }, revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
+    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('blocked archive'), revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
     const different = await api(origin, '/api/config', { method: 'POST', body: { pat: 'archive-scope-b' } });
-    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'other PAT' }, revision: different.data.revision })).status, 202);
+    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('other PAT'), revision: different.data.revision })).status, 202);
     assert.equal(cloud.calls.filter(call => call.path.endsWith('/archive')).length, 1);
   });
 });
@@ -64,7 +64,7 @@ test('late cancel completion after same-PAT reconnect cannot drop the unconfirme
       assert.equal((await pending).data.error.code, 'CONFIG_CHANGED');
       assert.equal(cache.generation, generation);
       assert.equal((await api(origin, '/api/sessions/sess_demo', { revision: same.data.revision })).data.session.status, 'idle');
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'late ACK is not fresh confirmation' }, revision: same.data.revision })).data.error?.code, 'SESSION_BUSY');
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('late ACK is not fresh confirmation'), revision: same.data.revision })).data.error?.code, 'SESSION_BUSY');
       assert.equal((await api(origin, '/api/bots/agent_demo', { method: 'DELETE', body: {}, revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
       assert.equal((await api(origin, '/api/sessions/sess_demo/cancel', { method: 'POST', body: {}, revision: same.data.revision })).data.error.code, 'CANCEL_OUTCOME_UNKNOWN');
       assert.equal(cloud.calls.filter(call => call.path.endsWith('/cancel')).length, 1);
@@ -92,7 +92,7 @@ test('late archive completion after same-PAT reconnect leaves writes blocked wit
       assert.equal(cache.isBotArchived('agent_demo'), false);
       assert.equal((await api(origin, '/api/bots/agent_demo', { revision: same.data.revision })).data.archived, false);
       assert.equal((await api(origin, '/api/bots/agent_demo/session', { method: 'POST', body: {}, revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'cannot bypass late archive' }, revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('cannot bypass late archive'), revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
       assert.equal(cloud.calls.filter(call => call.path.endsWith('/archive')).length, 1);
     } finally { release.resolve(); await pending; }
   });
@@ -114,7 +114,7 @@ test('same-PAT reconnect during archive reconciliation cannot erase its already 
       release.resolve();
       assert.equal((await pending).data.error.code, 'CONFIG_CHANGED');
       assert.equal((await api(origin, '/api/bots/agent_demo/session', { method: 'POST', body: {}, revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'unknown stays unknown' }, revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('unknown stays unknown'), revision: same.data.revision })).data.error?.code, 'BOT_BUSY');
       assert.equal(cloud.calls.filter(call => call.path.endsWith('/archive')).length, 1);
     } finally { release.resolve(); await pending; }
   });

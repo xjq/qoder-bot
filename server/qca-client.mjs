@@ -28,7 +28,7 @@ function httpError(response, operation, resource) {
   if (status === 401) return new AppError('PAT_INVALID');
   if (status === 403) return new AppError('CLOUD_FORBIDDEN');
   if (status === 404) return new AppError(resource === 'agent' ? 'BOT_NOT_FOUND'
-    : resource === 'session' ? 'SESSION_NOT_FOUND' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
+    : resource === 'session' ? 'SESSION_NOT_FOUND' : resource === 'file' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
   if (status === 429) return new AppError('CLOUD_RATE_LIMIT', { retryAfter: response.headers?.get('retry-after') });
   if (status === 400) return new AppError('INVALID_INPUT');
   if (status === 409) return new AppError(operation === 'sendMessage' ? 'SESSION_BUSY'
@@ -53,7 +53,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     if (typeof fetchImpl !== 'function' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error();
   } catch { throw new AppError('INVALID_INPUT'); }
 
-  async function request(path, { operation, resource, method = 'GET', input, operationId, stream = false, cursor } = {}) {
+  async function request(path, { operation, resource, method = 'GET', input, formData, operationId, stream = false, cursor, timeoutMs: perRequestTimeout } = {}) {
     if (typeof pat !== 'string' || !pat.trim()) throw new AppError('PAT_REQUIRED');
     if (signal?.aborted) throw new AppError('CONFIG_CHANGED');
     const controller = new AbortController();
@@ -68,7 +68,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       onAbort = () => reject(abortError());
       requestSignal.addEventListener('abort', onAbort, { once: true });
     });
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, perRequestTimeout ?? timeoutMs);
     try {
       const headers = new Headers({ authorization: `Bearer ${pat}`, accept: stream ? 'text/event-stream' : 'application/json' });
       if (input !== undefined) headers.set('content-type', 'application/json');
@@ -76,6 +76,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       if (cursor !== undefined && cursor !== null) headers.set('last-event-id', cursor);
       const init = { method, headers, signal: requestSignal, redirect: 'error' };
       if (input !== undefined) init.body = JSON.stringify(input);
+      else if (formData !== undefined) init.body = formData;
       return await Promise.race([interrupted, (async () => {
         submitted = true;
         const response = await fetchImpl(base + path, init);
@@ -128,9 +129,16 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     getSession: async (id) => request('/sessions/' + segment(id), { resource: 'session' }),
     listEvents: async (sessionId, page) => request('/sessions/' + segment(sessionId) + '/events' + pagination(page, { order: 'desc' }),
       { resource: 'session' }),
-    sendMessage: async (sessionId, text) => request('/sessions/' + segment(sessionId) + '/events', {
-      operation: 'sendMessage', resource: 'session', method: 'POST', input: { events: [{ type: 'user.message', content: [{ type: 'text', text }] }] },
-    }),
+    uploadFile: async (buffer, filename, mimeType) => {
+      const form = new FormData();
+      form.append('file', new Blob([buffer], { type: mimeType }), filename);
+      form.append('name', filename);
+      return request('/files', { operation: 'uploadFile', resource: 'file', method: 'POST', formData: form, timeoutMs: 120000 });
+    },
+    addSessionResource: async (sessionId, fileId) => request('/sessions/' + segment(sessionId) + '/resources',
+      { operation: 'addSessionResource', resource: 'session', method: 'POST', input: { type: 'file', file_id: fileId }, timeoutMs: 120000 }),
+    sendMessage: async (sessionId, content) => request('/sessions/' + segment(sessionId) + '/events', {
+      operation: 'sendMessage', resource: 'session', method: 'POST', input: { events: [{ type: 'user.message', content }] } }),
     cancelSession: async (sessionId) => request('/sessions/' + segment(sessionId) + '/cancel',
       { operation: 'cancelSession', resource: 'session', method: 'POST' }),
     openStream: async (sessionId, cursor) => request('/sessions/' + segment(sessionId) + '/events/stream?'

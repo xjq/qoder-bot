@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { api, withApp, mockCloud, cloudSession, deferred } from './helpers.mjs';
+import { api, withApp, mockCloud, cloudSession, deferred , textBody } from './helpers.mjs';
 
 const connect = async origin => (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-pat' } })).data.revision;
 
@@ -61,7 +61,7 @@ for (const type of ['user.message', 'agent.message']) {
       ] }));
       await withApp(cloud, async (origin, app) => {
         const revision = await connect(origin);
-        const result = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'accepted' }, revision });
+        const result = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('accepted'), revision });
         assert.equal(result.status, 502);
         assert.equal(result.data.error.code, 'SEND_OUTCOME_UNKNOWN');
         assert.equal(result.data.error.retryable, false);
@@ -73,7 +73,7 @@ for (const type of ['user.message', 'agent.message']) {
   }
 }
 
-test('history filters valid nontext-only messages and unknown events but advances their complete cursor', async () => {
+test('history keeps url-source image messages as placeholders, filters unknown events and advances their complete cursor', async () => {
   const cloud = mockCloud();
   cloud.events.set('sess_demo', [
     { id: 'evt_visible', type: 'user.message', content: [{ type: 'text', text: 'visible' }] },
@@ -86,7 +86,10 @@ test('history filters valid nontext-only messages and unknown events but advance
     const revision = await connect(origin);
     const result = await api(origin, '/api/sessions/sess_demo/messages', { revision });
     assert.equal(result.status, 200);
-    assert.deepEqual(result.data.items, [{ id: 'evt_visible', sessionId: 'sess_demo', role: 'user', text: 'visible', createdAt: null }]);
+    assert.deepEqual(result.data.items, [
+      { id: 'evt_visible', sessionId: 'sess_demo', role: 'user', text: 'visible', images: [], createdAt: null },
+      { id: 'evt_image', sessionId: 'sess_demo', role: 'user', text: '', images: [{ mediaType: null, sizeBytes: null, data: null }], createdAt: null },
+    ]);
     assert.equal(result.data.latestEventId, 'evt_unknown_latest');
     assert.equal(JSON.stringify(result.data).includes('TEST ONLY'), false);
     assert.equal(app.locals.configStore.snapshot().cache.readPage(JSON.stringify(['messages', 'sess_demo', null])).latestEventId, 'evt_unknown_latest');
@@ -100,7 +103,7 @@ test('damaged send/create success envelopes remain unknown without replay', asyn
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
     cloud.hooks.set('POST /sessions/sess_demo/events', () => cloud.json({ data: {} }));
-    const send = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'unknown' }, revision });
+    const send = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('unknown'), revision });
     assert.equal(send.data.error.code, 'SEND_OUTCOME_UNKNOWN');
     assert.equal(send.data.error.retryable, false);
     cloud.sessions.length = 0;
@@ -119,7 +122,7 @@ test('history transient fallback stays scoped and permission failures never use 
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
     const fresh = await api(origin, '/api/sessions/sess_demo/messages', { revision });
-    assert.deepEqual(fresh.data.items, [{ id: 'evt_safe', sessionId: 'sess_demo', role: 'assistant', text: 'visible', createdAt: null }]);
+    assert.deepEqual(fresh.data.items, [{ id: 'evt_safe', sessionId: 'sess_demo', role: 'assistant', text: 'visible', images: [], createdAt: null }]);
     cloud.hooks.set('GET /sessions/sess_demo/events', () => cloud.error(503));
     const cached = await api(origin, '/api/sessions/sess_demo/messages', { revision });
     assert.equal(cached.status, 200); assert.equal(cached.data.cache.source, 'cache'); assert.equal(cached.data.cache.stale, true);
@@ -135,7 +138,7 @@ test('accepted send stays202 with the real event and cache warning after cache f
   await withApp(cloud, async (origin, app) => {
     const revision = await connect(origin);
     cloud.hooks.set('POST /sessions/sess_demo/events', () => { app.locals.configStore.snapshot().cache.close(); });
-    const result = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'confirmed' }, revision });
+    const result = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('confirmed'), revision });
     assert.equal(result.status, 202);
     assert.equal(result.data.userMessage.id, 'evt_user_1');
     assert.equal(result.headers.get('x-qoderbot-cache-status'), 'error');
@@ -147,7 +150,7 @@ test('message body size supports the full20000 Chinese character contract', asyn
   const cloud = mockCloud();
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
-    const result = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: '中'.repeat(20000) }, revision });
+    const result = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('中'.repeat(20000)), revision });
     assert.equal(result.status, 202);
     assert.equal(result.data.userMessage.text.length, 20000);
   });
@@ -225,9 +228,9 @@ test('concurrent sends use one cloud submission and return its real user message
   cloud.hooks.set('POST /sessions/sess_demo/events', async () => { entered.resolve(); await release.promise; });
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
-    const first = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: ' hello ' }, revision });
+    const first = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody(' hello '), revision });
     await entered.promise;
-    const second = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'second' }, revision });
+    const second = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('second'), revision });
     assert.equal(second.status, 409);
     release.resolve();
     const accepted = await first;
@@ -242,11 +245,11 @@ test('send outcome loss is not retried and invalid text never triggers cloud POS
   const cloud = mockCloud();
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
-    for (const text of ['', '   ', 'x'.repeat(20001), 9]) {
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text }, revision })).status, 400);
+    for (const text of ['', '   ', 'x'.repeat(20001)]) {
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody(text), revision })).status, 400);
     }
     cloud.hooks.set('POST /sessions/sess_demo/events', () => { throw new TypeError('TEST ONLY lost response'); });
-    const unknown = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'hello' }, revision });
+    const unknown = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('hello'), revision });
     assert.equal(unknown.status, 502);
     assert.equal(unknown.data.error.code, 'SEND_OUTCOME_UNKNOWN');
     assert.equal(unknown.data.error.retryable, false);

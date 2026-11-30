@@ -98,6 +98,7 @@ qoder-bot/
 | 会话复用与开始 | 倒序分页复用、显式创建与旧环境保留 | [2026-11-29-session-lifecycle.md](docs/plans/2026-11-29-session-lifecycle.md) |
 | 消息历史与分页 | 云权威历史、完整事件 ID、顺序与缓存恢复 | [2026-11-29-message-history.md](docs/plans/2026-11-29-message-history.md) |
 | SSE 聊天与重连 | 安全发送、增量展示、最终消息与断线补齐 | [2026-11-29-sse-chat.md](docs/plans/2026-11-29-sse-chat.md) |
+| 文件上传 | 图片 base64 随消息、文件上传挂载、气泡渲染与缓存元数据 | [2026-11-29-file-upload.md](docs/plans/2026-11-29-file-upload.md) |
 | 打断当前轮 | 用户取消、真实停止确认与同会话继续 | [2026-11-29-cancel-turn.md](docs/plans/2026-11-29-cancel-turn.md) |
 | Bot 归档 | 二次确认、全部活动检查、保留历史与未知结果 | [2026-11-29-bot-archive.md](docs/plans/2026-11-29-bot-archive.md) |
 | 默认环境准备 | qoder-bot-env 查找、缺失创建与只读恢复边界 | [2026-11-29-default-environment.md](docs/plans/2026-11-29-default-environment.md) |

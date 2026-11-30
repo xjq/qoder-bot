@@ -142,6 +142,11 @@ async function connect(pat = 'demo-pat-a') {
 
 async function business(path, revision, options = {}) {
   const { apiRequest } = await loadApi();
+  if (options.method === 'POST' && /\/messages$/.test(path) && options.body && typeof options.body.text === 'string') {
+    const form = new FormData();
+    form.append('text', options.body.text);
+    return apiRequest(path, { ...options, body: form, revision });
+  }
   return apiRequest(path, { ...options, revision });
 }
 
@@ -292,12 +297,7 @@ describe('independent v5 mock over real HTTP', () => {
     const stream = await openStream('sess_mock_a_star', revision, 'evt_mock_a_recent_answer');
     expect((await stream.next()).data).toEqual({ type: 'ready', sessionId: 'sess_mock_a_star' });
     expect((await stream.next()).data).toMatchObject({ type: 'session.status', status: 'idle' });
-    const response = await fetch(`${origin}/api/sessions/sess_mock_a_star/messages`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-QoderBot-Client': 'web', 'X-QoderBot-Revision': revision },
-      body: JSON.stringify({ text: '测试完整事件' }),
-    });
-    expect(response.status).toBe(202);
-    const acknowledgement = await response.json();
+    const acknowledgement = await business('/api/sessions/sess_mock_a_star/messages', revision, { method: 'POST', body: { text: '测试完整事件' } });
     expect(acknowledgement.userMessage).toMatchObject({ id: expect.any(String), role: 'user', text: '测试完整事件' });
     await expect(business('/api/sessions/sess_mock_a_star/messages', revision, { method: 'POST', body: { text: '禁止双发' } }))
       .rejects.toMatchObject({ code: 'SESSION_BUSY' });

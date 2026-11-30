@@ -78,8 +78,8 @@ describe('App通过MSW归档已有Bot', () => {
     expect(requests.filter(request => request.path.endsWith('/stream'))).toEqual([stream]);
     expect(requests.filter(request => request.path.endsWith('/session'))).toEqual([expect.objectContaining({ method: 'GET', path: `/api/bots/${encodeURIComponent(current.id)}/session` })]);
     expect(requests.filter(request => request.method === 'POST' && request.path.endsWith('/messages')).map(request => ({ path: request.path, body: request.body, revision: request.revision }))).toEqual([
-      { path: `${path}/messages`, body: { text: '保持当前轮' }, revision },
-      { path: `${path}/messages`, body: { text: '归档后继续' }, revision },
+      { path: `${path}/messages`, body: { formData: true }, revision },
+      { path: `${path}/messages`, body: { formData: true }, revision },
     ]);
   });
 });

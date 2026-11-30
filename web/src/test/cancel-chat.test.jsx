@@ -102,9 +102,9 @@ describe('App通过MSW打断当前对话', () => {
     expect(requests.filter(request => request.method === 'POST').map(request => ({ path: request.path, body: request.body }))).toEqual([
       { path: '/api/config', body: { pat: 'demo-pat-a' } },
       { path: '/api/environment/default', body: {} },
-      { path: `${path}/messages`, body: { text: '打断这一轮' } },
+      { path: `${path}/messages`, body: { formData: true } },
       { path: `${path}/cancel`, body: {} },
-      { path: `${path}/messages`, body: { text: '继续下一轮' } },
+      { path: `${path}/messages`, body: { formData: true } },
     ]);
     expect(requests.filter(request => request.method === 'POST' && request.path.endsWith('/session'))).toHaveLength(0);
     expect(requests.filter(request => request.path.startsWith('/api/sessions/')).every(request => request.path.startsWith(`${path}/`) || request.path === path)).toBe(true);

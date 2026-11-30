@@ -14,6 +14,9 @@ const messages = {
   MODEL_UNAVAILABLE: '默认模型不可用',
   CONTEXT_WINDOW_UNSUPPORTED: '默认上下文窗口不受支持',
   BOT_ARCHIVED: 'Bot 已归档',
+  FILE_TOOLS_UNAVAILABLE: '该 Bot 不支持文件读取',
+  FILE_TOO_LARGE: '附件超过大小限制',
+  FILE_TYPE_UNSUPPORTED: '不支持的附件类型',
   BOT_UPDATE_CONFLICT: 'Bot 已被其他客户端更新，请核对 Bot 信息',
   BOT_DESCRIPTION_INVALID: 'Bot 描述无法安全合并，请先核对云端描述',
   UPDATE_OUTCOME_UNKNOWN: 'Bot 信息更新结果待确认，请先核对云端信息',
@@ -70,15 +73,16 @@ function localUrl(path) {
 export async function apiRequest(path, { method = 'GET', body, signal, revision } = {}) {
   const url = localUrl(path);
   const headers = new Headers({ Accept: 'application/json' });
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
   if (method.toUpperCase() !== 'GET' && method.toUpperCase() !== 'HEAD') {
-    headers.set('Content-Type', 'application/json');
+    if (!isForm) headers.set('Content-Type', 'application/json');
     headers.set('X-QoderBot-Client', 'web');
   }
   if (revision !== undefined) headers.set('X-QoderBot-Revision', revision);
   let response;
   try {
     response = await fetch(url, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+      method, headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       signal, redirect: 'error', cache: 'no-store', credentials: 'same-origin',
     });
   } catch (error) {

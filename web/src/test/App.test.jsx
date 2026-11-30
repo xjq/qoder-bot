@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url, options = {}) => {
     const path = new URL(url).pathname;
     const method = options.method || 'GET';
-    const body = options.body ? JSON.parse(options.body) : undefined;
+    const body = options.body instanceof FormData ? { text: options.body.get('text') } : options.body ? JSON.parse(options.body) : undefined;
     requests.push({ path, method, body, signal: options.signal });
     if (path === '/api/config') {
       if (method === 'DELETE') { configured = false; return new Response(null, { status: 204 }); }
@@ -43,9 +43,9 @@ beforeEach(() => {
     if (path.includes('/bots/') && path.endsWith('/session')) return json({ session: path.includes('/new/') ? null : session, cache: { source: 'cloud', stale: false, syncedAt: null } });
     if (path.endsWith('/stream')) return new Response(new ReadableStream({ start(controller) { streamController = controller; emit({ type: 'ready' }); } }), { headers: { 'Content-Type': 'text/event-stream', 'X-QoderBot-Revision': 'r' } });
     if (path.endsWith('/messages') && method === 'POST') {
-      const userMessage = { id: 'u', sessionId: 's', role: 'user', text: body.text, createdAt: null };
+      const userMessage = { id: 'u', sessionId: 's', role: 'user', text: body.text, images: [], createdAt: null };
       emit({ type: 'message.complete', message: userMessage }, 'u');
-      emit({ type: 'message.complete', message: { id: 'answer', sessionId: 's', role: 'assistant', text: '云端回复', createdAt: null } }, 'answer');
+      emit({ type: 'message.complete', message: { id: 'answer', sessionId: 's', role: 'assistant', text: '云端回复', images: [], createdAt: null } }, 'answer');
       emit({ type: 'session.status', status: 'idle', archived: false }, 'idle');
       return json({ sessionId: 's', userMessage }, 202);
     }
@@ -375,7 +375,7 @@ describe('完整前端流程', () => {
     await userEvent.click(open);
     expect(screen.getByText('已有历史')).toBeInTheDocument();
     expect(stream.signal.aborted).toBe(false);
-    act(() => emit({ type: 'message.complete', message: { id: 'late', sessionId: 's', role: 'assistant', text: '同一条流继续', createdAt: null } }, 'late'));
+    act(() => emit({ type: 'message.complete', message: { id: 'late', sessionId: 's', role: 'assistant', text: '同一条流继续', images: [], createdAt: null } }, 'late'));
     expect(await screen.findByText('同一条流继续')).toBeInTheDocument();
     expect(requests.filter(request => request.path.endsWith('/stream'))).toHaveLength(1);
     expect(requests.filter(request => request.path.endsWith('/session'))).toHaveLength(1);
@@ -445,7 +445,7 @@ describe('完整前端流程', () => {
     await connect();
     if (target !== 'list') await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
     const scope = within(screen.getByLabelText(target === 'list' ? 'Bot侧栏' : '聊天区域'));
-    expect(scope.getAllByText(/离线缓存/).length).toBeGreaterThan(0);
+    await waitFor(() => expect(scope.getAllByText(/离线缓存/).length).toBeGreaterThan(0));
     const time = await scope.findByText(syncedAt ? '3天前' : /尚未同步/);
     if (syncedAt) {
       expect(time).toHaveAttribute('dateTime', syncedAt);

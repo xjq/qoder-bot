@@ -58,7 +58,11 @@ function checkedEvent(value, sessionId) {
       break;
     case 'message.complete': {
       const message = value.message;
-      if (message && string(message.id) && message.id.length && message.sessionId === sessionId && ['user', 'assistant'].includes(message.role) && string(message.text) && (message.createdAt === null || string(message.createdAt))) return value;
+      const imagesOk = Array.isArray(message?.images) && message.images.every(image => image && typeof image === 'object'
+        && (image.mediaType === null || ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.mediaType))
+        && (image.sizeBytes === null || Number.isSafeInteger(image.sizeBytes))
+        && (image.data === null || string(image.data)));
+      if (message && string(message.id) && message.id.length && message.sessionId === sessionId && ['user', 'assistant'].includes(message.role) && string(message.text) && (message.createdAt === null || string(message.createdAt)) && imagesOk) return value;
       break;
     }
     case 'session.status':

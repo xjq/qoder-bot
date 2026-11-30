@@ -20,7 +20,7 @@ export function createIdentity(identity, scenario = 'normal') {
     [starSession, { id: starSession, botId: starId, environmentId: `env_mock_${identity}_original`, status: 'idle', archived: false }],
     [bunnySession, { id: bunnySession, botId: bunnyId, environmentId: `env_mock_${identity}_original`, status: 'idle', archived: false }],
   ]);
-  const message = (id, sessionId, role, text) => ({ id, sessionId, role, text, createdAt: MOCK_TIME });
+  const message = (id, sessionId, role, text) => ({ id, sessionId, role, text, images: [], createdAt: MOCK_TIME });
   const history = new Map([
     [starSession, [
       message(`evt_mock_${identity}_old_user`, starSession, 'user', '你好'),

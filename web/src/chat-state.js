@@ -1,21 +1,33 @@
 export const initialChatState = {
-  messages: [], draft: '', status: 'idle', connection: 'loading', error: null, welcome: null,
+  messages: [], draft: '', attachments: [], status: 'idle', connection: 'loading', error: null, welcome: null,
   cursor: null, recoveryAnchor: null, hasAnchor: false, anchors: {}, seenIds: [], terminatedIds: [],
   nextPage: null, cache: null, submitting: false, turnPending: false,
   canceling: false, cancelHttp: false, completedSinceSend: false, statusKnown: false,
 };
 
+const mergeImages = (previous, next) => {
+  if (!Array.isArray(next?.images) || !Array.isArray(previous?.images)) return next;
+  return { ...next, images: next.images.map((image, index) => image.data === null && previous.images[index]?.data
+    ? { ...image, data: previous.images[index].data, mediaType: image.mediaType ?? previous.images[index].mediaType }
+    : image) };
+};
+
 const upsert = (messages, message) => {
   const index = messages.findIndex(item => item.id === message.id);
   if (index < 0) return [...messages, message];
-  return messages.map((item, at) => at === index ? message : item);
+  return messages.map((item, at) => at === index ? mergeImages(item, message) : item);
 };
 
 const temporary = message => message.streaming || message.interrupted;
 
 const mergeHistory = (current, items, first, hasHistory) => {
   const historyById = new Map(items.map(item => [item.id, item]));
-  const messages = current.map(item => temporary(item) && historyById.has(item.id) ? historyById.get(item.id) : item);
+  const messages = current.map(item => {
+    const incoming = historyById.get(item.id);
+    if (!incoming) return item;
+    if (temporary(item)) return incoming;
+    return Array.isArray(incoming.images) ? { ...item, images: mergeImages(item, incoming).images } : item;
+  });
   const positions = new Map(messages.map((item, index) => [item.id, index]));
   if (!first || !items.some(item => positions.has(item.id))) {
     const additions = items.filter(item => !positions.has(item.id));
@@ -46,6 +58,7 @@ export function chatReducer(state, action) {
     case 'reset': return { ...initialChatState, status: action.status || 'idle', welcome: action.welcome || null };
     case 'welcome.synced': return { ...state, welcome: mergeWelcome(state.welcome, action.welcome, action.confirmed) };
     case 'draft.changed': return { ...state, draft: action.draft };
+    case 'attachments.changed': return { ...state, attachments: action.attachments };
     case 'history.loaded': {
       const page = action.payload;
       const messages = mergeHistory(state.messages, page.items, action.first, state.cache !== null);
@@ -70,8 +83,12 @@ export function chatReducer(state, action) {
     case 'send.started': return { ...state, submitting: true, turnPending: true, completedSinceSend: false, error: null };
     case 'send.accepted': return {
       ...state, submitting: false,
-      messages: state.messages.some(item => item.id === action.message.id && !temporary(item)) ? state.messages : upsert(state.messages, action.message),
+      messages: state.messages.some(item => item.id === action.message.id && !temporary(item))
+        ? state.messages.map(item => item.id === action.message.id && Array.isArray(action.message.images)
+          ? { ...item, images: mergeImages(item, action.message).images } : item)
+        : upsert(state.messages, action.message),
       draft: state.draft === action.draft ? '' : state.draft,
+      attachments: state.draft === action.draft ? [] : state.attachments,
       turnPending: !state.completedSinceSend,
     };
     case 'send.failed': return { ...state, submitting: false, turnPending: action.unknown === true, error: action.error };
@@ -83,7 +100,7 @@ export function chatReducer(state, action) {
       const terminatedIds = [...new Set([...state.terminatedIds, ...Object.keys(state.anchors), ...state.messages.filter(temporary).map(message => message.id)])];
       return {
         ...state, canceling: false, cancelHttp: false, turnPending: false, status: 'idle',
-        messages: state.messages.filter(message => !temporary(message) || message.text.length > 0)
+        messages: state.messages.filter(message => !temporary(message) || message.text.length > 0 || message.images?.length > 0)
           .map(message => temporary(message) ? { ...message, streaming: false, interrupted: true } : message),
         terminatedIds, anchors: {}, hasAnchor: false, recoveryAnchor: null,
       };

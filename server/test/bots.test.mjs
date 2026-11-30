@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { api, withApp, withServer, mockCloud, deferred } from './helpers.mjs';
+import { api, withApp, withServer, mockCloud, deferred , textBody } from './helpers.mjs';
 import { createApp } from '../app.mjs';
 import { createSseParser } from '../sse.mjs';
 
@@ -43,7 +43,7 @@ test('creating Bot uses fixed model and starts one welcome Session without files
     assert.equal(result.status, 201);
     assert.deepEqual(result.data.bot, { id: 'agent_2', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null, welcomeEnabled: true });
     const call = cloud.calls.find(call => call.path === '/agents' && call.method === 'POST');
-    assert.deepEqual(call.body, { name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 }, system: body.system, description: '{"shape":"star","color":"blue","group":null}', tools: [], metadata: { qoderbot_welcome_v1: 'enabled' } });
+    assert.deepEqual(call.body, { name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 }, system: body.system, description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }], metadata: { qoderbot_welcome_v1: 'enabled' } });
     assert.equal(call.headers.get('idempotency-key'), body.operationId);
     assert.equal(result.data.session.botId, result.data.bot.id);
     assert.equal(result.data.session.environmentId, 'env_default');
@@ -168,7 +168,7 @@ test('welcome trigger is absent from history, cache and initial SSE but identica
     const trigger = cloud.events.get(id).find(event => event.type === 'user.message');
     cloud.emit(id, { id: 'evt_welcome_reply', type: 'agent.message', content: [{ type: 'text', text: '你好，我是abc！说明目标、背景和输出格式。' }] });
     cloud.sessions.find(session => session.id === id).status = 'idle';
-    const later = await api(origin, `/api/sessions/${id}/messages`, { method: 'POST', body: { text: trigger.content[0].text }, revision });
+    const later = await api(origin, `/api/sessions/${id}/messages`, { method: 'POST', ...textBody(trigger.content[0].text), revision });
     assert.equal(later.status, 202);
     const history = await api(origin, `/api/sessions/${id}/messages`, { revision });
     assert.deepEqual(history.data.items.map(message => message.id), ['evt_welcome_reply', later.data.userMessage.id]);
@@ -234,7 +234,7 @@ test('lost welcome send remains unknown and read-only recovery never resends it'
     const check = await api(origin, '/api/bots/agent_2/session', { method: 'POST', body: {}, revision });
     assert.equal(check.data.session.welcome.status, 'unknown');
     assert.equal(cloud.calls.filter(call => call.method === 'POST' && call.path.endsWith('/events')).length, 1);
-    const send = await api(origin, '/api/sessions/sess_2/messages', { method: 'POST', body: { text: 'must wait' }, revision });
+    const send = await api(origin, '/api/sessions/sess_2/messages', { method: 'POST', ...textBody('must wait'), revision });
     assert.equal(send.status, 409);
   });
 });
@@ -267,7 +267,7 @@ test('welcome initialization blocks another user send until its cloud trigger is
     const creating = api(origin, '/api/bots', { method: 'POST', body: input(), revision });
     await entered.promise;
     try {
-      const send = await api(origin, '/api/sessions/sess_2/messages', { method: 'POST', body: { text: 'too early' }, revision });
+      const send = await api(origin, '/api/sessions/sess_2/messages', { method: 'POST', ...textBody('too early'), revision });
       assert.equal(send.status, 409);
     } finally { release.resolve(); }
     assert.equal((await creating).status, 201);

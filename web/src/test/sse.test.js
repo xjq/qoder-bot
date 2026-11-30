@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSseParser, subscribeSession } from '../sse.js';
 
 afterEach(() => vi.unstubAllGlobals());
-const complete = { type: 'message.complete', sessionId: 's', message: { id: 'm', sessionId: 's', role: 'assistant', text: '你好', createdAt: null } };
+const complete = { type: 'message.complete', sessionId: 's', message: { id: 'm', sessionId: 's', role: 'assistant', text: '你好', images: [], createdAt: null } };
 const encoded = `id: m\nevent: qoderbot\ndata: ${JSON.stringify(complete)}\n\n`;
 
 describe('本地 SSE 解析', () => {

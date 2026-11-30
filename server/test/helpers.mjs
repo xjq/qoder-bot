@@ -65,14 +65,36 @@ export async function withApp(upstream, fn, options = {}) {
   }
 }
 
-export async function api(origin, path, { method = 'GET', body, revision, headers = {}, signal } = {}) {
+export function buildMultipart(parts) {
+  const boundary = '----qoderbot-test-boundary';
+  const chunks = [];
+  for (const part of parts) {
+    chunks.push(Buffer.from(`--${boundary}\r\n`));
+    if (part.field === 'text') {
+      chunks.push(Buffer.from(`Content-Disposition: form-data; name="text"\r\n\r\n${part.value}\r\n`));
+    } else {
+      chunks.push(Buffer.from(`Content-Disposition: form-data; name="${part.field}"; filename="${part.filename}"\r\nContent-Type: ${part.type}\r\n\r\n`));
+      chunks.push(part.buffer, Buffer.from('\r\n'));
+    }
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return { body: Buffer.concat(chunks), contentType: `multipart/form-data; boundary=${boundary}` };
+}
+
+export function textBody(text) {
+  const { body, contentType } = buildMultipart([{ field: 'text', value: text }]);
+  return { rawBody: body, headers: { 'Content-Type': contentType } };
+}
+
+export async function api(origin, path, { method = 'GET', body, rawBody, revision, headers = {}, signal } = {}) {
   const response = await fetch(`${origin}${path}`, {
     method, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
     headers: {
-      ...(method !== 'GET' ? { 'Content-Type': 'application/json', 'X-QoderBot-Client': 'web' } : {}),
+      ...(method !== 'GET' && rawBody === undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(method !== 'GET' ? { 'X-QoderBot-Client': 'web' } : {}),
       ...(revision ? { 'X-QoderBot-Revision': revision } : {}), ...headers,
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(rawBody !== undefined ? { body: rawBody } : body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const data = response.status === 204 ? null : await response.json();
   return { status: response.status, headers: response.headers, data };
@@ -89,7 +111,7 @@ export function cloudAgent(id = 'agent_demo', overrides = {}) {
 
 export function cloudSession(id = 'sess_demo', botId = 'agent_demo', overrides = {}) {
   return {
-    id, type: 'session', agent: cloudAgent(botId), environment_id: 'env_old', status: 'idle',
+    id, type: 'session', agent: cloudAgent(botId, { tools: [{ type: 'agent_toolset_20260401' }] }), environment_id: 'env_old', status: 'idle',
     title: 'TEST ONLY', archived_at: null, created_at: '2026-01-02T00:00:00Z', updated_at: '2026-01-02T00:00:00Z',
     metadata: {}, environment_variables: {}, resources: [], vault_ids: [], outcome_evaluations: [],
     stats: { active_seconds: 0, duration_seconds: 0 }, ...overrides,
@@ -102,6 +124,7 @@ export function mockCloud() {
     environments: [{ id: 'env_default', type: 'environment', name: 'qoder-bot-env', config: { type: 'cloud' }, archived_at: null, created_at: '2026-01-01T00:00:00Z' }],
     models: [{ id: 'auto', type: 'model', display_name: 'Auto', is_enabled: true, max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] }],
     calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0, metadataSequence: 0,
+    files: new Map(), fileSeq: 0, resourceSeq: 0,
   };
   const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
   const error = (status, message = 'TEST ONLY upstream secret must not escape') => json({ error: { type: 'api_error', message } }, status);
@@ -138,7 +161,7 @@ export function mockCloud() {
     const method = init.method ?? 'GET';
     const headers = new Headers(init.headers);
     const path = url.pathname.replace('/api/v1/cloud', '');
-    const body = init.body ? JSON.parse(init.body) : undefined;
+    const body = init.body instanceof FormData ? undefined : init.body ? JSON.parse(init.body) : undefined;
     const call = { url: url.toString(), path, method, headers, body, signal: init.signal };
     state.calls.push(call);
     if (!headers.get('authorization')?.startsWith('Bearer ')) return error(401);
@@ -256,6 +279,26 @@ export function mockCloud() {
         });
         return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
       }
+    }
+    if (path === '/files' && method === 'POST') {
+      const form = init.body;
+      const file = form instanceof FormData ? form.get('file') : null;
+      if (!file || typeof file === 'string') return error(400);
+      const id = `file_${++state.fileSeq}`;
+      const record = { id, type: 'file', filename: form.get('name') || file.name, mime_type: file.type, size_bytes: file.size, downloadable: false, scope: null, metadata: {}, created_at: '2026-01-01T00:00:00Z' };
+      state.files.set(id, record);
+      return json(record);
+    }
+    const resourceMatch = path.match(/^\/sessions\/([^/]+)\/resources$/);
+    if (resourceMatch && method === 'POST') {
+      const session = state.sessions.find(item => item.id === decodeURIComponent(resourceMatch[1]));
+      if (!session) return error(404);
+      const file = state.files.get(body?.file_id);
+      if (body?.type !== 'file' || !file) return error(400);
+      if (session.resources.some(resource => resource.file_id === body.file_id)) return error(409, 'already attached');
+      const resource = { id: `sesr_${++state.resourceSeq}`, type: 'file', file_id: body.file_id, mount_path: `/mnt/session/uploads/${file.filename}`, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
+      session.resources.push(resource);
+      return json(resource);
     }
     throw new Error(`Mock blocked unimplemented upstream request: ${method} ${path}`);
   }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
-import { api, withApp, mockCloud } from './helpers.mjs';
+import { api, withApp, mockCloud , textBody } from './helpers.mjs';
 
 async function nextEvent(reader, state) {
   for (;;) {
@@ -63,7 +63,7 @@ test('mock HTTP lifecycle: configure/default env/create/start/two turns/cancel/h
       const stream = { buffer: '', decoder: new TextDecoder() };
       await expectType(reader, stream, 'ready');
       for (let turn = 1; turn <= 2; turn++) {
-        const sent = await api(origin, `/api/sessions/${sessionId}/messages`, { method: 'POST', body: { text: `测试第${turn}轮` }, revision });
+        const sent = await api(origin, `/api/sessions/${sessionId}/messages`, { method: 'POST', ...textBody(`测试第${turn}轮`), revision });
         assert.equal(sent.status, 202);
         const user = await expectType(reader, stream, 'message.complete');
         assert.equal(user.message.id, sent.data.userMessage.id);
@@ -77,7 +77,7 @@ test('mock HTTP lifecycle: configure/default env/create/start/two turns/cancel/h
         const idle = await expectType(reader, stream, 'session.status');
         assert.equal(idle.status, 'idle');
       }
-      const pending = await api(origin, `/api/sessions/${sessionId}/messages`, { method: 'POST', body: { text: '打断测试' }, revision });
+      const pending = await api(origin, `/api/sessions/${sessionId}/messages`, { method: 'POST', ...textBody('打断测试'), revision });
       assert.equal(pending.status, 202);
       assert.equal((await expectType(reader, stream, 'message.complete')).message.id, pending.data.userMessage.id);
       assert.equal((await expectType(reader, stream, 'session.status')).status, 'running');
@@ -86,7 +86,7 @@ test('mock HTTP lifecycle: configure/default env/create/start/two turns/cancel/h
       assert.equal(cancellation.data.status, 'canceling');
       const confirmed = await api(origin, `/api/sessions/${sessionId}`, { revision });
       assert.equal(confirmed.data.session.status, 'idle');
-      const resumed = await api(origin, `/api/sessions/${sessionId}/messages`, { method: 'POST', body: { text: '打断后继续' }, revision });
+      const resumed = await api(origin, `/api/sessions/${sessionId}/messages`, { method: 'POST', ...textBody('打断后继续'), revision });
       assert.equal(resumed.status, 202);
       assert.equal(resumed.data.sessionId, sessionId);
       assert.equal((await expectType(reader, stream, 'message.complete')).message.id, resumed.data.userMessage.id);

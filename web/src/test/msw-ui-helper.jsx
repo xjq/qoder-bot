@@ -34,7 +34,7 @@ export function observeHttp() {
       path: new URL(url).pathname,
       method: options.method || 'GET',
       revision: new Headers(options.headers).get('X-QoderBot-Revision'),
-      body: options.body ? JSON.parse(options.body) : undefined,
+      body: options.body instanceof FormData ? { formData: true } : typeof options.body === 'string' ? JSON.parse(options.body) : options.body ? { raw: true } : undefined,
       signal: options.signal,
     };
     requests.push(entry);

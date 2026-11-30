@@ -11,8 +11,9 @@ export function createSessionsRouter({ business, botService, sessionService }) {
     res.json(await sessionService.getHistory(req.context, req.params.sessionId, readPageParameter(req)));
   });
   router.post('/:sessionId/messages', business, async (req, res) => {
-    const { text } = validateObject(req.body, ['text']);
-    res.status(202).json(await sessionService.sendMessage(req.context, req.params.sessionId, text));
+    const { parseMessageMultipart } = await import('../multipart.mjs');
+    const parsed = await parseMessageMultipart(req);
+    res.status(202).json(await sessionService.sendMessage(req.context, req.params.sessionId, parsed));
   });
   router.post('/:sessionId/cancel', business, async (req, res) => {
     validateObject(req.body);

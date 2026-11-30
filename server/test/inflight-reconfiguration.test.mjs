@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { api, withApp, mockCloud, deferred } from './helpers.mjs';
+import { api, withApp, mockCloud, deferred , textBody } from './helpers.mjs';
 
 for (const operation of ['cancel', 'archive']) {
   test(`same-PAT reconfiguration cannot bypass an unresolved in-flight ${operation}`, { timeout: 10000 }, async () => {
@@ -19,7 +19,7 @@ for (const operation of ['cancel', 'archive']) {
         const reconnected = await api(origin, '/api/config', { method: 'POST', body: { pat: 'inflight-test-pat' } });
         assert.equal(reconnected.status, 200);
         cloud.sessions[0].status = 'idle';
-        const send = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'must not race old control' }, revision: reconnected.data.revision });
+        const send = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('must not race old control'), revision: reconnected.data.revision });
         assert.equal(send.status, 409);
         assert.equal(cloud.calls.filter(call => call.method === 'POST' && call.path === '/sessions/sess_demo/events').length, 0);
         assert.equal(cloud.calls.filter(call => call.path === upstreamPath).length, 1);

@@ -96,7 +96,7 @@ test('Session creation, send ack, cancel status and bodyless archive match the u
   await client.createSession('agent_demo', 'env_demo');
   assert.deepEqual(JSON.parse(calls[0].body), { agent: 'agent_demo', environment_id: 'env_demo' });
   assert.equal(calls[0].url.pathname, '/api/v1/cloud/sessions');
-  assert.deepEqual(await client.sendMessage('sess_demo', '你好'), ack);
+  assert.deepEqual(await client.sendMessage('sess_demo', [{ type: 'text', text: '你好' }]), ack);
   assert.deepEqual(JSON.parse(calls[1].body), { events: [{ type: 'user.message', content: [{ type: 'text', text: '你好' }] }] });
   assert.equal(calls[1].url.pathname, '/api/v1/cloud/sessions/sess_demo/events');
   await client.archiveAgent('agent_demo');

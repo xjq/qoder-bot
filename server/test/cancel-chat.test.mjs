@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { api, withApp, mockCloud, deferred } from './helpers.mjs';
+import { api, withApp, mockCloud, deferred , textBody } from './helpers.mjs';
 
 const connect = async origin => (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-pat' } })).data.revision;
 
@@ -13,7 +13,7 @@ test('cancel preflight pending blocks deletion before the cancel POST is submitt
     await entered.promise;
     try {
       assert.equal((await api(origin, '/api/bots/agent_demo', { method: 'DELETE', body: {}, revision })).data.error?.code, 'BOT_BUSY');
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'blocked' }, revision })).status, 409);
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('blocked'), revision })).status, 409);
     } finally { release.resolve(); await cancel; }
   });
 });
@@ -49,7 +49,7 @@ test('cancel cannot overtake an unaccepted send', async () => {
   cloud.hooks.set('POST /sessions/sess_demo/events', async () => { entered.resolve(); await release.promise; });
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
-    const sending = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'pending' }, revision });
+    const sending = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('pending'), revision });
     await entered.promise;
     try {
       const cancel = await api(origin, '/api/sessions/sess_demo/cancel', { method: 'POST', body: {}, revision });
@@ -73,7 +73,7 @@ test('cancel returns cloud200/202 acknowledgement and resumes same Session only 
       const fresh = await api(origin, '/api/sessions/sess_demo', { revision });
       assert.equal(fresh.data.session.id, 'sess_demo');
       assert.equal(fresh.data.session.status, 'idle');
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'continue' }, revision })).status, 202);
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('continue'), revision })).status, 202);
       assert.equal(cloud.calls.some(call => call.path.endsWith('/archive')), false);
     });
   }
@@ -88,7 +88,7 @@ test('duplicate cancellation is merged and pending cancel blocks sending and del
     const first = api(origin, '/api/sessions/sess_demo/cancel', { method: 'POST', body: {}, revision });
     await entered.promise;
     const second = api(origin, '/api/sessions/sess_demo/cancel', { method: 'POST', body: {}, revision });
-    const send = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'blocked' }, revision });
+    const send = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('blocked'), revision });
     assert.equal(send.status, 409);
     const remove = await api(origin, '/api/bots/agent_demo', { method: 'DELETE', body: {}, revision });
     assert.equal(remove.data.error.code, 'BOT_BUSY');
@@ -111,7 +111,7 @@ test('repeated unknown cancel preserves its guard even when a new preflight woul
     cloud.hooks.delete('GET /sessions/sess_demo');
     cloud.sessions[0].status = 'idle';
     assert.equal((await api(origin, '/api/sessions/sess_demo', { revision })).data.session.status, 'idle');
-    const blocked = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'still blocked' }, revision });
+    const blocked = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('still blocked'), revision });
     assert.equal(blocked.status, 409);
     assert.equal(blocked.data.error.code, 'SESSION_BUSY');
     assert.equal(repeat.data.error.code, 'CANCEL_OUTCOME_UNKNOWN');
@@ -134,7 +134,7 @@ test('repeated acknowledged cancel reuses the ACK and awaits a fresh idle GET wi
     assert.deepEqual(repeat.data, { sessionId: 'sess_demo', status: 'canceling' });
     assert.equal((await api(origin, '/api/bots/agent_demo', { method: 'DELETE', body: {}, revision })).data.error.code, 'BOT_BUSY');
     assert.equal((await api(origin, '/api/sessions/sess_demo', { revision })).data.session.status, 'idle');
-    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'confirmed stop' }, revision })).status, 202);
+    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('confirmed stop'), revision })).status, 202);
     assert.equal(cloud.calls.filter(call => call.path.endsWith('/cancel')).length, 1);
   });
 });
@@ -149,7 +149,7 @@ test('unknown cancel is never resent and cannot be confirmed using stale/instant
     assert.equal(unknown.data.error.retryable, false);
     cloud.sessions[0].status = 'idle';
     await api(origin, '/api/sessions/sess_demo', { revision });
-    const blocked = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'must not race old cancel' }, revision });
+    const blocked = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('must not race old cancel'), revision });
     assert.equal(blocked.status, 409);
     assert.equal(cloud.calls.filter(call => call.path.endsWith('/cancel')).length, 1);
   });

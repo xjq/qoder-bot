@@ -42,8 +42,12 @@ export function createSecurityMiddleware({ allowedOrigins = DEFAULT_ORIGINS } = 
       res.set('Access-Control-Allow-Headers', 'Content-Type, X-QoderBot-Client, X-QoderBot-Revision, Last-Event-ID');
       return res.status(204).end();
     }
+    const contentType = req.headers['content-type'] ?? '';
+    const isJson = /^application\/json(?:\s*;|\s*$)/i.test(contentType);
+    const isMultipart = req.method === 'POST' && /^\/api\/sessions\/[^/]+\/messages\/?$/.test(req.path)
+      && /^multipart\/form-data(?:\s*;|\s*$)/i.test(contentType);
     if (!['GET', 'HEAD'].includes(req.method)
-      && (req.headers['x-qoderbot-client'] !== 'web' || !/^application\/json(?:\s*;|\s*$)/i.test(req.headers['content-type'] ?? ''))) {
+      && (req.headers['x-qoderbot-client'] !== 'web' || (!isJson && !isMultipart))) {
       return next(new AppError('INVALID_INPUT'));
     }
     next();

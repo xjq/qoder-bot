@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
-import { api, withApp, mockCloud, deferred } from './helpers.mjs';
+import { api, withApp, mockCloud, deferred , textBody } from './helpers.mjs';
 import { AppError } from '../errors.mjs';
 import { createQcaClient } from '../qca-client.mjs';
 
@@ -194,7 +194,7 @@ test('HTTP anchor recovery replays offline deltas with start reset then only fin
     assert.equal(end.frameId, 'end_marker');
     await finalReplay.reader.cancel();
     assert.deepEqual(app.locals.configStore.snapshot().cache.listMessages('sess_demo'), [
-      { id: 'answer', sessionId: 'sess_demo', role: 'assistant', text: 'authoritative final', createdAt: null },
+      { id: 'answer', sessionId: 'sess_demo', role: 'assistant', text: 'authoritative final', images: [], createdAt: null },
     ]);
     assert.equal(cloud.calls.filter(call => call.method === 'POST' && (call.path === '/sessions' || call.path.endsWith('/events'))).length, 0);
   });
@@ -414,7 +414,7 @@ test('HTTP stream establishes ready before send, forwards UTF8 complete reply an
       assert.equal(response.headers.get('cache-control'), 'no-store');
       const next = await frameReader(response.body.getReader());
       assert.equal((await next()).event.type, 'ready');
-      const sent = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: '你好' }, revision });
+      const sent = await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('你好'), revision });
       assert.equal(sent.status, 202);
       assert.equal((await next()).event.message.id, sent.data.userMessage.id);
       assert.equal((await next()).event.status, 'running');
@@ -758,7 +758,7 @@ test('fresh SSE idle cannot release an unknown cancel outcome guard', { timeout:
       cloud.emit('sess_demo', { id: 'idle_after_unknown', type: 'session.status_idle' });
       assert.equal((await next()).event.status, 'idle');
       assert.equal((await api(origin, '/api/bots/agent_demo', { method: 'DELETE', body: {}, revision })).data.error.code, 'BOT_BUSY');
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'not safe' }, revision })).data.error.code, 'SESSION_BUSY');
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('not safe'), revision })).data.error.code, 'SESSION_BUSY');
     } finally { controller.abort(); }
   });
 });

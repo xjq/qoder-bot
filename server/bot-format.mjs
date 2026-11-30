@@ -113,7 +113,7 @@ export function buildAgentBody(input, modelConfig = DEFAULT_AGENT_MODEL) {
     throw new AppError('MODEL_UNAVAILABLE');
   }
   return { name: PREFIX + name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
-    system, description: JSON.stringify({ ...avatar, group: null }), tools: [] };
+    system, description: JSON.stringify({ ...avatar, group: null }), tools: [{ type: 'agent_toolset_20260401' }] };
 }
 
 export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL) {

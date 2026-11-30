@@ -10,6 +10,17 @@
 
 ## 已提交
 
+### 2026-12-01 — 文件上传：图片随消息渲染与通用文件上传挂载
+
+- 契约 v10：`POST /api/sessions/:id/messages` 统一 multipart/form-data（text + image ≤4 张 PNG/JPEG/WebP/GIF ≤7.5MB + file ≤5 个文本/二进制白名单 ≤20MB，总量 ≤100MB）；Message 新增 `images:[{mediaType,sizeBytes,data}]`，SSE complete 的 data 恒 null、前端按索引合并保留真图；新错误码 FILE_TOO_LARGE(413)/FILE_TYPE_UNSUPPORTED(415)/FILE_TOOLS_UNAVAILABLE(409)。
+- 后端：busboy 流式解析与限额、魔数+扩展名校验、QCA uploadFile/addSessionResource（120s 独立超时）、发送锁内上传→挂载→发送编排；通用文件以「[附件] 文件名 已挂载到 路径」附注写入正文；缓存仅存图片元数据不落 base64；新建 Bot 云 tools 改全内置工具集 `[{type:'agent_toolset_20260401'}]`（用户批准），旧 Bot 快照无工具时发文件 409 拒绝、图片不受影响。
+- 前端：输入卡片外附件行（按钮/拖拽/粘贴/chip 预览与移除，视觉冻结零影响）、FormData 发送、user 气泡受控 img 渲染与离线占位、失败保留草稿附件；修复 SSE complete 先于 POST 响应到达时丢图的竞态（send.accepted 守卫保留 SSE 权威对象但合并 images data，mergeHistory 同样合并）。
+- 实测探针（scripts/probe-file-*.mjs，真实 PAT）：云端实际接受全部测试类型（含 PDF/Office/zip/音视频）、100MB 仍接受、挂载默认路径用文件名且同名自动去重、上传文件 downloadable:false 不可下载、base64 识图与 Read 工具读挂载文件成功；文档「文本-only/5MB」与真实行为矛盾以实测为准。
+- mock 与测试栈：MSW multipart 解析改浏览器安全实现（Uint8Array/TextEncoder/btoa）；Vitest 5 fetch 包装无法序列化跨 realm jsdom FormData（已知 bug），MSW 集成改用 raw 字节 body，hook 层覆盖 FormData 构造。
+- 验证：server 411/411、web 374/374（22 文件）、web build、mock 边界 2/2、reference 35/35、desktop 9/9；真实云浏览器验收：新 Bot 识图答「红色」、文件标记读回、整页刷新恢复真图与附注、旧 Bot 409 拒绝保留草稿、.exe 客户端禁发；dev:mock 浏览器操作正常。
+- 未验证：test:visual 因固定基线截图从未提交且无生成脚本无法运行（既有缺口，idle 卡片像素零变化由结构+计算样式测试+reference 佐证）；Windows 桌面启动烟测为既有已知问题；移动端不在范围；桌面独立 IPC 尚未支持附件（后续适配）。
+- 在 feat/file-upload 工作树实施（基于 ce0a918），本次获用户批准提交并合并；不推送远端。探针与验收云资源 ID 记录于任务输出，清理须另行授权。
+
 ### 2026-11-29 — 更正环境接口 403 归因：临时端口不在后端来源白名单
 
 - 上一条记录把真实环境接口 403“请求来源不允许”误判为 PAT 权限问题；排查确认是后端自身来源校验 `FORBIDDEN_ORIGIN`：`server/security.mjs` 白名单仅允许 5173/4000/8080 页面来源，临时前端端口 5175 的 POST 携带 Origin 被拒，GET 不带 Origin 故列表/历史正常。与云端 PAT 权限无关。

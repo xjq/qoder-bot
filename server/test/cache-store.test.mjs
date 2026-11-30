@@ -10,7 +10,7 @@ import { AppError } from '../errors.mjs';
 
 const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null };
 const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false };
-const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', createdAt: null };
+const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null };
 const syncedAt = '2026-05-18T15:27:11.187Z';
 const secret = 'TEST-ONLY-PAT-MUST-NEVER-REACH-SQLITE';
 async function withCache(fn) {

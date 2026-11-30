@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { api, withApp, mockCloud, cloudAgent, deferred } from './helpers.mjs';
+import { api, withApp, mockCloud, cloudAgent, deferred , textBody } from './helpers.mjs';
 
 const avatar = { shape: 'moon', color: 'cyan' };
 const group = { id: '11111111-1111-4111-8111-111111111111', name: '工作' };
@@ -191,7 +191,7 @@ test('rename shares the metadata lock with group updates and archive but does no
       expectError(await api(origin, '/api/bots/agent_demo/group', { method: 'POST', body: { group }, revision }), 409, 'BOT_UPDATE_CONFLICT');
       expectError(await api(origin, '/api/bots/agent_demo', { method: 'DELETE', body: {}, revision }), 409, 'BOT_BUSY');
       assert.equal((await rename(origin, revision, 'other name', 'agent_other')).status, 200);
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'same session' }, revision })).status, 202);
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('same session'), revision })).status, 202);
       assert.equal(cloud.sessions[0].status, 'running');
       assert.equal(cloud.sessions.length, 1);
       assert.equal(cloud.calls.some(call => call.path.endsWith('/cancel') || call.path.endsWith('/archive')), false);
@@ -238,7 +238,7 @@ test('rename leaves a running SSE subscription open and continues the same conve
         received += new TextDecoder().decode(value);
       }
       cloud.sessions[0].status = 'idle';
-      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'continue' }, revision })).status, 202);
+      assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('continue'), revision })).status, 202);
       assert.equal(cloud.sessions.length, 1);
       assert.equal(cloud.calls.some(call => call.path.endsWith('/cancel') || call.path === '/sessions' && call.method === 'POST'), false);
     } finally { controller.abort(); await reader.cancel().catch(() => {}); }
@@ -278,7 +278,7 @@ test('in-flight message confirmation preserves the renamed Bot rather than repla
   cloud.hooks.set('POST /sessions/sess_demo/events', async () => { entered.resolve(); await release.promise; });
   await withApp(cloud, async (origin, app) => {
     const revision = await connect(origin);
-    const pending = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', body: { text: 'keep message' }, revision });
+    const pending = api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('keep message'), revision });
     try {
       await entered.promise;
       assert.equal((await rename(origin, revision)).status, 200);

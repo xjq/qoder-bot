@@ -2,9 +2,9 @@
 
 本文件是本地接口格式的唯一文档来源。产品总览、功能索引与开发约束统一见 [AGENTS.md](../AGENTS.md)，功能语义按索引读取各功能文档；调用端与实现约束见 [前端开发](./frontend.md)、[后端开发](./backend.md)。修改契约时同步调用端与各端独立测试 fixture，不在其它文档维护契约副本。
 
-## 共同接口契约 v9
+## 共同接口契约 v10
 
-这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v9增加 Bot 名称更新与只读核对；保留自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式。旧日期实测记录不代表 v9 已验收。
+这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v10增加消息附件：messages 发送改 multipart/form-data，Message 新增 images；保留 v9 全部既有语义（名称更新与只读核对、自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式）。旧日期实测记录不代表 v10 已验收。
 
 ### 对象与错误
 
@@ -12,12 +12,14 @@
 const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null };
 const group = { id: '11111111-1111-4111-8111-111111111111', name: '工作' };
 const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false };
-const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', createdAt: null };
+const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null };
 const page = { items: [], nextPage: null };
 const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retryable: false } };
 ```
 
 `role` 只为 `user | assistant`，首版消息按纯文本安全渲染；`createdAt` 可为 ISO 字符串或 null。ID 与分页令牌均为不透明字符串，不能按字典序排序。`status`归一化为idle/running/unavailable，云rescheduling映射running、terminated映射unavailable，归档由独立布尔值表达；删除活动检查直接使用云原始status，不依赖缓存归一化值。
+
+`Message.images` 恒为数组，仅 user 消息可能非空，assistant 恒为 `[]`。元素 `{mediaType,sizeBytes,data}`：mediaType 为 `image/png|image/jpeg|image/webp|image/gif` 或 null（url/file 源未知类型），sizeBytes 为整数或 null，data 为 base64 字符串（云来源）或 null（缓存来源/SSE）。图片只以白名单 mediaType 的 data: URL 受控渲染，绝不渲染 SVG/HTML。SSE `message.complete` 的 images data 一律 null（单帧 1MB 上限）；前端 upsert 按索引保留已知非 null data，不被 null 覆盖。纯图 user 消息 text 为空串，不再被历史过滤。通用文件附件不加字段，以确定性文本附注写入正文。
 
 `Bot.welcomeEnabled` 为可选的 `true`：新建 Agent 的云 metadata 用字符串 `qoderbot_welcome_v1:'enabled'` 标记该 Bot 使用自动欢迎流程；旧 Bot 缺失该字段。即使 Session 创建失败，刷新列表仍可区分初始化恢复入口，GET 本身不创建资源或发引导。Session 的同名云 metadata 值是 JSON 编码字符串（符合最多 512 字符的平面字符串 metadata），不是嵌套对象；后端解析投影为下述本地对象，不透传原始 metadata。会话 metadata 另保存初始展示名 `qoderbot_welcome_name`，发送前在标记内记录实际引导的 SHA-256 `promptHash`，用于响应丢失后的只读核对；二者都不向 UI 返回，也不是 PAT 指纹。
 
@@ -25,11 +27,11 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 
 `Bot.group` 为 `{id,name}` 或 `null`；`null` 表示内置未分组。输入分组 ID 为 UUID，名称 trim 后 1–50 个 Unicode 字符，不含控制字符，不能为保留名称“未分组”；不接受额外字段。新 Bot 的云 `description` 为 `JSON.stringify({shape,color,group:null})`，既有组写入同一对象的 `group` 字段。旧描述缺失或非法 group 读取为 null，头像读取规则不变；description 不向 UI 返回。分组仅由未归档成员的描述汇总，没有独立组资源或空组创建接口；未完成列表分页不能把未发现的组当作删除。
 
-错误代码固定：`INVALID_INPUT`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`/`BOT_UPDATE_CONFLICT`/`BOT_DESCRIPTION_INVALID`(409)、`BOT_ARCHIVED`(410)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`/`UPDATE_OUTCOME_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。
+错误代码固定：`INVALID_INPUT`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`/`BOT_UPDATE_CONFLICT`/`BOT_DESCRIPTION_INVALID`/`FILE_TOOLS_UNAVAILABLE`(409)、`BOT_ARCHIVED`(410)、`FILE_TOO_LARGE`(413)、`FILE_TYPE_UNSUPPORTED`(415)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`/`UPDATE_OUTCOME_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。
 
 ### HTTP 表
 
-所有 JSON 响应与 SSE 都 `Cache-Control: no-store`，这只限制HTTP/浏览器缓存，不禁止后端SQLite缓存。写请求使用 `application/json` 和 `X-QoderBot-Client: web`；除health和config外，所有业务请求（含fetch SSE）必须携带 `X-QoderBot-Revision`；后台先检查已配置（否则401 PAT_REQUIRED），再检查revision，不匹配返回409 CONFIG_CHANGED。业务响应头回传本次 `X-QoderBot-Revision`，前端只应用仍匹配当前revision的结果；同源前端不设置PAT认证头。
+所有 JSON 响应与 SSE 都 `Cache-Control: no-store`，这只限制HTTP/浏览器缓存，不禁止后端SQLite缓存。写请求使用 `application/json` 和 `X-QoderBot-Client: web`；**messages POST 为 multipart/form-data（不设 application/json，boundary 由客户端生成），其余写请求仍 application/json**；除health和config外，所有业务请求（含fetch SSE）必须携带 `X-QoderBot-Revision`；后台先检查已配置（否则401 PAT_REQUIRED），再检查revision，不匹配返回409 CONFIG_CHANGED。业务响应头回传本次 `X-QoderBot-Revision`，前端只应用仍匹配当前revision的结果；同源前端不设置PAT认证头。
 
 配置对象为 `{configured,revision,sync:{status,lastSyncedAt}}`：revision是不透明随机字符串，status为 `none | ready | stale`；未连接时none/null，成功首次同步后ready/ISO时间，运行期同步失败标记stale，不回传PAT、指纹或数据库路径。Bot/Session/历史读取额外返回 `cache:{source:'cloud'|'cache',syncedAt:string|null,stale:boolean}`，不以缓存数据开启发送。
 
@@ -41,7 +43,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | DELETE `/api/config` | 无 | 204，响应头 `X-QoderBot-Revision` | 幂等断开：清空内存及凭据表PAT、失效候选/恢复、取消请求/流并关闭业务库；保留业务SQLite文件及云资源，凭据删除失败CACHE_ERROR且不能返回204 |
 | POST `/api/environment/default` | `{}` | 200 `{environment:{id,name}}` | 已验证配置下每次界面启动检测qoder-bot-env，缺失则创建；不提供选择器 |
 | GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache}` | 查询云端并更新对应PAT缓存；临时失败可返回明确标记stale的缓存页 |
-| POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot,session:Session|null,initializationError?:{code,message,retryable}}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=[]；自动初始化云Session与欢迎语，初始化失败仍保留已确认Bot并返回部分成功；不接受创建时指定分组 |
+| POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot,session:Session|null,initializationError?:{code,message,retryable}}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=[{type:'agent_toolset_20260401'}]（全部内置工具）；自动初始化云Session与欢迎语，初始化失败仍保留已确认Bot并返回部分成功；不接受创建时指定分组 |
 | GET `/api/bots/:botId` | 无 | 200 `{bot:Bot,archived:boolean}` | 精确查询云Agent归档状态，含已归档对象；不用列表缺失或旧缓存代替确认 |
 | DELETE `/api/bots/:botId` | `{}` | 200 `{botId,archived:true}` | 用户确认后检查全部会话空闲，再归档Agent；BOT_BUSY拒绝，保留历史，不cancel |
 | POST `/api/bots/:botId/name` | `{name:string}` | 200 `{bot:Bot}` | 精确读取未归档 Agent，以当前 version 更新带 qoderbot_ 前缀的 name；仅当 system 精确匹配旧展示名的默认正文时同步默认正文；同名无写，云确认后更新缓存，不更新 Session |
@@ -52,7 +54,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | POST `/api/bots/:botId/session` | `{}` | 200 `{session:Session,initializationError?:{code,message,retryable}}` | 复用既有会话及原环境；没有才在qoder-bot-env创建并初始化欢迎；带pending标记的会话可重试，unknown只核对不重发；不接受前端environmentId |
 | GET `/api/sessions/:sessionId/messages?page=…` | 可选 page | 200 `{items:[Message],nextPage,latestEventId:string|null,session:Session,cache}` | 上游每页100个事件、desc读取；本页消息转换为时间顺序；latestEventId只由首页最近完整原始事件决定，旧页不覆盖它 |
 | GET `/api/sessions/:sessionId/stream` | 可选 `Last-Event-ID` 头 | 200 `text/event-stream` | 本地归一化事件，下述规则；401/404 在写头前返回 JSON |
-| POST `/api/sessions/:sessionId/messages` | `{text:string}` | 202 `{sessionId,userMessage:Message}` | 仅空闲且无取消在途时发送；202只是接收，按真实事件ID与SSE去重 |
+| POST `/api/sessions/:sessionId/messages` | multipart/form-data：`text`（trim后≤20000字符，有附件可空）、`image` 部分（≤4个，PNG/JPEG/WebP/GIF，单个≤7.5MB）、`file` 部分（≤5个，文本白名单+二进制扩展 pdf/doc/docx/xls/xlsx/ppt/pptx/zip/tar/gz/7z/rar/mp3/wav/m4a/flac/ogg/mp4/mov/avi/mkv/webm/epub，单个≤20MB）；总量≤100MB | 202 `{sessionId,userMessage:Message}` | 仅空闲且无取消在途时发送；后端编排上传→挂载→发送；通用文件以 `[附件] 文件名 已挂载到 路径` 附注写入正文；会话Agent快照无文件工具时通用文件报FILE_TOOLS_UNAVAILABLE，图片不受影响；上传/挂载失败为明确拒绝可重试，发送未知仍 SEND_OUTCOME_UNKNOWN；202只是接收，按真实事件ID与SSE去重 |
 | GET `/api/sessions/:sessionId` | 无 | 200 `{session:Session}` | 只读云端实时状态，不用stale缓存确认已停止 |
 | POST `/api/sessions/:sessionId/cancel` | `{}` | 200或202 `{sessionId,status:'canceling'}` | 用户打断当前轮；只是取消确认，待云idle后继续同会话，保留历史 |
 
@@ -71,7 +73,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | `ready` | `{type,sessionId}` | 云端订阅成功且初始补齐完成，可以启用发送 |
 | `message.start` | `{type,sessionId,messageId}` | 建立/重置该 ID 的临时 assistant 气泡 |
 | `message.delta` | `{type,sessionId,messageId,text}` | 追加该次连接的临时文本，不推进恢复游标 |
-| `message.complete` | `{type,sessionId,message:Message}` | 按消息 ID upsert，最终全文覆盖 delta 文本 |
+| `message.complete` | `{type,sessionId,message:Message}` | 按消息 ID upsert，最终全文覆盖 delta 文本；images data 恒 null，真图来自 POST 响应与云历史，前端按索引保留已知 data |
 | `session.status` | `{type,sessionId,status,archived}` | running 禁止双发；idle 结束等待但保持 SSE |
 | `cursor` | `{type,sessionId}` | 其他完整原始事件：不显示正文，只推进完整事件游标 |
 | `error` | `{type,sessionId,error:{code,message,retryable}}` | 显示脱敏错误；流内CACHE_ERROR仅警告缓存写入异常、不丢云消息或关闭正常流，其他永久错误停止重连 |
