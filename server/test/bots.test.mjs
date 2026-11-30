@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { api, withApp, withServer, mockCloud, deferred } from './helpers.mjs';
 import { createApp } from '../app.mjs';
-import { createSseParser } from '../sse.mjs';
+import { createSseParser } from '../stream.mjs';
 
 const input = () => ({ name: ' abc ', system: 'TEST ONLY: name=abc', avatar: { shape: 'star', color: 'blue' }, operationId: randomUUID() });
 const connect = async origin => (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-pat' } })).data.revision;

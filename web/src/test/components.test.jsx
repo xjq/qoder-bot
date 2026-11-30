@@ -82,6 +82,14 @@ describe('视觉组件与操作边界', () => {
     rerender(<Composer draft="消息" onDraft={vi.fn()} onSend={send} onCancel={vi.fn()} ready busy canceling />);
     expect(screen.getByRole('button', { name: '正在打断' })).toBeDisabled();
   });
+  it('桌面配置说明系统加密而非后端明文，重试不指向独立后端', () => {
+    vi.stubGlobal('qoderbot', {});
+    render(<ConfigDialog configured={false} onSubmit={vi.fn()} onRetry={vi.fn()} error={{ message: '连接检查失败' }} />);
+    expect(screen.getByText(/系统保护加密/)).toBeInTheDocument();
+    expect(screen.queryByText(/后端明文保存/)).toBeNull();
+    expect(screen.getByRole('button', { name: '重新检查连接' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Qoder PAT')).toHaveValue('');
+  });
   it('PAT表单不回填，明确成功才清空，提交防双击', async () => {
     let finish;
     const submit = vi.fn(() => new Promise(resolve => { finish = resolve; }));

@@ -445,7 +445,7 @@ describe('完整前端流程', () => {
     await connect();
     if (target !== 'list') await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
     const scope = within(screen.getByLabelText(target === 'list' ? 'Bot侧栏' : '聊天区域'));
-    expect(scope.getAllByText(/离线缓存/).length).toBeGreaterThan(0);
+    expect((await scope.findAllByText(/离线缓存/)).length).toBeGreaterThan(0);
     const time = await scope.findByText(syncedAt ? '3天前' : /尚未同步/);
     if (syncedAt) {
       expect(time).toHaveAttribute('dateTime', syncedAt);

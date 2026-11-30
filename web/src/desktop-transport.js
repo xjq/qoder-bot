@@ -1,0 +1,108 @@
+const failure = (code = 'CLOUD_ERROR', status = 502, retryable = false) => Object.assign(new Error('桌面业务连接失败'), { code, status, retryable });
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const aborted = () => new DOMException('本地请求已取消', 'AbortError');
+
+function operationFor(url, method, body) {
+  const parts = url.pathname.split('/').slice(2).map(decodeURIComponent);
+  if (body !== undefined && !object(body)) throw failure('INVALID_INPUT', 400);
+  if ([...url.searchParams.keys()].some(key => key !== 'page') || url.searchParams.getAll('page').length > 1) throw failure('INVALID_INPUT', 400);
+  const page = url.searchParams.has('page') ? { page: url.searchParams.get('page') } : {};
+  if (parts[0] === 'config' && parts.length === 1) {
+    if (method === 'GET') return ['getConfig', {}];
+    if (method === 'POST') return ['configure', body ?? {}];
+    if (method === 'DELETE') return ['disconnect', body ?? {}];
+  }
+  if (parts[0] === 'environment' && parts[1] === 'default' && parts.length === 2 && method === 'POST') return ['ensureEnvironment', body ?? {}];
+  if (parts[0] === 'bots') {
+    if (parts.length === 1 && method === 'GET') return ['listBots', page];
+    if (parts.length === 1 && method === 'POST') return ['createBot', body ?? {}];
+    if (parts[1]) {
+      if (body && Object.hasOwn(body, 'botId')) throw failure('INVALID_INPUT', 400);
+      const input = { botId: parts[1], ...body };
+      if (parts.length === 2 && method === 'GET') return ['getBot', input];
+      if (parts.length === 2 && method === 'DELETE') return ['archiveBot', input];
+      if (parts.length === 3 && parts[2] === 'session' && method === 'GET') return ['findSession', input];
+      if (parts.length === 3 && parts[2] === 'session' && method === 'POST') return ['startSession', input];
+      if (method === 'POST' && parts.length === 3 && parts[2] === 'name') return ['renameBot', input];
+      if (method === 'POST' && parts.length === 4 && parts[2] === 'name' && parts[3] === 'check') return ['checkBotName', input];
+      if (method === 'POST' && parts.length === 3 && parts[2] === 'group') return ['moveBot', input];
+      if (method === 'POST' && parts.length === 4 && parts[2] === 'group' && parts[3] === 'check') return ['checkBotGroup', input];
+    }
+  }
+  if (parts[0] === 'sessions' && parts[1]) {
+    if (body && Object.hasOwn(body, 'sessionId')) throw failure('INVALID_INPUT', 400);
+    const input = { sessionId: parts[1], ...body };
+    if (parts.length === 2 && method === 'GET') return ['getSession', input];
+    if (parts.length === 3 && parts[2] === 'messages' && method === 'GET') return ['getHistory', { ...input, ...page }];
+    if (parts.length === 3 && parts[2] === 'messages' && method === 'POST') return ['sendMessage', input];
+    if (parts.length === 3 && parts[2] === 'cancel' && method === 'POST') return ['cancelSession', input];
+  }
+  throw failure('INVALID_INPUT', 400);
+}
+
+export async function requestDesktop(url, { method, body, signal, revision }) {
+  if (signal?.aborted) throw aborted();
+  const [operation, input] = operationFor(url, method.toUpperCase(), body);
+  const bridge = globalThis.qoderbot;
+  if (typeof bridge?.[operation] !== 'function') throw failure();
+  const requestId = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      reject(aborted());
+      void Promise.resolve(bridge.abort?.({ requestId })).catch(() => {});
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      Promise.resolve(bridge[operation](input, { requestId, revision })).then(resolve, reject)
+        .finally(() => signal?.removeEventListener('abort', abort));
+    } catch (error) {
+      signal?.removeEventListener('abort', abort);
+      reject(error);
+    }
+  });
+}
+
+export async function subscribeDesktop(sessionId, { cursor, signal, revision, onEvent }) {
+  if (signal?.aborted) return;
+  const bridge = globalThis.qoderbot;
+  if (['subscribe', 'onStream', 'unsubscribe', 'acknowledge'].some(name => typeof bridge?.[name] !== 'function')) throw failure();
+  const subscriptionId = crypto.randomUUID();
+  let sequence = 0;
+  let settled = false;
+  let unsubscribeListener;
+  return new Promise((resolve, reject) => {
+    const finish = error => {
+      if (settled) return;
+      settled = true;
+      unsubscribeListener?.();
+      signal?.removeEventListener('abort', abort);
+      void Promise.resolve(bridge.unsubscribe({ subscriptionId })).catch(() => {});
+      if (error) reject(error); else resolve();
+    };
+    const abort = () => finish();
+    unsubscribeListener = bridge.onStream(packet => {
+      if (settled || packet?.subscriptionId !== subscriptionId || packet.revision !== revision || packet.sessionId !== sessionId) return;
+      try {
+        if (packet.kind === 'heartbeat') return;
+        if (packet.kind === 'end') {
+          if (!object(packet.result) || typeof packet.result.ok !== 'boolean') throw failure();
+          finish(packet.result.ok ? undefined : failure(packet.result.error?.code, packet.result.status, packet.result.error?.retryable));
+          return;
+        }
+        if (packet.kind !== 'frame' || packet.sequence !== sequence + 1 || !object(packet.frame)
+          || (packet.frame.frameId !== null && typeof packet.frame.frameId !== 'string')) throw failure();
+        onEvent(packet.frame);
+        sequence = packet.sequence;
+        void Promise.resolve(bridge.acknowledge({ subscriptionId, sequence })).then(result => {
+          if (result?.ok !== true) finish(failure());
+        }, () => finish(failure()));
+      } catch (error) { finish(error); }
+    });
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      Promise.resolve(bridge.subscribe({ sessionId, ...(cursor ? { cursor } : {}) }, { subscriptionId, revision })).then(result => {
+        if (result?.ok !== true) finish(failure(result?.error?.code, result?.status, result?.error?.retryable));
+      }, () => finish(failure()));
+    } catch { finish(failure()); }
+  });
+}

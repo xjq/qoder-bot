@@ -1,10 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { listenFetchSafe } from './helpers.mjs';
+import { listenFetchSafe, deferred } from './helpers.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createQcaClient } from '../qca-client.mjs';
 import { AppError, errorEnvelope, asAppError, isTransient } from '../errors.mjs';
+
+test('late SSE headers from a non-cooperative fetch are canceled after local abort', async () => {
+  const entered = deferred(), release = deferred(), controller = new AbortController();
+  let canceled = 0;
+  const client = createQcaClient({ pat: 'TEST-ONLY', signal: controller.signal, fetchImpl: async () => {
+    entered.resolve(); await release.promise;
+    return new Response(new ReadableStream({ cancel() { canceled++; } }), { headers: { 'content-type': 'text/event-stream' } });
+  } });
+  const task = client.openStream('session');
+  const rejected = assert.rejects(task, { code: 'CONFIG_CHANGED' });
+  await entered.promise; controller.abort(); await rejected;
+  release.resolve(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(canceled, 1);
+});
 
 const pat = 'TEST-ONLY-PAT-DO-NOT-PERSIST';
 const operationId = 'b936c5a0-5345-4a55-9d65-775466af1171';

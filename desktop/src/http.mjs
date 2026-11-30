@@ -1,4 +1,4 @@
-import { createServer, request as requestHttp } from 'node:http';
+import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, relative, resolve } from 'node:path';
 
@@ -8,11 +8,10 @@ const reject = (res, status, message) => {
   res.end(JSON.stringify({ error: { code: status === 403 ? 'FORBIDDEN_ORIGIN' : 'CLOUD_ERROR', message, retryable: status >= 500 } }));
 };
 
-export async function createFrontendServer({ root, backendUrl = 'http://127.0.0.1:4000', port = 8080 }) {
-  const backend = new URL(backendUrl);
-  if (backend.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(backend.hostname) || backend.username || backend.password || backend.pathname !== '/') throw new Error('Only the local backend is allowed');
+export async function createFrontendServer({ root, port = 8080 }) {
   const directory = resolve(root);
   const server = createServer(async (req, res) => {
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'; frame-ancestors 'none'");
     const activePort = server.address().port;
     const hosts = [`127.0.0.1:${activePort}`, `localhost:${activePort}`];
     const origin = `http://127.0.0.1:${activePort}`;
@@ -20,22 +19,7 @@ export async function createFrontendServer({ root, backendUrl = 'http://127.0.0.
     if (req.headers.origin !== undefined && !hosts.map(host => `http://${host}`).includes(req.headers.origin)) return reject(res, 403, '请求来源不允许');
     let url;
     try { url = new URL(req.url, origin); } catch { return reject(res, 400, '请求路径无效'); }
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-      const headers = { ...req.headers };
-      for (const name of ['connection', 'proxy-connection', 'keep-alive', 'transfer-encoding', 'te', 'trailer', 'upgrade']) delete headers[name];
-      const upstream = requestHttp(new URL(req.url, backend), { method: req.method, headers }, response => {
-        res.writeHead(response.statusCode, { ...response.headers, 'Cache-Control': 'no-store' });
-        response.pipe(res);
-      });
-      upstream.on('error', () => {
-        if (!res.headersSent && !res.destroyed) reject(res, 502, '本地后端不可用');
-        else res.destroy();
-      });
-      req.once('aborted', () => upstream.destroy());
-      res.once('close', () => { if (!res.writableEnded) upstream.destroy(); });
-      req.pipe(upstream);
-      return;
-    }
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return reject(res, 404, '桌面业务仅允许 IPC');
     if (!['GET', 'HEAD'].includes(req.method)) return reject(res, 405, '静态资源不允许写入');
     let filename;
     try {

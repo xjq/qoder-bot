@@ -1,7 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import { AppError } from './errors.mjs';
 
-export function createConfigStore(credentials) {
+export function createConfigStore(credentials, { randomUUID = () => crypto.randomUUID() } = {}) {
   let state = { pat: null, revision: randomUUID(), cache: null, sync: { status: 'none', lastSyncedAt: null } };
   let sequence = 0;
   const candidates = new Map();

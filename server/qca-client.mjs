@@ -79,6 +79,10 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       return await Promise.race([interrupted, (async () => {
         submitted = true;
         const response = await fetchImpl(base + path, init);
+        if (requestSignal.aborted) {
+          try { Promise.resolve(response.body?.cancel()).catch(() => {}); } catch { /* The interrupted request owns no body. */ }
+          throw abortError();
+        }
         if (!response.ok) {
           // Never read or retain error bodies; they may contain credentials or user payloads.
           const error = httpError(response, operation, resource);

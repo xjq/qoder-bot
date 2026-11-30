@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { AppError } from '../errors.mjs';
-import { readPageParameter, validateObject } from '../security.mjs';
+import { readPageParameter } from '../security.mjs';
+import { validateObject } from '../validation.mjs';
 
 export function createSessionsRouter({ business, botService, sessionService }) {
   const router = Router();

@@ -1,19 +1,21 @@
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startBackend } from './backend.mjs';
 import { createFrontendServer } from './http.mjs';
+import { createDesktopRuntime } from './runtime.mjs';
+import { installBusinessIpc } from './ipc.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const workspace = dirname(dirname(here));
 const resources = app.isPackaged ? process.resourcesPath : join(dirname(here), 'build');
 if (process.env.QODERBOT_DATA_DIR) app.setPath('userData', resolve(process.env.QODERBOT_DATA_DIR));
-const startup = new AbortController();
-let backend;
+let business;
 let frontend;
+let ipc;
 let window;
 let quitting = false;
+let closing;
 
 async function createWindow() {
   window = new BrowserWindow({
@@ -30,6 +32,15 @@ async function createWindow() {
   await window.loadURL(frontend.url);
 }
 
+function closeResources() {
+  closing ??= (async () => {
+    await ipc?.close();
+    await business?.shutdown();
+    await frontend?.close();
+  })();
+  return closing;
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
@@ -37,22 +48,25 @@ else {
   app.on('activate', () => { if (!window && frontend && !quitting) void createWindow(); });
   app.on('before-quit', event => {
     if (quitting) return;
-    event.preventDefault(); quitting = true; startup.abort();
-    void (async () => { await frontend?.close(); await backend?.close(); app.quit(); })();
+    event.preventDefault(); quitting = true;
+    void closeResources().finally(() => app.quit());
   });
   app.whenReady().then(async () => {
-    const manifest = JSON.parse(readFileSync(join(resources, 'runtime', 'manifest.json'), 'utf8'));
-    if (manifest.platform !== process.platform || manifest.arch !== process.arch || !manifest.version.startsWith('v24.')) throw new Error('Desktop runtime does not match this platform');
-    const runtime = join(resources, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node');
-    const entry = app.isPackaged ? join(resources, 'server', 'server.mjs') : join(workspace, 'server', 'server.mjs');
-    backend = await startBackend({ runtime, entry, signal: startup.signal, environment: { PORT: '4000', QODERBOT_CACHE_DIR: join(app.getPath('userData'), 'cache', 'pats') } });
-    backend.process.once('exit', () => { if (!quitting) app.quit(); });
-    if (quitting) { await backend.close(); return; }
-    frontend = await createFrontendServer({ root: join(resources, 'frontend'), backendUrl: backend.url, port: 8080 });
-    if (quitting) { await frontend.close(); return; }
+    const manifest = JSON.parse(readFileSync(join(resources, 'manifest.json'), 'utf8'));
+    if (manifest.platform !== process.platform || manifest.arch !== process.arch || manifest.transport !== 'ipc'
+      || manifest.electron !== process.versions.electron) throw new Error('Desktop runtime does not match this package');
+    business = await createDesktopRuntime({ businessRoot: workspace,
+      dataDirectory: app.getPath('userData'), safeStorage });
+    if (quitting) { await business.shutdown(); return; }
+    frontend = await createFrontendServer({ root: join(resources, 'frontend'), port: 8080 });
+    if (quitting) { await business.shutdown(); await frontend.close(); return; }
+    ipc = installBusinessIpc({ ipcMain, runtime: business, getWindow: () => window, origin: frontend.url });
     await createWindow();
-  }).catch(async () => {
-    if (!quitting) dialog.showErrorBox('QoderBot 启动失败', '请检查应用文件及本地 4000/8080 端口。不会连接到其他已运行的后端。');
-    await frontend?.close(); await backend?.close(); app.quit();
+  }).catch(async error => {
+    if (!quitting) dialog.showErrorBox('QoderBot 启动失败', error?.code === 'CACHE_ERROR'
+      ? 'Windows 凭据保护或本地缓存不可用。不会降级为明文保存。'
+      : '请检查应用文件和本地 8080 静态资源端口。桌面业务不依赖独立后端。');
+    await closeResources();
+    app.quit();
   });
 }

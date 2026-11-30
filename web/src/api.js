@@ -1,3 +1,5 @@
+import { requestDesktop } from './desktop-transport.js';
+
 const messages = {
   INVALID_INPUT: '请求参数无效',
   PAT_REQUIRED: '请先配置 PAT',
@@ -69,6 +71,21 @@ function localUrl(path) {
 
 export async function apiRequest(path, { method = 'GET', body, signal, revision } = {}) {
   const url = localUrl(path);
+  if (globalThis.qoderbot !== undefined) {
+    let result;
+    try { result = await requestDesktop(url, { method, body, signal, revision }); }
+    catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      throw safeError(error?.code, error?.status ?? 502, error?.retryable === true);
+    }
+    if (!result || typeof result.ok !== 'boolean') throw safeError('CLOUD_ERROR', 502);
+    if (!result.ok) throw safeError(result.error?.code, result.status, result.error?.retryable === true);
+    if (revision !== undefined && result.revision !== revision) throw safeError('CONFIG_CHANGED', 409);
+    if (result.cacheWarning === 'CACHE_ERROR' && result.data && typeof result.data === 'object') {
+      return { ...result.data, cacheWarning: 'CACHE_ERROR' };
+    }
+    return result.data;
+  }
   const headers = new Headers({ Accept: 'application/json' });
   if (method.toUpperCase() !== 'GET' && method.toUpperCase() !== 'HEAD') {
     headers.set('Content-Type', 'application/json');

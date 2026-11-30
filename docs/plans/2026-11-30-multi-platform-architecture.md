@@ -1,6 +1,6 @@
 # 2026-11-30 服务器版与独立客户端架构
 
-日期：2026-11-30。文档更新：2026-12-01。状态：架构方向已确认，本轮仅编写文档；目标架构尚未实现，未进行真实云、桌面安装或移动真机验收。
+日期：2026-11-30。文档更新：2026-12-01。状态：架构方向已确认；2026-12-01 用户授权 Windows 功能分支实施，共用核心、桌面 IPC 与密文凭据已有源码及模拟测试，未提交或合并。工作区 Low 标签的启动问题已通过固定普通目录运行时解决，真实可见 GUI、DPAPI 与 SQLite 有通过证据；真实云、桌面安装及其它原生平台未验收。
 
 ## 1. 决策与范围
 
@@ -10,7 +10,7 @@
 - **独立客户端**：Windows/macOS 使用 Electron 的受信任业务层，Android/iOS 使用 App 内业务层；各自访问 QCA、维护自己的缓存与凭据，不依赖服务器版、电脑配对或 Relay。
 - **复用方式**：共用平台无关的业务逻辑与归一化语义，分别适配 HTTP、桌面 IPC、原生网络、存储及生命周期；共用代码不等于共用进程、凭据、数据库或操作锁。
 
-本轮不修改业务代码、接口格式、依赖、锁文件、运行命令、存储配置、权限、打包或部署配置，不读取或迁移现有用户凭据与缓存。确认架构不等于授权实施、提交、合并、真实云访问或发布；各阶段实施仍须另获授权并遵守独立 worktree 规则。
+2026-11-30 架构讨论仅编写文档。2026-12-01 的独立 Windows 功能分支按用户另行批准开始开发，允许实现 IPC、系统保护凭据和桌面打包；服务器版接口、存储及部署配置保持不变，不读取或迁移现有用户凭据与缓存。开发批准不等于提交、合并、安装、真实云访问或发布授权。
 
 ### 文档适用边界
 
@@ -24,12 +24,12 @@
 | 产品/平台 | 当前实现 | 已确定的目标 | 业务缓存位置 |
 |---|---|---|---|
 | 服务器版 Web | React/Vite 经 HTTP/SSE 访问 Node BFF；Docker 中 nginx 转发 `/api` | 保留该前后端架构与现有 HTTP/SSE 行为 | BFF 管理的 SQLite；容器仍仅 server 挂载缓存卷 |
-| Windows | Electron 加载 Web，启动随包 Node BFF 与静态/代理服务 | Electron 界面经受限 IPC 访问 App 内受信任业务层，由其访问 QCA | 应用 `userData` 下的 SQLite |
-| macOS | 与 Windows 共用桌面代码，当前独立 Node BFF 链路仍在 | 与 Windows 共用逻辑，独立适配运行时、凭据与签名 | 应用 `userData` 下的 SQLite |
+| Windows | 功能分支使用 Electron 内可信业务、固定 IPC 和只提供静态资源的服务；已构建目录包，普通目录同字节包的可见 GUI 启动通过 | Electron 界面经受限 IPC 访问 App 内受信任业务层，由其访问 QCA | 应用 `userData/client-v1/cache/pats` 下的 SQLite |
+| macOS | 共用桌面源码已改为 IPC；未构建或运行 macOS，不能使用 Windows 证据替代 | 与 Windows 共用逻辑，独立适配运行时、凭据与签名 | 目标为应用私有数据目录；平台行为未验收 |
 | Android | Expo/React Native 受控视觉组件，无完整 App 入口、业务接入或本地数据库 | 原生界面调用 App 内业务层，经原生网络访问 QCA | App 私有数据目录中的 SQLite |
 | iOS | 与 Android 共用移动表现层，尚无独立应用链路 | 同一移动业务层，独立适配 iOS 生命周期、凭据、签名 | App 私有数据目录中的 SQLite |
 
-当前服务器版依赖与装配见[server/package.json](../../server/package.json)、[app.mjs](../../server/app.mjs)；桌面启动见[main.mjs](../../desktop/src/main.mjs)、[backend.mjs](../../desktop/src/backend.mjs)；移动现状见[mobile/package.json](../../mobile/package.json)。这些文件尚未按目标架构改造。
+服务器版依赖与装配见[server/package.json](../../server/package.json)、[app.mjs](../../server/app.mjs)和[共用 runtime](../../server/runtime.mjs)；桌面启动见[main.mjs](../../desktop/src/main.mjs)、[桌面 runtime](../../desktop/src/runtime.mjs)及[IPC](../../desktop/src/ipc.mjs)；移动现状见[mobile/package.json](../../mobile/package.json)。源码接入不等于各平台完成验收。
 
 ## 3. 共用业务核心与适配边界
 
@@ -43,7 +43,7 @@
 - 云资源/消息归一化、完整事件 ID、增量与最终消息处理、恢复游标、去重和缓存准入。
 - 操作 ID、revision/changeId、缓存 generation、资源归档与在途操作守卫；错误脱敏、缓存告警及限流处理。
 
-现有复用入口包括[bot-service.mjs](../../server/bot-service.mjs)、[session-service.mjs](../../server/session-service.mjs)、[sync-service.mjs](../../server/sync-service.mjs)、[qca-client.mjs](../../server/qca-client.mjs)、[config-store.mjs](../../server/config-store.mjs)及相关格式/默认值模块。它们是待拆分来源，不代表已成为跨平台模块。
+共用纯业务入口为[server/runtime.mjs](../../server/runtime.mjs)，流解析和订阅循环为[server/stream.mjs](../../server/stream.mjs)，复用 Bot/Session/sync/QCA/config 与格式/默认值模块。模块实体保持在 `server/` 内以兼容现有 Docker `*.mjs` 构建上下文；纯核心测试禁止其导入 Node 或 HTTP 适配。业务缓存和服务器明文凭据仍是独立 Node 适配，移动异步存储适配尚未实现。
 
 ### 3.2 平台职责
 
@@ -59,7 +59,7 @@
 
 现有同步 SQLite 调用、凭据保存以及 HTTP 连接清理不能简单替换驱动：异步适配必须保留事务边界和失败语义，尤其在每次异步等待后重新检查配置代次，避免旧请求写入新配置或旧候选覆盖新凭据。网络等待不得进入数据库事务。
 
-共享模块的目录、打包入口及最终内部方法签名在实施方案中确定；本轮不新建源码模块。服务器与客户端分别维护独立 fixture 验证共同语义，不用同一份期望生成器证明一致。
+2026-12-01 功能分支新增纯 `runtime/stream/validation` 模块，平台由参数注入网络、缓存、凭据、UUID 和 SHA-256。桌面 ASAR 保留 `desktop/src` 与白名单 `server` 模块的相对结构，不带服务器 HTTP 入口、Express 或外部 Node。服务器与客户端分别维护独立 fixture 验证共同语义，不用同一份期望生成器证明一致。
 
 ## 4. 服务器部署版本保持不变
 
@@ -77,7 +77,7 @@ Electron 保留现有 React 界面，业务由主进程侧的受信任层统一�
 
 目标不再启动独立 Node HTTP BFF，不依赖 `4000` 业务端口。现有静态资源服务可在迁移期保留为界面加载方式，但不能继续承担隐藏的业务代理；是否取消静态端口属于后续独立决策，不在本轮顺带更改。
 
-当前桌面复制 Node 24 并启动 BFF，目标业务层改用 Electron 实际提供的运行能力。实施前必须验证该版本的 SQLite、流、取消、打包与加载能力；开发机 Node 24 可用不等于 Electron 内置 Node 已通过验证。能力不满足时停止并评审适配，不静默保留 HTTP BFF 冒充目标完成，也不擅自改运行时或系统安全设置。
+Windows 功能分支不再复制外部 Node 或启动 BFF。Electron 45.5.0 的内置 Node 24.22.3 在 Node 模式下通过 SQLite、fetch/流、取消及包内业务加载检查；早期原生 `0x80000003` 已定位为源目录继承 Low 强制完整性标签。用户批准后，运行时固定到 `%LOCALAPPDATA%/QoderBot/runtime` 的精确版本目录，真实主进程 SQLite/DPAPI 与可见 GUI 测试通过，详见[桌面测试说明](./2026-11-29-desktop.md#固定运行时与后续测试)。没有改权限、Token、完整性标签或沙箱，不以 Node 模式代替 GUI，也不保留 HTTP BFF 冒充迁移完成。
 
 ### 5.2 IPC 与生命周期
 
@@ -93,7 +93,7 @@ Electron 保留现有 React 界面，业务由主进程侧的受信任层统一�
 
 存储不可用、写入或删除失败时脱敏报错，不回退明文、不伪报断开成功。系统保护不等于抵御所有同用户进程、已受控设备或内存读取；业务 SQLite 也不因此自动加密。
 
-现有桌面数据含明文凭据。升级迁移须另行给出路径、失败保留、验证和回滚方案，并取得读取/迁移现有用户数据的授权；本轮不自动迁移、删除或重命名任何文件，也不改变服务器版凭据。
+旧桌面数据含明文凭据。新客户端使用独立 `userData/client-v1` 命名空间：密文位于 `secure/pat.bin`，业务库位于 `cache/pats`；不读取、迁移、删除或重命名旧数据库。升级迁移须另获用户数据授权并说明失败保留与回滚；服务器版凭据策略不变。
 
 ## 6. Android/iOS 独立原生客户端
 
@@ -163,7 +163,7 @@ PAT 采用 `expo-secure-store`，Android/iOS 使用各自系统保护机制。�
 
 ## 9. 本轮文档检查与证据边界
 
-本轮仅核对当前源码/正式文档与目标决策，更新架构及关联索引。未运行业务测试、构建、Docker、桌面 GUI、Android/iOS 安装、签名或真实云；不将依赖代码、官方文档、历史安装包或历史组件测试视为本轮平台通过证据。
+2026-11-30 文档轮只核对架构。2026-12-01 Windows 功能分支已运行服务器/Web/桌面自动测试、模拟 IPC 整链路聊天、目录包构建及包内 Electron Node 模式检查；早期 Windows 原生失败已定位并通过普通目录运行时修复，真实可见 GUI、系统加密和 SQLite 检查通过；固定缓存、测试命令及生成证据在桌面功能文档记录。未安装、未签名或发布，未访问真实云，未运行 Docker、macOS 或移动真机。后续构建和测试结果以桌面功能文档的实际记录为准，不将这些证据等同完整平台验收。
 
 以下参考仅支持方案选型，具体接口仍须按实际安装版本核验；Electron 文档查询未提供当前项目版本的精确索引，不能据最新版文档直接采用新 API：
 

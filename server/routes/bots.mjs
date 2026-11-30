@@ -1,23 +1,14 @@
 import { Router } from 'express';
-import { readPageParameter, validateObject } from '../security.mjs';
-import { errorEnvelope } from '../errors.mjs';
+import { readPageParameter } from '../security.mjs';
+import { validateObject } from '../validation.mjs';
 
-export function createBotsRouter({ business, botService, sessionService }) {
+export function createBotsRouter({ business, botService, sessionService, runtime }) {
   const router = Router();
   router.get('/', business, async (req, res) => {
     res.json(await botService.listBots(req.context, readPageParameter(req)));
   });
   router.post('/', business, async (req, res) => {
-    const { bot } = await botService.createBot(req.context, req.body);
-    let initialization;
-    try { initialization = await sessionService.startSession(req.context, bot.id); }
-    catch (error) {
-      req.context.assertCurrent();
-      if (error.code === 'PAT_INVALID' || error.code === 'PAT_REQUIRED') throw error;
-      initialization = { session: null, initializationError: errorEnvelope(error).error };
-    }
-    req.context.assertCurrent();
-    res.status(201).json({ bot, ...initialization });
+    res.status(201).json(await runtime.executeInContext('createBot', req.body, req.context));
   });
   router.get('/:botId', business, async (req, res) => {
     res.json(await botService.getBotState(req.context, req.params.botId));
