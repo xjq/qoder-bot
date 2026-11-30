@@ -79,7 +79,7 @@ test('startup reader network cause survives pump failure sanitization without re
 });
 
 test('unofficial status alias and archived metadata are not treated as cloud facts', async () => {
-  const { normalizeCloudFrame } = await import('../sse.mjs');
+  const { normalizeCloudFrame } = await import('../stream.mjs');
   const normalize = raw => normalizeCloudFrame({ id: null, data: JSON.stringify(raw) }, 'sess_demo');
   assert.deepEqual(normalize({ id: 'alias', type: 'session.status_rescheduling', archived: true }),
     { event: { type: 'cursor', sessionId: 'sess_demo' }, frameId: 'alias' });
@@ -346,7 +346,7 @@ test('idle subscription emits a comment heartbeat after15seconds without making 
 });
 
 test('parser handles fragmented CRLF, multiline data, comments and multiple events in a chunk', async () => {
-  const { createSseParser } = await import('../sse.mjs');
+  const { createSseParser } = await import('../stream.mjs');
   const frames = [];
   const parser = createSseParser(frame => frames.push(frame));
   const source = ': heartbeat\r\n\r\nid: evt_1\r\nevent: agent.message\r\ndata: {"type":"agent.message",\r\ndata: "content":[]}\r\n\r\nid: evt_2\nevent: session.status_idle\ndata: {"type":"session.status_idle"}\n\n';
@@ -360,7 +360,7 @@ test('parser handles fragmented CRLF, multiline data, comments and multiple even
 });
 
 test('malformed upstream JSON and newline-bearing event IDs cannot become public SSE frames', async () => {
-  const { normalizeCloudFrame } = await import('../sse.mjs');
+  const { normalizeCloudFrame } = await import('../stream.mjs');
   assert.throws(() => normalizeCloudFrame({ id: 'evt_bad', event: 'agent.message', data: '{"private":"secret"' }, 'sess_demo'));
   assert.throws(() => normalizeCloudFrame({ id: 'evt_bad', event: 'agent.message', data: JSON.stringify({
     id: 'evt_bad\nevent: injected', type: 'agent.message', content: [{ type: 'text', text: 'safe text' }],
@@ -368,7 +368,7 @@ test('malformed upstream JSON and newline-bearing event IDs cannot become public
 });
 
 test('normalization keeps authoritative complete event IDs but never delta IDs or thinking text', async () => {
-  const { normalizeCloudFrame } = await import('../sse.mjs');
+  const { normalizeCloudFrame } = await import('../stream.mjs');
   const normalize = data => normalizeCloudFrame({ id: 'evt_answer', event: data.type, data: JSON.stringify(data) }, 'sess_demo');
   const start = normalize({ type: 'event_start', event: { id: 'evt_answer', type: 'agent.message' } });
   assert.equal(start.event.type, 'message.start');
@@ -487,7 +487,7 @@ test('disconnecting local stream aborts only the upstream subscription, not clou
 });
 
 test('unknown event types including inherited object keys remain body-free cursors', async () => {
-  const { normalizeCloudFrame } = await import('../sse.mjs');
+  const { normalizeCloudFrame } = await import('../stream.mjs');
   for (const type of ['constructor', '__proto__', 'toString', 'unknown.event']) {
     assert.deepEqual(normalizeCloudFrame({ id: 'transport_id', data: JSON.stringify({ id: 'cloud_id', type, content: [{ type: 'text', text: 'private' }] }) }, 'sess_demo'),
       { event: { type: 'cursor', sessionId: 'sess_demo' }, frameId: 'cloud_id' });
@@ -533,7 +533,7 @@ test('corrupted UTF8 cannot be forwarded as a successful complete cloud message'
 
 // Dropping content validation would silently accept corrupted cloud message structures.
 test('normalizer rejects broken content blocks and malformed status metadata canonically', async () => {
-  const { normalizeCloudFrame } = await import('../sse.mjs');
+  const { normalizeCloudFrame } = await import('../stream.mjs');
   for (const raw of [
     { id: 'evt_bad', type: 'agent.message', content: [null, { type: 'text', text: 'visible' }] },
     { id: 'evt_bad', type: 'user.message', content: [{ text: 'missing block type' }] },
@@ -548,7 +548,7 @@ test('normalizer rejects broken content blocks and malformed status metadata can
 });
 
 test('parser discards unterminated events and bounds partial-frame memory', async () => {
-  const { createSseParser } = await import('../sse.mjs');
+  const { createSseParser } = await import('../stream.mjs');
   const frames = [];
   const parser = createSseParser(frame => frames.push(frame));
   parser.push('id: evt_incomplete\ndata: {"id":"evt_incomplete"}\n');

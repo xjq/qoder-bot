@@ -22,15 +22,17 @@ export function validateAndBuild(parsed) {
   if (parsed.text === null || typeof parsed.text !== 'string') throw new AppError('INVALID_INPUT');
   const text = parsed.text.trim();
   if ([...text].length > 20000) throw new AppError('INVALID_INPUT');
-  if (parsed.images.length > 4 || parsed.files.length > 5) throw new AppError('INVALID_INPUT');
-  if (!text && !parsed.images.length && !parsed.files.length) throw new AppError('INVALID_INPUT');
-  const images = parsed.images.map(image => {
+  const imageParts = parsed.images ?? [];
+  const fileParts = parsed.files ?? [];
+  if (imageParts.length > 4 || fileParts.length > 5) throw new AppError('INVALID_INPUT');
+  if (!text && !imageParts.length && !fileParts.length) throw new AppError('INVALID_INPUT');
+  const images = imageParts.map(image => {
     if (image.truncated || image.buffer.length > IMAGE_MAX) throw new AppError('FILE_TOO_LARGE');
     const mediaType = detectImageType(image.buffer);
     if (!mediaType) throw new AppError('FILE_TYPE_UNSUPPORTED');
     return { buffer: image.buffer, mediaType, filename: cleanName(image.filename) };
   });
-  const files = parsed.files.map(file => {
+  const files = fileParts.map(file => {
     if (file.truncated) throw new AppError('FILE_TOO_LARGE');
     const base = String(file.filename).split(/[\\/]/).pop().toLowerCase();
     const ext = base.includes('.') ? base.slice(base.lastIndexOf('.') + 1) : base;

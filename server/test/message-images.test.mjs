@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { normalizeMessage } from '../sync-service.mjs';
-import { normalizeCloudFrame } from '../sse.mjs';
+import { normalizeCloudFrame } from '../stream.mjs';
 import { openPatCache } from '../cache-store.mjs';
 
 const PNG_DATA = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';

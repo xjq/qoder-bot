@@ -26,6 +26,14 @@ test('仅附件无文本可发送，错误附件禁发', () => {
   expect(screen.getByLabelText('发送').disabled).toBe(true);
 });
 
+test('桌面模式隐藏附件入口', () => {
+  vi.stubGlobal('qoderbot', {});
+  const { container } = render(<Composer draft="" onDraft={() => {}} onSend={() => {}} onCancel={() => {}} ready busy={false} canceling={false}
+    attachments={[]} onAttach={() => {}} onRemoveAttachment={() => {}} attachError={null} />);
+  expect(container.querySelector('.qb-attach-bar')).toBe(null);
+  vi.unstubAllGlobals();
+});
+
 const session = { id: 's', botId: 'b', environmentId: 'env', status: 'idle', archived: false };
 const frame = event => new TextEncoder().encode(`event: qoderbot\ndata: ${JSON.stringify({ sessionId: 's', ...event })}\n\n`);
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json', 'X-QoderBot-Revision': 'r' } });

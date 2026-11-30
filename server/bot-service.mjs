@@ -278,7 +278,8 @@ export function createBotService() {
           throw new AppError('DELETE_OUTCOME_UNKNOWN');
         }
       } catch (error) {
-        if (context.isCurrent && !context.isCurrent() && guard.mutation === mutation) guard.unknown = true;
+        if (guard.mutation === mutation && (error.code === 'DELETE_OUTCOME_UNKNOWN' || context.signal?.aborted
+          || context.isCurrent && !context.isCurrent())) guard.unknown = true;
         assertCurrent(context);
         if (error.code !== 'DELETE_OUTCOME_UNKNOWN') throw error;
         guard.unknown = true;

@@ -2,7 +2,7 @@ import { AppError } from './errors.mjs';
 import { normalizeAgent } from './bot-format.mjs';
 
 export function assertCurrent(context) {
-  if (context.isCurrent && !context.isCurrent()) throw new AppError('CONFIG_CHANGED');
+  if (context.signal?.aborted || context.isCurrent && !context.isCurrent()) throw new AppError('CONFIG_CHANGED');
 }
 
 export function cloudPage(response) {

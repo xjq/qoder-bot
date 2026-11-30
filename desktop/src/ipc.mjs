@@ -1,0 +1,361 @@
+import { AppError, asAppError, errorEnvelope } from '../../server/errors.mjs';
+
+const BUSINESS = Object.freeze({
+  getConfig: [], configure: ['pat'], disconnect: [], listBots: ['page'],
+  createBot: ['name', 'system', 'avatar', 'operationId'], getBot: ['botId'],
+  renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
+  moveBot: ['botId', 'group'], checkBotGroup: ['botId', 'group'], archiveBot: ['botId'],
+  findSession: ['botId'], startSession: ['botId'], getSession: ['sessionId'],
+  getHistory: ['sessionId', 'page'], sendMessage: ['sessionId', 'text'],
+  cancelSession: ['sessionId'], ensureEnvironment: [],
+});
+const CONFIG = new Set(['getConfig', 'configure', 'disconnect']);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const FRAME_LIMIT = 1024 * 1024;
+const ACK_TIMEOUT = 30000;
+const PRIVATE_KEYS = /^(?:pat|authorization|token|accessToken|refreshToken|fingerprint|credentials?|headers|raw|rawResponse|description|sql|databasePath|userData|__proto__|constructor|prototype)$/i;
+
+function invalid() { throw new AppError('INVALID_INPUT'); }
+function object(value, fields) {
+  if (value === null || typeof value !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) invalid();
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string' || !fields.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value')) invalid();
+  }
+  return value;
+}
+function uuid(value) { if (typeof value !== 'string' || !UUID.test(value)) invalid(); }
+function revision(value) { if (typeof value !== 'string' || !value || value.length > 256 || /[\s\x00-\x1f\x7f]/u.test(value)) invalid(); }
+function id(value) {
+  if (typeof value !== 'string' || !value || value.length > 16000 || value === '.' || value === '..' || /[\s/\\?#\x00-\x1f\x7f]/u.test(value)) invalid();
+}
+function text(value) { if (typeof value !== 'string') invalid(); }
+function cursor(value) {
+  if (value !== undefined && value !== null && (typeof value !== 'string' || !value || value.length > 16000 || /[\x00-\x1f\x7f]/u.test(value))) invalid();
+}
+function size(value, limit) {
+  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > limit) invalid();
+}
+function inputFor(method, input) {
+  object(input, BUSINESS[method]);
+  for (const key of BUSINESS[method]) {
+    const value = input[key];
+    if (['botId', 'sessionId'].includes(key)) id(value);
+    else if (['pat', 'name', 'system', 'text'].includes(key)) text(value);
+    else if (key === 'operationId') uuid(value);
+    else if (key === 'page') cursor(value);
+    else if (key === 'avatar') { object(value, ['shape', 'color']); text(value.shape); text(value.color); }
+    else if (key === 'group' && value !== null) { object(value, ['id', 'name']); uuid(value.id); text(value.name); }
+  }
+}
+function failure(error) {
+  const safe = asAppError(error);
+  return { ok: false, status: safe.status, ...errorEnvelope(safe) };
+}
+
+// Clone only JSON data. Reject private/raw capabilities instead of serializing them.
+function publicData(value, secret, depth = 0) {
+  if (depth > 32) throw new AppError('CLOUD_ERROR');
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    if (secret && value.includes(secret)) throw new AppError('CLOUD_ERROR');
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(item => publicData(item, secret, depth + 1));
+  if (value === null || typeof value !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) throw new AppError('CLOUD_ERROR');
+  const keys = Reflect.ownKeys(value);
+  if (keys.includes('code') && keys.includes('message') && keys.every(key => ['code', 'message', 'retryable'].includes(key))) {
+    object(value, ['code', 'message', 'retryable']);
+    return errorEnvelope(new AppError(value.code, { retryable: value.retryable })).error;
+  }
+  const result = {};
+  for (const key of keys) {
+    if (typeof key !== 'string' || PRIVATE_KEYS.test(key)) throw new AppError('CLOUD_ERROR');
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!Object.hasOwn(descriptor, 'value')) throw new AppError('CLOUD_ERROR');
+    if (descriptor.value !== undefined) result[key] = publicData(descriptor.value, secret, depth + 1);
+  }
+  return result;
+}
+function response(result, secret) {
+  if (!result || typeof result !== 'object') throw new AppError('CLOUD_ERROR');
+  revision(result.revision);
+  const safe = { ok: true, data: publicData(result.data, secret), revision: result.revision };
+  if (result.cacheWarning === true) safe.cacheWarning = 'CACHE_ERROR';
+  size(safe, 16 * FRAME_LIMIT);
+  return safe;
+}
+function normalizedFrame(value, sessionId) {
+  object(value, ['event', 'frameId']);
+  const event = value.event;
+  const fields = {
+    ready: ['type', 'sessionId'], cursor: ['type', 'sessionId'],
+    'message.start': ['type', 'sessionId', 'messageId'],
+    'message.delta': ['type', 'sessionId', 'messageId', 'text'],
+    'message.complete': ['type', 'sessionId', 'message'],
+    'session.status': ['type', 'sessionId', 'status', 'archived'],
+    error: ['type', 'sessionId', 'error'],
+  };
+  if (!event || !Object.hasOwn(fields, event.type)) invalid();
+  object(event, fields[event.type]);
+  if (event.sessionId !== sessionId) invalid();
+  cursor(value.frameId);
+  if (event.type === 'message.start' || event.type === 'message.delta') { text(event.messageId); cursor(event.messageId); }
+  if (event.type === 'message.delta') text(event.text);
+  if (event.type === 'message.complete') {
+    const message = object(event.message, ['id', 'sessionId', 'role', 'text', 'images', 'createdAt']);
+    text(message.id); cursor(message.id);
+    if (message.sessionId !== sessionId || !['user', 'assistant'].includes(message.role)) invalid();
+    text(message.text);
+    if (!Array.isArray(message.images)) invalid();
+    for (const image of message.images) {
+      object(image, ['mediaType', 'sizeBytes', 'data']);
+      if (image.mediaType !== null && !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.mediaType)) invalid();
+      if (image.sizeBytes !== null && !Number.isSafeInteger(image.sizeBytes)) invalid();
+      if (image.data !== null) text(image.data);
+    }
+    if (message.createdAt !== null) text(message.createdAt);
+  }
+  if (event.type === 'session.status' && (!['idle', 'running', 'canceling', 'unavailable'].includes(event.status) || typeof event.archived !== 'boolean')) invalid();
+  let frame = { event, frameId: value.frameId ?? null };
+  if (event.type === 'error') {
+    const error = object(event.error, ['code', 'message', 'retryable']);
+    frame = { event: { type: 'error', sessionId, ...errorEnvelope(new AppError(error.code, { retryable: error.retryable })) }, frameId: value.frameId ?? null };
+  }
+  frame = publicData(frame);
+  size(frame, FRAME_LIMIT);
+  return frame;
+}
+
+function localWait(promise, signal) {
+  if (signal.aborted) return Promise.reject(new AppError('CONFIG_CHANGED'));
+  let cancel;
+  const aborted = new Promise((_resolve, reject) => {
+    cancel = () => reject(new AppError('CONFIG_CHANGED'));
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  return Promise.race([promise, aborted]).finally(() => signal.removeEventListener('abort', cancel));
+}
+
+export function installBusinessIpc({ ipcMain, runtime, getWindow, origin }) {
+  const parsed = new URL(origin);
+  if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || !parsed.port || parsed.origin !== origin) throw new AppError('FORBIDDEN_ORIGIN');
+  const requests = new Map();
+  const subscriptions = new Map();
+  const requestIds = new Set();
+  const subscriptionIds = new Set();
+  const channels = [];
+  let owner;
+  let closed = false;
+  let currentRevision;
+
+  function usable(candidate) {
+    try {
+      return !closed && candidate?.active && getWindow() === candidate.window
+        && !candidate.window.isDestroyed() && !candidate.wc.isDestroyed()
+        && candidate.frame === candidate.wc.mainFrame && new URL(candidate.frame.url).origin === origin;
+    } catch { return false; }
+  }
+  function endStream(stream, result, notify = true) {
+    if (stream.ended) return;
+    stream.ended = true;
+    subscriptions.delete(stream.id);
+    if (stream.ack) { clearTimeout(stream.ack.timer); stream.ack.reject(new AppError('CONFIG_CHANGED')); stream.ack = null; }
+    stream.controller.abort();
+    if (notify && usable(stream.owner)) {
+      try { stream.owner.wc.send('qoderbot:stream', { kind: 'end', subscriptionId: stream.id, revision: stream.revision, sessionId: stream.sessionId, result }); } catch { /* No raw Electron error escapes. */ }
+    }
+  }
+  function disposeOwner(candidate) {
+    if (!candidate?.active) return;
+    candidate.active = false;
+    for (const request of requests.values()) if (request.owner === candidate) request.controller.abort();
+    for (const stream of subscriptions.values()) if (stream.owner === candidate) endStream(stream, failure(new AppError('CONFIG_CHANGED')), false);
+    for (const [emitter, event, listener] of candidate.listeners) emitter.removeListener(event, listener);
+    candidate.listeners.length = 0;
+    if (owner === candidate) owner = undefined;
+  }
+  function bind(window) {
+    if (owner?.window === window && owner.active) return owner;
+    disposeOwner(owner);
+    const candidate = { window, wc: window.webContents, frame: window.webContents.mainFrame, active: true, listeners: [] };
+    const listen = (emitter, event, listener) => { emitter.on(event, listener); candidate.listeners.push([emitter, event, listener]); };
+    const gone = () => disposeOwner(candidate);
+    listen(window, 'closed', gone);
+    for (const event of ['destroyed', 'render-process-gone', 'will-navigate']) listen(candidate.wc, event, gone);
+    for (const event of ['will-frame-navigate', 'did-start-navigation']) {
+      listen(candidate.wc, event, details => { if (details?.isMainFrame !== false) gone(); });
+    }
+    owner = candidate;
+    return candidate;
+  }
+  function source(event) {
+    const window = getWindow();
+    let matchesOrigin = false;
+    try { matchesOrigin = new URL(event?.senderFrame?.url).origin === origin; } catch { /* Invalid URLs are forbidden too. */ }
+    if (closed || !window || window.isDestroyed() || window.webContents.isDestroyed()
+      || event?.sender !== window.webContents || event?.senderFrame !== window.webContents.mainFrame
+      || !matchesOrigin) throw new AppError('FORBIDDEN_ORIGIN');
+    const candidate = bind(window);
+    if (!usable(candidate)) throw new AppError('FORBIDDEN_ORIGIN');
+    return candidate;
+  }
+  function checkRevision(value) {
+    revision(value);
+    if (currentRevision !== undefined && value !== currentRevision) throw new AppError('CONFIG_CHANGED');
+  }
+  function reserve(set, value) {
+    uuid(value);
+    if (set.has(value) || requests.has(value) || subscriptions.has(value)) invalid();
+    set.add(value);
+    if (set.size > 8192) {
+      for (const previous of set) {
+        if (previous !== value && !requests.has(previous) && !subscriptions.has(previous)) {
+          set.delete(previous);
+          break;
+        }
+      }
+    }
+  }
+  function updateRevision(value, except, method) {
+    const previous = currentRevision;
+    currentRevision = value;
+    if (previous === value) return;
+    for (const request of requests.values()) {
+      if (request !== except && request.revision !== value && !(method === 'getConfig' && CONFIG.has(request.method))) request.controller.abort();
+    }
+    for (const stream of subscriptions.values()) if (stream.revision !== value) endStream(stream, failure(new AppError('CONFIG_CHANGED')));
+  }
+  function register(method, handler) {
+    const channel = `qoderbot:${method}`;
+    ipcMain.handle(channel, async (event, payload, ...extra) => {
+      try {
+        const candidate = source(event);
+        if (extra.length) invalid();
+        return await handler(candidate, payload);
+      } catch (error) { return failure(error); }
+    });
+    channels.push(channel);
+  }
+  function streamFor(candidate, subscriptionId) {
+    uuid(subscriptionId);
+    const stream = subscriptions.get(subscriptionId);
+    if (!stream || stream.owner !== candidate || stream.ended) invalid();
+    return stream;
+  }
+  function streamSend(stream, payload) {
+    if (stream.ended || !usable(stream.owner)) throw new AppError('CONFIG_CHANGED');
+    checkRevision(stream.revision);
+    const envelope = { ...payload, subscriptionId: stream.id, revision: stream.revision, sessionId: stream.sessionId };
+    size(envelope, FRAME_LIMIT);
+    stream.owner.wc.send('qoderbot:stream', envelope);
+  }
+  function frameEvent(stream, value) {
+    try {
+      if (stream.ended || stream.controller.signal.aborted) throw new AppError('CONFIG_CHANGED');
+      const frame = normalizedFrame(value, stream.sessionId);
+      if (stream.queued >= 8) invalid();
+      stream.queued++;
+      const delivered = stream.tail.then(() => {
+        if (stream.ended) throw new AppError('CONFIG_CHANGED');
+        return new Promise((resolve, reject) => {
+          const sequence = ++stream.sequence;
+          const timer = setTimeout(() => endStream(stream, failure(new AppError('CLOUD_TIMEOUT'))), ACK_TIMEOUT);
+          stream.ack = { sequence, timer, resolve, reject };
+          try { streamSend(stream, { kind: 'frame', sequence, frame }); } catch (error) { endStream(stream, failure(error)); }
+        });
+      }).finally(() => { stream.queued--; });
+      // Observe failures even if a runtime forgets to await its callback.
+      stream.tail = delivered.catch(error => { endStream(stream, failure(error)); });
+      return delivered;
+    } catch (error) {
+      endStream(stream, failure(error));
+      const rejected = Promise.reject(asAppError(error));
+      rejected.catch(() => {});
+      return rejected;
+    }
+  }
+
+  try {
+    for (const method of Object.keys(BUSINESS)) register(method, async (candidate, payload) => {
+      object(payload, ['requestId', 'revision', 'input']);
+      uuid(payload.requestId);
+      if (payload.revision !== undefined) revision(payload.revision);
+      inputFor(method, payload.input);
+      size(payload, CONFIG.has(method) ? 32 * 1024 : 96 * 1024);
+      if (!CONFIG.has(method)) checkRevision(payload.revision);
+      if (requests.size >= 32) invalid();
+      reserve(requestIds, payload.requestId);
+      const request = { owner: candidate, method, controller: new AbortController(), revision: payload.revision };
+      requests.set(payload.requestId, request);
+      try {
+        const result = await localWait(Promise.resolve().then(() => runtime.execute(method, payload.input, { revision: payload.revision, signal: request.controller.signal })), request.controller.signal);
+        if (!usable(candidate) || request.controller.signal.aborted) throw new AppError('CONFIG_CHANGED');
+        const safe = response(result, method === 'configure' ? payload.input.pat.trim() : undefined);
+        if (CONFIG.has(method)) updateRevision(safe.revision, request, method);
+        else if (safe.revision !== request.revision || (currentRevision !== undefined && safe.revision !== currentRevision)) throw new AppError('CONFIG_CHANGED');
+        return safe;
+      } finally { requests.delete(payload.requestId); }
+    });
+    register('abort', (candidate, payload) => {
+      object(payload, ['requestId']); uuid(payload.requestId); size(payload, 1024);
+      const request = requests.get(payload.requestId);
+      if (!request || request.owner !== candidate) invalid();
+      request.controller.abort();
+      return { ok: true, data: { requestId: payload.requestId } };
+    });
+    register('subscribe', (candidate, payload) => {
+      object(payload, ['subscriptionId', 'revision', 'input']);
+      uuid(payload.subscriptionId); checkRevision(payload.revision);
+      const input = object(payload.input, ['sessionId', 'cursor']); id(input.sessionId); cursor(input.cursor);
+      size(payload, 96 * 1024);
+      if (subscriptions.size >= 4) invalid();
+      reserve(subscriptionIds, payload.subscriptionId);
+      const stream = { id: payload.subscriptionId, owner: candidate, revision: payload.revision, sessionId: input.sessionId, controller: new AbortController(), sequence: 0, queued: 0, tail: Promise.resolve(), ack: null, ended: false };
+      subscriptions.set(stream.id, stream);
+      // Owner is visible to synchronous callbacks before starting the runtime.
+      void Promise.resolve().then(() => {
+        if (stream.ended) throw new AppError('CONFIG_CHANGED');
+        return runtime.subscribe(stream.sessionId, {
+          cursor: input.cursor, revision: stream.revision, signal: stream.controller.signal,
+          onEvent: value => frameEvent(stream, value),
+          onHeartbeat: () => {
+            if (stream.ended) return;
+            try { streamSend(stream, { kind: 'heartbeat' }); } catch (error) { endStream(stream, failure(error)); }
+          },
+        });
+      }).then(async () => { await stream.tail; endStream(stream, { ok: true }); }, error => { endStream(stream, failure(error)); }).catch(error => { endStream(stream, failure(error)); });
+      return { ok: true, data: { subscriptionId: stream.id } };
+    });
+    register('unsubscribe', (candidate, payload) => {
+      object(payload, ['subscriptionId']); size(payload, 1024);
+      endStream(streamFor(candidate, payload.subscriptionId), { ok: true });
+      return { ok: true, data: { subscriptionId: payload.subscriptionId } };
+    });
+    register('acknowledge', (candidate, payload) => {
+      object(payload, ['subscriptionId', 'sequence']); size(payload, 1024);
+      const stream = streamFor(candidate, payload.subscriptionId);
+      if (!Number.isSafeInteger(payload.sequence) || !stream.ack || payload.sequence !== stream.ack.sequence) invalid();
+      clearTimeout(stream.ack.timer);
+      const ack = stream.ack; stream.ack = null; ack.resolve();
+      return { ok: true, data: { subscriptionId: stream.id, sequence: payload.sequence } };
+    });
+    const initial = getWindow();
+    if (initial && !initial.isDestroyed() && !initial.webContents.isDestroyed()) bind(initial);
+  } catch (error) {
+    disposeOwner(owner);
+    for (const channel of channels) ipcMain.removeHandler(channel);
+    throw asAppError(error);
+  }
+  return {
+    close() {
+      if (closed) return;
+      closed = true;
+      disposeOwner(owner);
+      for (const request of requests.values()) request.controller.abort();
+      for (const stream of subscriptions.values()) endStream(stream, failure(new AppError('CONFIG_CHANGED')), false);
+      for (const channel of channels) ipcMain.removeHandler(channel);
+      requests.clear(); subscriptions.clear(); requestIds.clear(); subscriptionIds.clear();
+    },
+  };
+}

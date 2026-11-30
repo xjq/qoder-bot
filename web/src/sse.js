@@ -1,3 +1,5 @@
+import { subscribeDesktop } from './desktop-transport.js';
+
 const MAX_FRAME_SIZE = 1024 * 1024;
 const failure = (message, code = 'CLOUD_ERROR', status = 502, retryable = true) => Object.assign(new Error(message), { code, status, retryable });
 
@@ -77,6 +79,17 @@ function checkedEvent(value, sessionId) {
 }
 
 export async function subscribeSession(sessionId, { cursor, signal, revision, onEvent }) {
+  if (globalThis.qoderbot !== undefined) {
+    return subscribeDesktop(sessionId, { cursor, signal, revision, onEvent: frame => {
+      const event = checkedEvent(frame.event, sessionId);
+      const frameId = ['message.start', 'message.delta', 'ready', 'error'].includes(event.type) ? '' : (frame.frameId ?? '');
+      if (event.type === 'message.complete' && frameId !== event.message.id) throw failure('消息事件ID不匹配');
+      onEvent({ event, frameId });
+    } }).catch(error => {
+      if (error?.name === 'AbortError') throw error;
+      throw failure('桌面事件流连接失败，请重新核对连接', error?.code ?? 'CLOUD_ERROR', error?.status ?? 502, error?.retryable === true);
+    });
+  }
   const headers = new Headers({ Accept: 'text/event-stream' });
   if (cursor) headers.set('Last-Event-ID', cursor);
   if (revision) headers.set('X-QoderBot-Revision', revision);

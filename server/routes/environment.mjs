@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { validateObject } from '../security.mjs';
+import { validateObject } from '../validation.mjs';
 import { ensureDefaultEnvironment } from '../environment-service.mjs';
 
 export function createEnvironmentRouter({ business }) {

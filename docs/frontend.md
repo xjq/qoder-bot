@@ -6,6 +6,7 @@
 - 请求、响应、字段表、错误码与事件格式只见 [HTTP/SSE 契约](./api-contract.md)。后端实现定位见 [后端开发](./backend.md)，不作为功能规则的替代来源。
 - 模块清单：[web/package.json](../web/package.json) 使用 React/Vite、局部 hooks/reducer、API/SSE 适配、MSW 与 Playwright；[desktop/package.json](../desktop/package.json) 是 Electron 壳；[mobile/package.json](../mobile/package.json) 标明 Expo/React Native 受控视觉组件。各端具体实现见第 8 节。
 - 凭据与浏览器存储边界分别见 [凭据持久化](./plans/2026-11-29-credential-storage.md)、[消息历史](./plans/2026-11-29-message-history.md)；参考资产使用约束见 [AGENTS.md](../AGENTS.md#rules)。
+- 2026-12-01 Windows 功能分支已接入[独立客户端架构](./plans/2026-11-30-multi-platform-architecture.md)：Web/服务器版保留 BFF，桌面源码改为 IPC 与受信任业务层；macOS 尚未构建或运行，Android/iOS 仍只有表现层。Windows GUI/安装与真实云验收未通过或未执行，不将源码、测试和目录包当作平台完成。
 
 下文 A1–A7、V1–V3 仅用于定位实施与历史证据，**不是完成状态**。第 10 节保留 2026-11-28 的记录与未完成项。
 
@@ -14,7 +15,7 @@
 | 职责 | 源码入口 | 维护边界 |
 |---|---|---|
 | 启动与配置门禁、列表/会话选择 | [App.jsx](../web/src/App.jsx)、[main.jsx](../web/src/main.jsx) | 配置、列表与会话各自持有代次和 controller；挂载/卸载由 StrictMode 生命周期驱动 |
-| HTTP 与流适配 | [api.js](../web/src/api.js)、[sse.js](../web/src/sse.js) | 本地契约的请求、响应及流解码，不在组件层解析上游格式 |
+| HTTP/IPC 与流适配 | [api.js](../web/src/api.js)、[sse.js](../web/src/sse.js)、[desktop-transport.js](../web/src/desktop-transport.js) | 浏览器使用 BFF；存在受限桌面桥时只调用固定方法与订阅，失败不回退 HTTP；不在组件层解析上游格式 |
 | 聊天生命周期 | [chat-state.js](../web/src/chat-state.js)、[useChatSession.js](../web/src/useChatSession.js) | reducer 管理消息与控制状态；hook 管理请求、订阅、重连和核对 |
 | 配置 | [ConfigDialog.jsx](../web/src/components/ConfigDialog.jsx) | 受控输入及等待/错误呈现，配置操作交给 App 回调 |
 | Bot 管理 | [BotSidebar.jsx](../web/src/components/BotSidebar.jsx)、[CreateBotDialog.jsx](../web/src/components/CreateBotDialog.jsx)、[DeleteBotDialog.jsx](../web/src/components/DeleteBotDialog.jsx) | 侧栏选择与分页、创建草稿、目标确认框；不自行切换其它会话 |
@@ -147,15 +148,20 @@ npm --prefix web run test:visual
 
 ### 桌面壳实施定位（V2）
 
-- [main.mjs](../desktop/src/main.mjs)、[backend.mjs](../desktop/src/backend.mjs)、[http.mjs](../desktop/src/http.mjs)、[preload.cjs](../desktop/src/preload.cjs)、[window.css](../desktop/src/window.css) 分别承接主窗口、独立后端、静态/代理服务、平台标记和窗口样式。
-- 主窗口使用 `contextIsolation:true`、`sandbox:true`、`nodeIntegration:false`，拒绝权限请求/新窗口并限制跨源导航；现有 preload 只设置平台标记，没有文件/shell/凭据 IPC。后续 IPC 安全边界取用桌面功能文档，不借视觉移植扩大 renderer 权限。
-- [prepare-runtime.mjs](../desktop/scripts/prepare-runtime.mjs) 输出 `desktop/build/frontend` 与 `desktop/build/runtime`；包清单从这些位置复制资源，生成副本重建纪律见桌面功能文档。`pack`/`dist` 在 [desktop/package.json](../desktop/package.json) 均带 `--publish never`，不等于安装/签名或发布验收。
+2026-12-01 的 Windows 功能分支已替换独立 BFF；工作区 Low 标签导致的原生启动失败已通过固定普通目录运行时解决，真实可见 GUI 和系统保护存储有通过证据。功能、测试命令和缓存位置见[桌面功能文档](./plans/2026-11-29-desktop.md)，跨平台边界见[架构](./plans/2026-11-30-multi-platform-architecture.md)。不把启动通过当作安装、真实云或全部平台完成。
+
+- [main.mjs](../desktop/src/main.mjs) 装配窗口和生命周期，[runtime.mjs](../desktop/src/runtime.mjs) 注入 Node 网络、SQLite 与密码学适配，[ipc.mjs](../desktop/src/ipc.mjs) 校验合法主窗口、主 frame、静态 origin 和固定方法参数；[preload.cjs](../desktop/src/preload.cjs) 仅暴露具名业务入口和受控订阅，不暴露原始 IPC、文件、SQL、shell 或读取 PAT。
+- 主窗口保持 `contextIsolation:true`、`sandbox:true`、`nodeIntegration:false`；[http.mjs](../desktop/src/http.mjs) 只提供静态资源，拒绝所有 `/api`，CSP 禁止 renderer 直接网络请求和 frame。流以 owner/revision/Session 隔离，逐帧 ACK、有界积压及期限控制；注销只取消本地读取，不调用云取消。
+- [credentials.mjs](../desktop/src/credentials.mjs) 将 safeStorage 密文原子保存到 `userData/client-v1/secure/pat.bin`；业务库位于 `userData/client-v1/cache/pats`。不读取、迁移或删除旧明文库；加密不可用不降级明文。
+- [prepare-runtime.mjs](../desktop/scripts/prepare-runtime.mjs) 生成 frontend、白名单业务模块和 manifest，不再复制外部 Node/Express/服务器入口。ASAR 保留 `desktop/src` 与 `server` 的相对结构；开发和包内入口分别是 `src/main.mjs`、`desktop/src/main.mjs`。`pack`/`dist` 仍使用 `--publish never`。
+- [electron-runtime.mjs](../desktop/scripts/electron-runtime.mjs) 将精确版本运行时固定到普通应用缓存，[start.mjs](../desktop/scripts/start.mjs) 供 npm 默认启动；不改源目录权限、不回退 Low 目录中的 exe。缓存校验与测试方式见桌面功能文档。
+- [runtime.integration.mjs](../desktop/test/runtime.integration.mjs) 与 [startup.smoke.mjs](../desktop/test/startup.smoke.mjs) 分别使用真实缓存运行时和普通目录中的同字节实际目录包验证主进程加密及可见 GUI，并生成 JSON/截图证据。包内 Node 模式、模拟 IPC/加密或浏览器证据不能替代这些结果。
 
 ### Android/iOS 原生表现层定位（V3）
 
 - 原生数据/绘制入口：[tokens.ts](../mobile/src/ui/tokens.ts)、[marks.tsx](../mobile/src/ui/marks.tsx)、[icons.tsx](../mobile/src/ui/icons.tsx)；组件/屏入口：[Composer.tsx](../mobile/src/components/Composer.tsx)、[MessageList.tsx](../mobile/src/components/MessageList.tsx)、[AvatarPicker.tsx](../mobile/src/components/AvatarPicker.tsx)、[BotList.tsx](../mobile/src/components/BotList.tsx)、[ConfigScreen.tsx](../mobile/src/screens/ConfigScreen.tsx)、[CreateBotScreen.tsx](../mobile/src/screens/CreateBotScreen.tsx)。
 - 组件接收归一化数据和 owner 回调，保留原生 tokens/字体/圆角/头像/气泡/输入框尺寸；草稿清理与异步锁由受控动作结果驱动，不照搬源发送前立即清草稿。布局/交互适配涉及安全区、键盘避让、触控/长按、旋转及字体缩放，不以桌面 DOM/CSS 尺寸覆盖 RN。
-- 当前只有组件，无 App/index、transport 或设备链路；用户暂不扩展后端的授权边界、后续独立接入条件与各平台验收取用 [Android/iOS 功能文档](./plans/2026-11-29-android-ios.md)，不是本章实施授权。日期组件证据与未验证平台见第 10 节。
+- 当前只有组件，无 App/index、transport 或设备链路；已确认的 App 内业务层、原生网络、本地 SQLite、系统保护凭据和前后台恢复目标见[跨平台架构](./plans/2026-11-30-multi-platform-architecture.md)及 [Android/iOS 功能文档](./plans/2026-11-29-android-ios.md)。本轮仅文档，不是实现、依赖安装或权限变更授权；日期组件证据与未验证平台见第 10 节。
 
 ## 9. 专项脚本、回归与代理定位（A7）
 

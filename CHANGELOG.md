@@ -17,9 +17,30 @@
 - 前端：输入卡片外附件行（按钮/拖拽/粘贴/chip 预览与移除，视觉冻结零影响）、FormData 发送、user 气泡受控 img 渲染与离线占位、失败保留草稿附件；修复 SSE complete 先于 POST 响应到达时丢图的竞态（send.accepted 守卫保留 SSE 权威对象但合并 images data，mergeHistory 同样合并）。
 - 实测探针（scripts/probe-file-*.mjs，真实 PAT）：云端实际接受全部测试类型（含 PDF/Office/zip/音视频）、100MB 仍接受、挂载默认路径用文件名且同名自动去重、上传文件 downloadable:false 不可下载、base64 识图与 Read 工具读挂载文件成功；文档「文本-only/5MB」与真实行为矛盾以实测为准。
 - mock 与测试栈：MSW multipart 解析改浏览器安全实现（Uint8Array/TextEncoder/btoa）；Vitest 5 fetch 包装无法序列化跨 realm jsdom FormData（已知 bug），MSW 集成改用 raw 字节 body，hook 层覆盖 FormData 构造。
-- 验证：server 411/411、web 374/374（22 文件）、web build、mock 边界 2/2、reference 35/35、desktop 9/9；真实云浏览器验收：新 Bot 识图答「红色」、文件标记读回、整页刷新恢复真图与附注、旧 Bot 409 拒绝保留草稿、.exe 客户端禁发；dev:mock 浏览器操作正常。
-- 未验证：test:visual 因固定基线截图从未提交且无生成脚本无法运行（既有缺口，idle 卡片像素零变化由结构+计算样式测试+reference 佐证）；Windows 桌面启动烟测为既有已知问题；移动端不在范围；桌面独立 IPC 尚未支持附件（后续适配）。
+- 合并 master（Windows 独立客户端重构）适配：共享核心 runtime 的 sendMessage 改传结构化输入、getHistory/sendMessage 桌面响应剥离 images data（桌面暂不支持附件发送，显示占位，避免 IPC 16MB 帧限）；桌面 IPC 帧白名单与校验加入 images；desktop-transport 纯文本 FormData 转 {text}、附件发送明确拒绝；桌面模式隐藏附件入口；attachments 纳入共享核心边界清单。桌面附件完整支持为后续功能。
+- 验证：合并后 server 436/436、web 407/407（24 文件）、desktop 111/111、web build、reference 35/35；合并前真实云浏览器验收：新 Bot 识图答「红色」、文件标记读回、整页刷新恢复真图与附注、旧 Bot 409 拒绝保留草稿、.exe 客户端禁发；dev:mock 浏览器操作正常。
+- 未验证：test:visual 因固定基线截图从未提交且无生成脚本无法运行（既有缺口，idle 卡片像素零变化由结构+计算样式测试+reference 佐证）；Windows 桌面 GUI 真实云聊天未验收；移动端不在范围。
 - 在 feat/file-upload 工作树实施（基于 ce0a918），本次获用户批准提交并合并；不推送远端。探针与验收云资源 ID 记录于任务输出，清理须另行授权。
+
+### 2026-12-01 — 实现 Windows 独立客户端与固定运行时，保留服务器版
+
+- 将配置恢复、业务执行和流式归一化抽为共用纯业务入口，由服务器 HTTP/SSE 与桌面受限 IPC 分别接入；保留服务器接口、明文凭据策略、Docker 构建上下文、端口和缓存卷，不再为桌面启动独立 Node BFF。
+- 桌面主进程访问 QCA、SQLite 与系统保护凭据，preload 只暴露固定方法和受控订阅；校验窗口、主 frame、来源、请求参数及 owner/revision/Session，保留沙箱、上下文隔离、禁用 Node 集成与导航/权限限制。静态服务拒绝业务 HTTP，renderer 不直连云端或读取已保存 PAT。
+- 使用 safeStorage/Windows DPAPI 原子保存单例密文，凭据与业务库分离于 userData/client-v1；不迁移旧明文数据。保留退出恢复、配置切换隔离和删除失败语义，补充归档已提交后本地中止时的未知结果守卫。
+- 定位原生 0x80000003/npm 退出码 3 为工作区继承 Low 强制完整性标签；Windows 开发运行时固定在 LOCALAPPDATA/QoderBot/runtime 的精确版本/架构目录，校验官方 ZIP、普通目录解压并原子发布，不修改权限、Token、完整性标签或关闭沙箱。缓存损坏拒绝，不回退源码 exe；首次准备支持中断并仅清自有临时目录。
+- Web 保留既有界面，通过具名桌面入口传递业务与流；保留服务器 HTTP/SSE 分支，增加 ACK、心跳、游标、配置隔离和真实组件跨 preload/IPC 聊天回归。更新打包白名单、固定运行时测试入口及独立原生验证，保留许可，不带凭据或外部 BFF。
+- 验证：Node 24.22.3；服务器 403 项、Web 386 项与 build、桌面 111 项与 build 通过；真实主进程 SQLite/DPAPI、可见目录包 GUI、直接 ASAR 包内业务各 1 项通过且未跳过。默认 npm start 无需临时运行时覆盖即可显示窗口；审查发现的未知归档与准备中断问题均已修复、回归及复审。
+- 同步前后端开发、桌面功能及跨平台架构文档，记录稳定缓存路径、后续测试命令及无凭据 JSON/截图证据入口；在 feat/windows-client 工作树实施，本次获用户明确授权提交与合并。
+- 边界：未安装、签名、推送或发布，未访问真实云、迁移用户数据或运行 Docker/macOS/移动真机；启动及合成测试不代表完整真实云或其它平台验收。不提交依赖、缓存、日志、凭据、截图或安装包，不清理用户分支和工作树。
+
+### 2026-12-01 — 明确服务器版与独立客户端架构，保留前后端部署版本
+
+- 新增服务器版与独立客户端架构文档，保留 Web、Node BFF、现有 HTTP/SSE 契约、服务器凭据策略及部署边界，不将服务器版降为开发工具。
+- 确认 Windows/macOS 目标为 Electron 受信任业务层与受限 IPC，Android/iOS 目标为 App 内业务层、原生网络、本地 SQLite 与系统保护凭据；各客户端独立于电脑和服务器版。
+- 记录共用业务核心、平台适配、缓存/凭据生命周期、多设备并发边界、用户数据迁移授权及各平台分别验收要求，明确当前实现与未实施目标。
+- 同步 AGENTS.md、前后端开发说明、桌面/移动功能文档与接口契约适用边界；HTTP/SSE 格式和 v9 版本未变。
+- 验证：文档阶段 35 个新增本地 Markdown 链接检查通过，接口正文无损校验与独立文档复核通过；提交前工作区差异空白检查通过。
+- 边界：本次经用户批准直接提交 master，仅修改文档；未改业务代码、依赖、运行/部署配置或用户数据，未运行应用测试、构建、Docker、真实云、桌面 GUI 或 Android/iOS 安装验收，不推送远端。
 
 ### 2026-11-29 — 更正环境接口 403 归因：临时端口不在后端来源白名单
 

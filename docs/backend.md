@@ -6,6 +6,7 @@
 
 - 产品总览、全局约束与运行纪律见[开发指引](../AGENTS.md)；具体功能以各节链接的 `docs/plans/2026-11-29-*.md` 为唯一来源。
 - 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v9](./api-contract.md)；界面实现见[前端开发](./frontend.md)。
+- 2026-12-01 Windows 功能分支已抽取[共用业务核心](./plans/2026-11-30-multi-platform-architecture.md)：纯业务模块仍位于 `server/`，由 BFF 与桌面 IPC 分别注入网络、缓存、凭据及密码学能力；保留 HTTP/SSE、服务器明文凭据和 Docker 构建上下文。桌面 GUI/真实云未验收，移动 App 内业务层尚未实现。
 - 后端通过可注入的模拟上游独立验证；本文的源码说明、示例及回归索引不代表已执行或通过验收。
 
 ### 1.1 技术与层次
@@ -16,6 +17,7 @@
 | --- | --- |
 | [server.mjs](../server/server.mjs) | 监听、SIGINT/SIGTERM 与普通 shutdown；退出关闭连接但保留 PAT 和业务文件。 |
 | [app.mjs](../server/app.mjs) | `createApp({ fetchImpl, baseUrl, allowedOrigins, cacheDir })` 组装 Express、业务上下文、配置恢复及错误处理中间件；导入模块不监听。测试注入模拟 fetch 和专用目录。 |
+| [runtime.mjs](../server/runtime.mjs) | `createBusinessRuntime` 管理候选配置、只读恢复、固定业务执行、订阅和关闭；由平台注入凭据、缓存、client、UUID 和 SHA-256，不依赖 Node、Express 或 Electron。 |
 | [config-store.mjs](../server/config-store.mjs) | `snapshot`、`beginChange`、`activate`、`clear`、`registerAbort` 管理内存快照、操作代次、revision 和取消；凭据删除与单纯清内存须区分。 |
 | [credential-store.mjs](../server/credential-store.mjs) | `createCredentialStore` 读取、同步保存、删除当前单例明文 PAT；失败脱敏。 |
 | [cache-store.mjs](../server/cache-store.mjs) | `openPatCache`、元数据事务、归档标记、消息 upsert、查询页及 generation 失效；不接受 HTTP 输入指定文件路径。 |
@@ -25,7 +27,7 @@
 | [bot-service.mjs](../server/bot-service.mjs) | Bot 创建/列表/状态/归档、按 PAT 缓存标识与 botId 的共享操作守卫、Session 预占及本地流登记。 |
 | [environment-service.mjs](../server/environment-service.mjs) | `ensureDefaultEnvironment` 分页查找并准备默认云环境，同 PAT 并发合并。 |
 | [session-service.mjs](../server/session-service.mjs) | `findSession`、`startSession`、`getHistory`、`getSessionState`、`sendMessage`、`cancelSession`；上下文作为参数传递，旧会话不迁移环境。 |
-| [sse.mjs](../server/sse.mjs) | `createSseParser`、`normalizeCloudFrame`、`writeSse`、`proxySessionStream`；归一化、恢复、背压和连接清理。 |
+| [stream.mjs](../server/stream.mjs)、[sse.mjs](../server/sse.mjs) | 前者提供纯业务 SSE 解析、归一化、历史补齐和有界循环；后者只负责 HTTP 写入、背压、握手、错误及连接清理。桌面 runtime 复用同一循环，不伪造 req/res。 |
 | [routes](../server/routes/)、[security.mjs](../server/security.mjs)、[errors.mjs](../server/errors.mjs) | 配置、环境、Bot、Session 路由；Host/Origin/写标记验证；脱敏错误与响应边界。 |
 | [test/helpers.mjs](../server/test/helpers.mjs) | `withApp`、`withServer`、`listenFetchSafe`、合成云对象与可控上游；只清理自己创建的测试目录。 |
 
@@ -46,12 +48,12 @@
 ### 2.1 存储与候选激活
 
 - `credential-store.mjs` 独立提供 `read/save/remove`，落实单例表、参数绑定和 `secure_delete`；明文风险、泄露边界及删除保证仅见凭据存储功能文档。
-- `app.mjs` 的 `configure` 组装候选验证、环境准备和 `syncMetadata`；缓存提交后调用 `configStore.activate`。`activate` 先检查候选代次并同步 `credentials.save(pat)`，成功才替换内存 state、生成随机 revision、abort 旧业务请求及关闭旧连接。
+- `runtime.mjs` 的 `configure` 组装候选验证、环境准备和 `syncMetadata`；缓存提交后调用 `configStore.activate`。`activate` 先检查候选代次并同步 `credentials.save(pat)`，成功才替换内存 state、生成随机 revision、abort 旧业务请求及关闭旧连接。
 - `configure` 的 finally 清计时器、结束候选登记并关闭未激活 cache。配置/凭据失败走硬错误而非业务 `cacheWarning`，不因已经提交候选库而激活。
 
 ### 2.2 恢复与请求上下文
 
-- `app.mjs` 用 `restoration` promise 合并恢复等待，以 `restorationError` 保存脱敏失败；`configurationVersion`、`manualCandidate/manualMethod` 防止旧恢复结果覆盖新手动操作。`configure({restoring:true})` 跳过环境准备，共用 120 秒整体计时器；GET 的恢复重试与失效凭据处理按启动恢复文档执行。
+- `runtime.mjs` 用 `restoration` promise 合并恢复等待，以 `restorationError` 保存脱敏失败；`configurationVersion`、`manualCandidate/manualMethod` 防止旧恢复结果覆盖新手动操作。`configure({restoring:true})` 跳过环境准备，共用 120 秒整体计时器；GET 的恢复重试与失效凭据处理按启动恢复文档执行。
 - 配置 POST/DELETE 在 JSON 解析前的中间件调用 `beginChange`；该方法递增 sequence、abort 并清除旧 candidates。候选 `isCurrent` 同时检查 changeId、原 revision 与登记状态；`finishChange` 注销，`snapshot` 复制 state 与 sync，`clear` 使候选和业务请求失效。
 - 业务中间件先校验配置/revision，再捕获固定 `{ pat, revision, cache, client, isCurrent }`。旧请求只能使用该快照的 client/cache，不能回读全局新 PAT 来选择数据库；提交与 401 处理先复核上下文。
 - `registerAbort(controller, revision)` 登记仍有效请求，否则立即 abort；返回注销函数由响应 close 调用。`withFreshClient` 为未知结果核对创建新 controller，但仍绑定捕获的 PAT/revision，完成后注销并 abort，不能复用已取消信号或跨配置核对。
@@ -67,7 +69,7 @@ Express 5 async 路由拒绝交给错误中间件。普通 HTTP 错误返回契�
 
 ### 3.1 默认环境准备
 
-行为及验收见[默认环境](./plans/2026-11-29-default-environment.md)。`environment-service.mjs` 的 `ensureDefaultEnvironment` 由手动配置、显式默认环境检查和需创建 Session 的路径调用；恢复路径在 `app.mjs` 跳过此调用。
+行为及验收见[默认环境](./plans/2026-11-29-default-environment.md)。`environment-service.mjs` 的 `ensureDefaultEnvironment` 由手动配置、显式默认环境检查和需创建 Session 的路径调用；恢复路径在 `runtime.mjs` 跳过此调用。
 
 实现以完整分页结果判定可复用对象，在同 PAT 并发合并守卫内创建前重查；创建响应丢失使用只读核对路径，缓存失败不触发云资源补偿删除。客户端输入与部署配置注入分离，不从 HTTP 输入读取环境名字/config。
 
@@ -218,7 +220,7 @@ assert.equal(messagesAfter.length >= messagesBefore.length, true);
 
 ## 6. SSE 适配与安全恢复实现
 
-行为及验收见[SSE 聊天](./plans/2026-11-29-sse-chat.md)、[消息历史](./plans/2026-11-29-message-history.md)；事件字段、握手与重连格式只见[接口契约](./api-contract.md)。`sse.mjs` 解析并归一化云帧，不原样透传。
+行为及验收见[SSE 聊天](./plans/2026-11-29-sse-chat.md)、[消息历史](./plans/2026-11-29-message-history.md)；事件字段、握手与重连格式只见[接口契约](./api-contract.md)。`stream.mjs` 解析并归一化云帧，HTTP 与桌面适配不原样透传。
 
 ### 6.1 解析与事件归一化
 

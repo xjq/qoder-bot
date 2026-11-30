@@ -1,20 +1,10 @@
 import { AppError } from './errors.mjs';
+import { validatePage } from './validation.mjs';
 
 const DEFAULT_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173',
   'http://localhost:4000', 'http://127.0.0.1:4000', 'http://localhost:8080', 'http://127.0.0.1:8080'];
-const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-export function validateObject(value, fields = []) {
-  if (!object(value) || Object.keys(value).some(key => !fields.includes(key))) throw new AppError('INVALID_INPUT');
-  return value;
-}
-
 export function readPageParameter(req) {
-  const page = req.query.page;
-  if (page !== undefined && (typeof page !== 'string' || !page || page.length > 16000 || /[\r\n]/.test(page))) {
-    throw new AppError('INVALID_INPUT');
-  }
-  return page ?? null;
+  return validatePage(req.query.page);
 }
 
 export function createSecurityMiddleware({ allowedOrigins = DEFAULT_ORIGINS } = {}) {
