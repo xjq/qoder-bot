@@ -8,7 +8,9 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 ## 架构概览
 
-云端是业务数据权威，后端采用 QCA Managed API 和可重建 SQLite 缓存，不采用 Forward identity。Web 是现有界面与桌面承载；移动当前只有原生视觉组件，独立接入仍待完成。Bot、会话、历史、模型、环境及 SSE 的实现定位见对应功能文档和各端开发说明。
+云端是业务数据权威，服务器版保留 Web 前端、QCA Managed API 接入的 Node BFF 与可重建 SQLite 缓存，不采用 Forward identity。当前桌面仍以 Web 和独立 Node BFF 运行，移动仅有原生视觉组件；这些现状不代表目标已实现。
+
+已确认的跨平台目标是：服务器版保持前后端架构，Windows/macOS 经受限 IPC 使用 Electron 内受信任业务层，Android/iOS 使用 App 内业务层；客户端各自直连 QCA、维护本地缓存与受保护凭据，不依赖服务器版或电脑。共用核心、平台适配与阶段验收见[服务器版与独立客户端架构](docs/plans/2026-11-30-multi-platform-architecture.md)。本轮仅文档，不授权实施、凭据迁移或部署变更；功能定位仍见对应文档和各端开发说明。
 
 ## rules
 
@@ -16,8 +18,8 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 - **接口唯一来源**：[api-contract.md](docs/api-contract.md) 是 HTTP/SSE 契约唯一文档来源；改变请求、响应、错误码或事件格式时同步该契约、调用端与各端独立 fixture。其它文档引用而不维护副本，不用兼容分支掩盖不一致。
 - **功能文档**：`docs/plans/` 文档使用 `YYYY-MM-DD-功能名.md` 日期前缀，正文开头注明日期；目标、行为、验收及实现定位按对应文档执行，不在根指引重复维护。
 - **运行时与依赖**：使用 Node.js 24 且至少 24.15，先确认 `node --version`，不修改系统运行时绕过检查；移动依赖不支持 Node 25，桌面打包要求主版本 24。各模块独立维护依赖与锁文件，只安装任务涉及模块，不假定根级 workspace 或统一脚本。
-- **前后端隔离**：UI 只访问本地 BFF，不直接调用 QCA、导入后端模块或读取 SQLite。消息按纯文本展示，头像只接受形状/颜色白名单，不执行云端 description 中的 HTML、SVG、CSS 或 URL；手机独立运行目标不能由电脑配对或 Relay 替代。
-- **凭据安全**：已批准后端明文保存当前已验证 PAT，具体存储与删除按[凭据持久化](docs/plans/2026-11-29-credential-storage.md)执行；浏览器不存储或回填 PAT，响应、日志、Git、镜像不得泄露凭据。明文不是加密，也不保证备份安全擦除；调试不得记录 PAT、Authorization、请求正文或原始云异常。
+- **前后端隔离**：Web 与当前桌面 UI 只访问既定 BFF，不直接调用 QCA、导入后端模块或读取 SQLite。目标桌面 UI 经受限 IPC、移动 UI 经 App 内业务入口访问受信任业务层，由该层访问 QCA、缓存和凭据，具体边界见跨平台架构文档；UI 仍不读取已保存 PAT 或直接操作 SQLite。消息按纯文本展示，头像只接受形状/颜色白名单，不执行云端 description 中的 HTML、SVG、CSS 或 URL；客户端独立运行不能由服务器版、电脑配对或 Relay 替代。
+- **凭据安全**：服务器版及当前独立 BFF 保留已批准的明文 PAT 存储，具体保存与删除按[凭据持久化](docs/plans/2026-11-29-credential-storage.md)执行；客户端目标采用系统保护存储，适配与迁移按跨平台架构文档，不能据此自动读取/迁移用户数据或改变服务器策略。浏览器不存储或回填 PAT，响应、日志、Git、镜像不得泄露凭据。明文不是加密，系统保护也不保证备份安全擦除；调试不得记录 PAT、Authorization、请求正文或原始云异常。
 - **缓存与配置隔离**：缓存、恢复与断开按功能文档执行，不擅自改存储配置或安全权限，不以缓存确认云写成功或任务停止；配置切换必须隔离旧请求与回调，不能污染新凭据、数据库或视图。
 - **新功能隔离**：每个新功能开始开发前必须创建独立 Git worktree 和专属功能分支，在该 worktree 内实现与验证；不直接在 `master` 或其它功能工作区开发，不覆盖既有未提交改动。创建 worktree 不授权自动提交、合并或清理用户分支与工作区。
 - **合并批准**：开发与验证完成后提供变更说明和验证结果供用户审批；只有用户明确批准该功能合并后才能合入 `master`。批准开发或提交不等于批准合并，未经批准保持分支独立；合并批准也不自动授权推送或发布。
@@ -84,6 +86,7 @@ qoder-bot/
 
 | 功能点 | 范围 | 文档 |
 |---|---|---|
+| 服务器版与独立客户端架构 | 保留前后端部署版，共用核心、桌面 IPC、移动 App 内业务层及分别验收 | [2026-11-30-multi-platform-architecture.md](docs/plans/2026-11-30-multi-platform-architecture.md) |
 | PAT 配置与更新 | 候选验证、同步、激活及更新失败隔离 | [2026-11-29-pat-configuration.md](docs/plans/2026-11-29-pat-configuration.md) |
 | 凭据持久化 | 当前单例明文保存、安全删除及泄露边界 | [2026-11-29-credential-storage.md](docs/plans/2026-11-29-credential-storage.md) |
 | 启动自动恢复 | 普通退出保留、只读恢复、等待与失败重试 | [2026-11-29-startup-recovery.md](docs/plans/2026-11-29-startup-recovery.md) |
@@ -102,7 +105,7 @@ qoder-bot/
 | Bot 归档 | 二次确认、全部活动检查、保留历史与未知结果 | [2026-11-29-bot-archive.md](docs/plans/2026-11-29-bot-archive.md) |
 | 默认环境准备 | qoder-bot-env 查找、缺失创建与只读恢复边界 | [2026-11-29-default-environment.md](docs/plans/2026-11-29-default-environment.md) |
 | 异常提示与配置隔离 | 脱敏、revision/changeId、旧回调与写入核对 | [2026-11-29-error-isolation.md](docs/plans/2026-11-29-error-isolation.md) |
-| 桌面端 | Windows/macOS 桌面壳、独立 BFF 与平台验收 | [2026-11-29-desktop.md](docs/plans/2026-11-29-desktop.md) |
+| 桌面端 | Windows/macOS 当前 BFF 链路、目标受限 IPC 与独立平台验收 | [2026-11-29-desktop.md](docs/plans/2026-11-29-desktop.md) |
 | Android/iOS 移动端 | 原生组件、独立接入目标与两平台分别验收 | [2026-11-29-android-ios.md](docs/plans/2026-11-29-android-ios.md) |
 | 本地运行与 Docker | 代理、SSE、server-only 缓存卷及部署验收 | [2026-11-29-local-docker.md](docs/plans/2026-11-29-local-docker.md) |
 

@@ -6,6 +6,7 @@
 - 请求、响应、字段表、错误码与事件格式只见 [HTTP/SSE 契约](./api-contract.md)。后端实现定位见 [后端开发](./backend.md)，不作为功能规则的替代来源。
 - 模块清单：[web/package.json](../web/package.json) 使用 React/Vite、局部 hooks/reducer、API/SSE 适配、MSW 与 Playwright；[desktop/package.json](../desktop/package.json) 是 Electron 壳；[mobile/package.json](../mobile/package.json) 标明 Expo/React Native 受控视觉组件。各端具体实现见第 8 节。
 - 凭据与浏览器存储边界分别见 [凭据持久化](./plans/2026-11-29-credential-storage.md)、[消息历史](./plans/2026-11-29-message-history.md)；参考资产使用约束见 [AGENTS.md](../AGENTS.md#rules)。
+- 2026-11-30 确认[服务器版与独立客户端架构](./plans/2026-11-30-multi-platform-architecture.md)：Web/服务器版继续使用现有 BFF；Windows/macOS 的 IPC 业务层与 Android/iOS 的 App 内业务层是目标，尚未实施。下文 HTTP/SSE 适配、独立桌面后端与移动表现层均为当前实现定位，不把客户端目标混作完成状态。
 
 下文 A1–A7、V1–V3 仅用于定位实施与历史证据，**不是完成状态**。第 10 节保留 2026-11-28 的记录与未完成项。
 
@@ -147,6 +148,8 @@ npm --prefix web run test:visual
 
 ### 桌面壳实施定位（V2）
 
+本节定位当前独立 BFF 链路；目标改为 Electron 内受信任业务层和受限 IPC，缓存/凭据、流订阅、运行时与升级迁移要求见[跨平台架构](./plans/2026-11-30-multi-platform-architecture.md)及[桌面功能文档](./plans/2026-11-29-desktop.md)，尚未修改源码或打包。
+
 - [main.mjs](../desktop/src/main.mjs)、[backend.mjs](../desktop/src/backend.mjs)、[http.mjs](../desktop/src/http.mjs)、[preload.cjs](../desktop/src/preload.cjs)、[window.css](../desktop/src/window.css) 分别承接主窗口、独立后端、静态/代理服务、平台标记和窗口样式。
 - 主窗口使用 `contextIsolation:true`、`sandbox:true`、`nodeIntegration:false`，拒绝权限请求/新窗口并限制跨源导航；现有 preload 只设置平台标记，没有文件/shell/凭据 IPC。后续 IPC 安全边界取用桌面功能文档，不借视觉移植扩大 renderer 权限。
 - [prepare-runtime.mjs](../desktop/scripts/prepare-runtime.mjs) 输出 `desktop/build/frontend` 与 `desktop/build/runtime`；包清单从这些位置复制资源，生成副本重建纪律见桌面功能文档。`pack`/`dist` 在 [desktop/package.json](../desktop/package.json) 均带 `--publish never`，不等于安装/签名或发布验收。
@@ -155,7 +158,7 @@ npm --prefix web run test:visual
 
 - 原生数据/绘制入口：[tokens.ts](../mobile/src/ui/tokens.ts)、[marks.tsx](../mobile/src/ui/marks.tsx)、[icons.tsx](../mobile/src/ui/icons.tsx)；组件/屏入口：[Composer.tsx](../mobile/src/components/Composer.tsx)、[MessageList.tsx](../mobile/src/components/MessageList.tsx)、[AvatarPicker.tsx](../mobile/src/components/AvatarPicker.tsx)、[BotList.tsx](../mobile/src/components/BotList.tsx)、[ConfigScreen.tsx](../mobile/src/screens/ConfigScreen.tsx)、[CreateBotScreen.tsx](../mobile/src/screens/CreateBotScreen.tsx)。
 - 组件接收归一化数据和 owner 回调，保留原生 tokens/字体/圆角/头像/气泡/输入框尺寸；草稿清理与异步锁由受控动作结果驱动，不照搬源发送前立即清草稿。布局/交互适配涉及安全区、键盘避让、触控/长按、旋转及字体缩放，不以桌面 DOM/CSS 尺寸覆盖 RN。
-- 当前只有组件，无 App/index、transport 或设备链路；用户暂不扩展后端的授权边界、后续独立接入条件与各平台验收取用 [Android/iOS 功能文档](./plans/2026-11-29-android-ios.md)，不是本章实施授权。日期组件证据与未验证平台见第 10 节。
+- 当前只有组件，无 App/index、transport 或设备链路；已确认的 App 内业务层、原生网络、本地 SQLite、系统保护凭据和前后台恢复目标见[跨平台架构](./plans/2026-11-30-multi-platform-architecture.md)及 [Android/iOS 功能文档](./plans/2026-11-29-android-ios.md)。本轮仅文档，不是实现、依赖安装或权限变更授权；日期组件证据与未验证平台见第 10 节。
 
 ## 9. 专项脚本、回归与代理定位（A7）
 
