@@ -5,6 +5,14 @@ export function createConfigStore(credentials, { randomUUID = () => crypto.rando
   let sequence = 0;
   const candidates = new Map();
   const requests = new Set();
+  // Async platform stores cannot be aborted: serialize writes and re-check the
+  // candidate inside the queue so a superseded save never starts after a newer one.
+  let credentialWrites = Promise.resolve();
+  const writeCredential = action => {
+    const next = credentialWrites.then(action, action);
+    credentialWrites = next.then(() => undefined, () => undefined);
+    return next;
+  };
   const invalidateCandidates = () => {
     for (const candidate of candidates.values()) candidate.controller.abort();
     candidates.clear();
@@ -27,10 +35,14 @@ export function createConfigStore(credentials, { randomUUID = () => crypto.rando
       return candidate;
     },
     finishChange(changeId) { candidates.delete(changeId); },
-    activate(changeId, { pat, cache, sync }) {
+    async activate(changeId, { pat, cache, sync }) {
       const candidate = candidates.get(changeId);
       if (!candidate?.isCurrent()) throw new AppError('CONFIG_CHANGED');
-      credentials.save(pat);
+      await writeCredential(async () => {
+        if (!candidate.isCurrent()) throw new AppError('CONFIG_CHANGED');
+        await credentials.save(pat);
+      });
+      if (!candidate.isCurrent()) throw new AppError('CONFIG_CHANGED');
       const previous = state.cache;
       state = { pat, cache, sync: { ...sync }, revision: randomUUID() };
       candidates.delete(changeId);
@@ -38,7 +50,7 @@ export function createConfigStore(credentials, { randomUUID = () => crypto.rando
       if (previous !== cache) close(previous);
       return this.snapshot();
     },
-    clear(changeId, { forget = true } = {}) {
+    async clear(changeId, { forget = true } = {}) {
       if (changeId !== undefined && !candidates.get(changeId)?.isCurrent()) throw new AppError('CONFIG_CHANGED');
       ++sequence;
       invalidateCandidates();
@@ -46,7 +58,7 @@ export function createConfigStore(credentials, { randomUUID = () => crypto.rando
       state = { pat: null, revision: randomUUID(), cache: null, sync: { status: 'none', lastSyncedAt: null } };
       cancelRequests();
       close(previous);
-      if (forget) credentials.remove();
+      if (forget) await writeCredential(() => credentials.remove());
       return this.snapshot();
     },
     registerAbort(controller, revision) {

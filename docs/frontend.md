@@ -157,11 +157,14 @@ npm --prefix web run test:visual
 - [electron-runtime.mjs](../desktop/scripts/electron-runtime.mjs) 将精确版本运行时固定到普通应用缓存，[start.mjs](../desktop/scripts/start.mjs) 供 npm 默认启动；不改源目录权限、不回退 Low 目录中的 exe。缓存校验与测试方式见桌面功能文档。
 - [runtime.integration.mjs](../desktop/test/runtime.integration.mjs) 与 [startup.smoke.mjs](../desktop/test/startup.smoke.mjs) 分别使用真实缓存运行时和普通目录中的同字节实际目录包验证主进程加密及可见 GUI，并生成 JSON/截图证据。包内 Node 模式、模拟 IPC/加密或浏览器证据不能替代这些结果。
 
-### Android/iOS 原生表现层定位（V3）
+### Android/iOS 原生客户端定位（2026-12-01）
 
 - 原生数据/绘制入口：[tokens.ts](../mobile/src/ui/tokens.ts)、[marks.tsx](../mobile/src/ui/marks.tsx)、[icons.tsx](../mobile/src/ui/icons.tsx)；组件/屏入口：[Composer.tsx](../mobile/src/components/Composer.tsx)、[MessageList.tsx](../mobile/src/components/MessageList.tsx)、[AvatarPicker.tsx](../mobile/src/components/AvatarPicker.tsx)、[BotList.tsx](../mobile/src/components/BotList.tsx)、[ConfigScreen.tsx](../mobile/src/screens/ConfigScreen.tsx)、[CreateBotScreen.tsx](../mobile/src/screens/CreateBotScreen.tsx)。
-- 组件接收归一化数据和 owner 回调，保留原生 tokens/字体/圆角/头像/气泡/输入框尺寸；草稿清理与异步锁由受控动作结果驱动，不照搬源发送前立即清草稿。布局/交互适配涉及安全区、键盘避让、触控/长按、旋转及字体缩放，不以桌面 DOM/CSS 尺寸覆盖 RN。
-- 当前只有组件，无 App/index、transport 或设备链路；已确认的 App 内业务层、原生网络、本地 SQLite、系统保护凭据和前后台恢复目标见[跨平台架构](./plans/2026-11-30-multi-platform-architecture.md)及 [Android/iOS 功能文档](./plans/2026-11-29-android-ios.md)。本轮仅文档，不是实现、依赖安装或权限变更授权；日期组件证据与未验证平台见第 10 节。
+- Android 功能分支新增应用入口 [App.tsx](../mobile/App.tsx)、首页 [HomeScreen.tsx](../mobile/src/screens/HomeScreen.tsx)、聊天 [ChatScreen.tsx](../mobile/src/screens/ChatScreen.tsx) 与通用弹窗；Expo 配置、Metro 共享核心和依赖见 [app.json](../mobile/app.json)、[metro.config.js](../mobile/metro.config.js)、[package.json](../mobile/package.json)。
+- App 内业务层：[runtime.ts](../mobile/src/business/runtime.ts) 注入 `expo/fetch`/`expo-sqlite`/`expo-secure-store`/`expo-crypto`；[owner.ts](../mobile/src/business/owner.ts) 管理 revision、配置切换和订阅；[sqlite-cache.ts](../mobile/src/business/sqlite-cache.ts) 实现业务缓存；[useChatSession.ts](../mobile/src/chat/useChatSession.ts) 处理历史、增量、打断与前台重连。凭据只进系统安全存储，缓存不含 PAT。
+- 组件接收归一化数据和 owner 回调，保留原生 tokens/字体/圆角/头像/气泡/输入框尺寸；草稿清理与异步锁由受控动作结果驱动。布局/交互适配涉及安全区、键盘避让、触控/长按、旋转及字体缩放，不以桌面 DOM/CSS 尺寸覆盖 RN。
+- 共享核心的凭据接口改为可 `await`，Node 与移动适配共用 [cache-shape.mjs](../server/cache-shape.mjs) 的纯投影。2026-12-02 已在 Android 16 手机覆盖安装并核对启动闪退修复；可见界面交互和真实云未验，iOS 未单独验收。
+- 本机编译前必读 [Android 本机编译与排障经验](./plans/2026-11-29-android-ios.md#android-本机编译与排障经验2026-12-02)：工具链复用、Gradle/Maven 下载、Ninja 长路径、真实退出码、产物/签名保存及真机启动验证。源码测试覆盖见 [app-startup.test.tsx](../mobile/src/test/app-startup.test.tsx)。
 
 ## 9. 专项脚本、回归与代理定位（A7）
 
@@ -191,7 +194,8 @@ npm --prefix web test -- --run src/test/api.test.js
 - 配置/创建：[App.test.jsx](../web/src/test/App.test.jsx)、[bot-prompt.test.js](../web/src/test/bot-prompt.test.js)、[avatar.test.jsx](../web/src/test/avatar.test.jsx)；删除：[delete-bot.test.jsx](../web/src/test/delete-bot.test.jsx)。
 - 流与状态：[sse.test.js](../web/src/test/sse.test.js)、[chat-state.test.js](../web/src/test/chat-state.test.js)、[useChatSession.test.jsx](../web/src/test/useChatSession.test.jsx)、[cancel-chat.test.jsx](../web/src/test/cancel-chat.test.jsx)。
 - mock/生产隔离：[mock-boundary.test.mjs](../web/scripts/mock-boundary.test.mjs)；来源独立性与生成守卫：[reference.test.mjs](../web/scripts/reference.test.mjs)；视觉：[visual.test.jsx](../web/src/test/visual.test.jsx)、[components.spec.js](../web/visual/components.spec.js)、[playwright.config.js](../web/playwright.config.js)。
-- 桌面运行层：[desktop/test](../desktop/test/)，包内集成 [package.integration.mjs](../desktop/test/package.integration.mjs) 与 GUI 烟测 [startup.smoke.mjs](../desktop/test/startup.smoke.mjs) 分别由 manifest 的 `test:package`/`test:startup` 定位；移动组件与异步动作：[ui.test.tsx](../mobile/src/test/ui.test.tsx)。
+- 桌面运行层：[desktop/test](../desktop/test/)，包内集成 [package.integration.mjs](../desktop/test/package.integration.mjs) 与 GUI 烟测 [startup.smoke.mjs](../desktop/test/startup.smoke.mjs) 分别由 manifest 的 `test:package`/`test:startup` 定位。
+- 移动业务与界面：[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[credentials.test.ts](../mobile/src/test/credentials.test.ts)、[chat-reducer.test.ts](../mobile/src/test/chat-reducer.test.ts)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[sha256.test.ts](../mobile/src/test/sha256.test.ts) 与 [ui.test.tsx](../mobile/src/test/ui.test.tsx)。
 - golden 路径及异常/IME/多行、删除未知结果、缓存告警和切 PAT 迟到响应分布在上述 App、创建/删除、hook/取消测试及视觉场景中。实际 Browser 核查定位控制台、请求路径/响应类型、消息 ID/顺序、草稿与状态；现有操作证据和未覆盖路径见第 10 节，预览操作纪律见 AGENTS。
 
 ### 本机代理与 Docker 实现
@@ -213,7 +217,7 @@ npm --prefix web test -- --run src/test/api.test.js
 | 正式视觉回归环境 | [formal-browser-verification.json](../web/visual/artifacts/formal-browser-verification.json) 记录正式 Chromium 159/rev1255 下载至忽略的项目缓存；[playwright.config.js](../web/playwright.config.js) 保持 sandbox、零差异与 updateSnapshots:none | 沙箱启动仍以 0x80000003 退出，未生成正式基线；仅列出测试不算执行通过。未关沙箱、修改完整性或安装系统依赖以绕过限制 |
 | V2 桌面产物与 GUI | 运行层及包内 Node/后端无凭据启动/API 门禁有通过记录。最新当日产物为 [installable-229/QoderBot Setup 0.1.0.exe](../desktop/build/installable-229/QoderBot%20Setup%200.1.0.exe)，未发布、未安装；旧产物锁定后改用新输出目录，未删旧包或强杀未知进程 | GUI 旧烟测失败仍未恢复；只读诊断显示初始 Low 完整性与 CreateWindowStation 错误 5。未修改 Token/ACL/权限/沙箱或换权限环境绕过；普通用户 GUI、安装、签名、产品图标及 macOS/原生视觉均待验 |
 | A7 本机无凭据联调 | 隔离临时缓存的自有后端 4000 与非 mock Vite 5174，实际 Browser 密码框为空、无 mock 面板/ServiceWorker 控制；health/config 为 JSON 200，bots/SSE 为 401 PAT_REQUIRED，未发 PAT/云请求。见 [local-proxy-verification.json](../web/visual/artifacts/local-proxy-verification.json)、[local-backend-config.png](../web/visual/artifacts/local-backend-config.png)；自有服务已结束并释放端口 | 当时 5173 为自有 mock 占用，5174 来源写请求被既有 Origin 白名单拒绝；不代表 5174 认证写路径、真实云或原生联调通过，未更改白名单 |
-| V3 移动表现层 | 原生 tokens、受控 SVG、配置/创建屏、PAT 候选更新、长度边界、异步锁、未知打断态已有组件测试/类型检查记录；见 [ui.test.tsx](../mobile/src/test/ui.test.tsx)、[mobile/visual/source.json](../mobile/visual/source.json) | 无 App/index、transport、独立链路；仅现有 Node 后端且暂不扩展边界。缺 Android SDK/设备与 macOS/Xcode，Android/iOS 安装、接入与独立运行未验 |
+| V3 移动客户端 | 2026-12-01 Android 功能分支新增 Expo 入口、App 内业务层、原生适配与完整首版界面；127 项移动测试、类型检查与 Release APK 构建通过（debug keystore 签名，未安装），入口见 [App.tsx](../mobile/App.tsx)、[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx) | 本机已安装 JDK 17/Android SDK 并构建 Release APK（`mobile/build/android/QoderBot-0.1.0-release.apk`，SHA-256 `a310988e…`），但未安装到设备、未访问真实云；前台增量/取消、网络切换、后台与杀进程恢复、SecureStore/SQLite 真机生命周期、iOS 全部链路未验。APK 构建成功不替代原生验收 |
 | Docker、真实云与发布 | 文件和本地合成证据存在 | 当日无 Docker 命令/可用引擎，镜像与 Compose 未验证；真实云未授权/未测；安装包生成不等于签名、安装、GUI 或发布通过 |
 
 ### 待补证据的定位

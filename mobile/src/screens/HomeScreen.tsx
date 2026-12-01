@@ -1,0 +1,417 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { BusinessOwner } from '../business/owner';
+import { toUiError, unknownOutcome } from '../business/errors';
+import { buildSystemPrompt } from '../business/prompt';
+import type { Bot, BotGroup, CacheInfo, ErrorPayload } from '../business/types';
+import { BotMark } from '../ui/marks';
+import { radius, type, useTheme } from '../ui/tokens';
+import { CreateBotScreen, type CreateBotInput } from './CreateBotScreen';
+import { Dialog } from '../components/Dialog';
+import { PromptDialog } from '../components/PromptDialog';
+
+export interface HomeScreenProps {
+  owner: BusinessOwner;
+  revision: string;
+  onOpenChat: (bot: Bot) => void;
+  onOpenConfig: () => void;
+}
+
+interface Pending { kind: 'rename' | 'group' | 'archive'; name?: string; group?: BotGroup | null }
+
+const mergeBots = (before: Bot[], after: Bot[]) =>
+  [...new Map([...before, ...after].map(bot => [bot.id, bot])).values()];
+
+const validName = (name: string) => [...name].length >= 1 && [...name].length <= 100
+  && !/[\u0000-\u001f\u007f-\u009f]/.test(name);
+
+export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeScreenProps) {
+  const { dark, p } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [bots, setBots] = useState<Bot[]>([]);
+  const [nextPage, setNextPage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [listError, setListError] = useState<ErrorPayload | null>(null);
+  const [cache, setCache] = useState<CacheInfo | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pending, setPending] = useState<Record<string, Pending>>({});
+  const [refreshToken, refresh] = useReducer((value: number) => value + 1, 0);
+  const [menuBot, setMenuBot] = useState<Bot | null>(null);
+  const [renameTarget, setRenameTarget] = useState<Bot | null>(null);
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [moveTarget, setMoveTarget] = useState<Bot | null>(null);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [groupPrompt, setGroupPrompt] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<Bot | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const epoch = useRef(0);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+
+  const blockedIds = useMemo(() => Object.keys(pending), [pending]);
+
+  const load = useCallback(async (page?: string, append = false) => {
+    const generation = ++epoch.current;
+    setLoading(true);
+    setListError(null);
+    try {
+      const result = await owner.listBots(page);
+      if (generation !== epoch.current) return;
+      const data = result.data;
+      setBots(before => append ? mergeBots(before, data.items) : data.items);
+      setNextPage(data.nextPage);
+      setCache(data.cache ?? null);
+      if (data.cache?.stale) setNotice('当前显示离线缓存，请恢复网络后刷新');
+      if (result.cacheWarning) setNotice('本地缓存写入失败，请刷新同步');
+    } catch (error) {
+      if (generation === epoch.current) setListError(toUiError(error));
+    } finally {
+      if (generation === epoch.current) setLoading(false);
+    }
+  }, [owner]);
+
+  useEffect(() => {
+    void load();
+    return () => { epoch.current++; };
+  }, [load, revision, refreshToken]);
+
+  useEffect(() => {
+    let alive = true;
+    owner.ensureEnvironment().catch((error) => {
+      if (alive) setNotice(toUiError(error).message);
+    });
+    return () => { alive = false; };
+  }, [owner, revision]);
+
+  useEffect(() => {
+    setPending({});
+    setMenuBot(null); setRenameTarget(null); setMoveTarget(null); setArchiveTarget(null);
+    setShowCreate(false); setCreateError(null); setNotice(null);
+  }, [revision]);
+
+  const updateBot = (bot: Bot) => setBots(before => before.map(item => item.id === bot.id ? bot : item));
+  const removeBot = (botId: string) => {
+    setBots(before => before.filter(item => item.id !== botId));
+    setPending(before => { const next = { ...before }; delete next[botId]; return next; });
+    setMenuBot(null); setArchiveTarget(null);
+  };
+  const clearPending = (botId: string) =>
+    setPending(before => { const next = { ...before }; delete next[botId]; return next; });
+
+  const groups = useMemo(() => [...new Map(
+    bots.filter(bot => bot.group).map(bot => [bot.group!.id, bot.group!]),
+  ).values()], [bots]);
+
+  const sections = useMemo(() => {
+    const grouped = groups
+      .map(group => ({ title: group.name, group, data: bots.filter(bot => bot.group?.id === group.id) }))
+      .sort((left, right) => left.title.localeCompare(right.title));
+    const ungrouped = bots.filter(bot => !bot.group);
+    return ungrouped.length ? [...grouped, { title: '未分组', group: null, data: ungrouped }] : grouped;
+  }, [bots, groups]);
+
+  const openBot = (bot: Bot) => {
+    if (pendingRef.current[bot.id]) {
+      setNotice('该 Bot 有结果待确认，请先核对云端状态');
+      return;
+    }
+    onOpenChat(bot);
+  };
+
+  const create = async (input: CreateBotInput) => {
+    if (createBusy) return;
+    setCreateBusy(true);
+    setCreateError(null);
+    try {
+      const result = await owner.createBot(input.name, input.avatar, buildSystemPrompt(input.name), owner.newOperationId());
+      setShowCreate(false);
+      setBots(before => [result.data.bot, ...before.filter(bot => bot.id !== result.data.bot.id)]);
+      if (result.cacheWarning) setNotice('Bot 已创建，本地缓存写入失败，请刷新同步');
+      if (result.data.initializationError) setNotice(`Bot 已创建，欢迎初始化未完成：${result.data.initializationError.message}`);
+      onOpenChat(result.data.bot);
+    } catch (error) {
+      setCreateError(toUiError(error).message);
+    } finally {
+      setCreateBusy(false);
+    }
+  };
+
+  const saveRename = async (name: string) => {
+    const bot = renameTarget;
+    if (!bot) return;
+    if (!validName(name)) { setRenameError('名字须为 1–100 个字符，且不能包含控制字符'); return; }
+    if (name === bot.name) { setRenameTarget(null); return; }
+    if (renameBusy) return;
+    setRenameBusy(true);
+    setRenameError(null);
+    try {
+      const result = await owner.renameBot(bot.id, name);
+      updateBot(result.data.bot);
+      clearPending(bot.id);
+      setRenameTarget(null);
+      if (result.cacheWarning) setNotice('Bot 信息已更新，本地缓存写入失败，请刷新同步');
+    } catch (error) {
+      const ui = toUiError(error);
+      setRenameError(ui.message);
+      if (unknownOutcome(ui.code)) setPending(before => ({ ...before, [bot.id]: { kind: 'rename', name } }));
+    } finally {
+      setRenameBusy(false);
+    }
+  };
+
+  const checkRename = async (bot: Bot) => {
+    const entry = pendingRef.current[bot.id];
+    if (entry?.kind !== 'rename' || !entry.name) return;
+    try {
+      const result = await owner.checkBotName(bot.id, entry.name);
+      const data = result.data;
+      if (data.archived) { removeBot(bot.id); setNotice('Bot 已归档'); return; }
+      if (data.confirmed && data.bot.name === entry.name) {
+        updateBot(data.bot); clearPending(bot.id); setNotice('重命名已确认');
+      } else {
+        setNotice('尚未确认目标名字，请稍后再次核对；不会自动重发重命名');
+      }
+    } catch (error) {
+      setNotice(`无法核对重命名：${toUiError(error).message}`);
+    }
+  };
+
+  const move = async (bot: Bot, group: BotGroup | null) => {
+    if (moveBusy) return;
+    if ((bot.group?.id ?? null) === (group?.id ?? null)) { setMoveTarget(null); return; }
+    setMoveBusy(true);
+    setMoveError(null);
+    try {
+      const result = await owner.moveBot(bot.id, group);
+      updateBot(result.data.bot);
+      clearPending(bot.id);
+      setMoveTarget(null);
+      if (result.cacheWarning) setNotice('Bot 信息已更新，本地缓存写入失败，请刷新同步');
+    } catch (error) {
+      const ui = toUiError(error);
+      setMoveError(ui.message);
+      if (unknownOutcome(ui.code)) setPending(before => ({ ...before, [bot.id]: { kind: 'group', group } }));
+    } finally {
+      setMoveBusy(false);
+    }
+  };
+
+  const checkGroup = async (bot: Bot) => {
+    const entry = pendingRef.current[bot.id];
+    if (entry?.kind !== 'group') return;
+    try {
+      const result = await owner.checkBotGroup(bot.id, entry.group ?? null);
+      const data = result.data;
+      if (data.archived) { removeBot(bot.id); setNotice('Bot 已归档'); return; }
+      if (data.confirmed) {
+        updateBot(data.bot); clearPending(bot.id); setNotice('分组更新已确认');
+      } else {
+        setNotice('尚未确认目标分组，请稍后再次核对；不会自动重发移动');
+      }
+    } catch (error) {
+      setNotice(`无法核对分组：${toUiError(error).message}`);
+    }
+  };
+
+  const archive = async (bot: Bot) => {
+    if (archiveBusy) return;
+    setArchiveBusy(true);
+    setArchiveError(null);
+    try {
+      const result = await owner.archiveBot(bot.id);
+      if (result.data.archived === true && result.data.botId === bot.id) {
+        removeBot(bot.id);
+        setNotice('Bot 已归档');
+      } else {
+        setPending(before => ({ ...before, [bot.id]: { kind: 'archive' } }));
+        setArchiveError('归档结果待确认，请核对云端状态');
+      }
+    } catch (error) {
+      const ui = toUiError(error);
+      setArchiveError(ui.message);
+      if (unknownOutcome(ui.code)) setPending(before => ({ ...before, [bot.id]: { kind: 'archive' } }));
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
+
+  const checkArchive = async (bot: Bot) => {
+    try {
+      const result = await owner.getBot(bot.id);
+      if (result.data.archived) { removeBot(bot.id); setNotice('Bot 已归档'); }
+      else setNotice('尚未确认归档，请稍后再次核对；不会自动重发删除');
+    } catch (error) {
+      setArchiveError(`无法核对归档状态：${toUiError(error).message}`);
+    }
+  };
+
+  const entry = menuBot ? pending[menuBot.id] : undefined;
+  const menuBlocked = Boolean(entry);
+  const header = (
+    <View style={{ paddingTop: Math.max(insets.top, 12), paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
+      <View style={styles.headerRow}>
+        <Text style={[type.largeTitle, { color: p.ink }]}>QoderBot</Text>
+        <View style={styles.headerActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel="刷新 Bot 列表" onPress={() => refresh()} style={styles.headerButton}>
+            <Text style={[type.small, { color: p.accent }]}>刷新</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="连接设置" onPress={onOpenConfig} style={styles.headerButton}>
+            <Text style={[type.small, { color: p.ink2 }]}>设置</Text>
+          </Pressable>
+        </View>
+      </View>
+      {cache?.stale ? <Text style={[type.caption, { color: p.danger }]}>离线缓存 · 只读</Text> : null}
+      {notice ? (
+        <Pressable accessibilityRole="alert" accessibilityLabel="关闭提示" onPress={() => setNotice(null)}>
+          <Text style={[type.small, { color: p.danger }]}>{notice}（点按关闭）</Text>
+        </Pressable>
+      ) : null}
+      {listError ? (
+        <Pressable accessibilityRole="alert" accessibilityLabel="重新加载 Bot 列表" onPress={() => refresh()}>
+          <Text style={[type.small, { color: p.danger }]}>{listError.message}（点按重试）</Text>
+        </Pressable>
+      ) : null}
+      <Pressable accessibilityRole="button" accessibilityLabel="创建 Bot" onPress={() => { setCreateError(null); setShowCreate(true); }}
+        style={[styles.create, { backgroundColor: p.card, borderColor: p.line2 }]}>
+        <Text style={[type.rowName, { color: p.accent }]}>＋ 创建 Bot</Text>
+      </Pressable>
+    </View>
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: p.sidebar }}>
+      {showCreate ? (
+        <CreateBotScreen canCreate busy={createBusy} error={createError} onClose={() => setShowCreate(false)} onCreate={create} />
+      ) : (
+        <SectionList
+          sections={sections}
+          keyExtractor={item => item.id}
+          stickySectionHeadersEnabled={false}
+          ListHeaderComponent={header}
+          refreshControl={<RefreshControl refreshing={loading && bots.length === 0} onRefresh={() => refresh()} tintColor={p.ink2} />}
+          ListEmptyComponent={loading ? <ActivityIndicator style={{ marginTop: 32 }} color={p.ink2} />
+            : <Text style={[type.small, { color: p.ink3, textAlign: 'center', marginTop: 32 }]}>暂无 Bot</Text>}
+          renderSectionHeader={({ section }) => <Text style={[type.caption, { color: p.ink3, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 }]}>{section.title}</Text>}
+          renderItem={({ item }) => {
+            const blocked = Boolean(pending[item.id]);
+            return (
+              <View style={[styles.row, { backgroundColor: p.sidebar }]}>
+                <Pressable accessibilityRole="button" accessibilityLabel={blocked ? `核对 ${item.name}（只读）` : `选择 ${item.name}`}
+                  onPress={() => openBot(item)} onLongPress={() => setMenuBot(item)} style={styles.select}>
+                  <BotMark bot={item} dark={dark} size={42} />
+                  <View style={{ flex: 1 }}>
+                    <Text numberOfLines={1} style={[type.rowName, { color: p.ink }]}>{item.name}</Text>
+                    {blocked ? <Text style={[type.caption, { color: p.ink2 }]}>结果待确认，点击管理并核对</Text> : null}
+                  </View>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={`管理 ${item.name}`} onPress={() => setMenuBot(item)} style={styles.more}>
+                  <Text style={[type.headerTitle, { color: p.ink2 }]}>⋯</Text>
+                </Pressable>
+              </View>
+            );
+          }}
+          onEndReachedThreshold={0.4}
+          onEndReached={() => { if (!loading && nextPage) void load(nextPage, true); }}
+          ListFooterComponent={loading && bots.length > 0 ? <ActivityIndicator style={{ margin: 16 }} color={p.ink2} /> : undefined}
+        />
+      )}
+
+      <Dialog visible={Boolean(menuBot)} title={menuBot?.name ?? ''} message={menuBlocked ? '该 Bot 有结果待确认，请先核对云端状态' : undefined}
+        onClose={() => setMenuBot(null)}
+        actions={menuBot ? [
+          ...(menuBlocked ? [{
+            label: '核对云端状态',
+            primary: true,
+            onPress: () => {
+              const bot = menuBot!;
+              const kind = entry?.kind;
+              setMenuBot(null);
+              if (kind === 'rename') void checkRename(bot);
+              else if (kind === 'group') void checkGroup(bot);
+              else void checkArchive(bot);
+            },
+          }] : [
+            { label: '重命名', onPress: () => { setRenameError(null); setRenameTarget(menuBot); setMenuBot(null); } },
+            { label: '移动分组', onPress: () => { setMoveError(null); setMoveTarget(menuBot); setMenuBot(null); } },
+            { label: '归档', danger: true, onPress: () => { setArchiveError(null); setArchiveTarget(menuBot); setMenuBot(null); } },
+          ]),
+          { label: '取消', onPress: () => setMenuBot(null) },
+        ] : []} />
+
+      <PromptDialog visible={Boolean(renameTarget)} title={`重命名 ${renameTarget?.name ?? ''}`} placeholder="新的 Bot 名字"
+        initialValue={renameTarget?.name ?? ''} confirmLabel="保存" busy={renameBusy} error={renameError}
+        onCancel={() => { if (!renameBusy) setRenameTarget(null); }} onConfirm={value => void saveRename(value)} />
+
+      <Dialog visible={Boolean(moveTarget)} title={`移动 ${moveTarget?.name ?? ''} 分组`} error={moveError}
+        onClose={() => { if (!moveBusy) { setMoveTarget(null); setGroupPrompt(false); } }}
+        actions={[{ label: '关闭', onPress: () => { if (!moveBusy) { setMoveTarget(null); setGroupPrompt(false); } }, disabled: moveBusy }]}>
+        <View style={{ gap: 8 }}>
+          {moveTarget ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="移至未分组" disabled={moveBusy || !moveTarget.group}
+              onPress={() => void move(moveTarget, null)} style={[styles.choice, { borderColor: p.line2, opacity: moveBusy || !moveTarget.group ? 0.4 : 1 }]}>
+              <Text style={[type.rowName, { color: p.ink }]}>移至未分组{moveTarget.group ? '' : '（当前）'}</Text>
+            </Pressable>
+          ) : null}
+          {groups.map(group => (
+            <Pressable key={group.id} accessibilityRole="button" accessibilityLabel={`移至 ${group.name}`} disabled={moveBusy || moveTarget?.group?.id === group.id}
+              onPress={() => { if (moveTarget) void move(moveTarget, group); }}
+              style={[styles.choice, { borderColor: p.line2, opacity: moveBusy || moveTarget?.group?.id === group.id ? 0.4 : 1 }]}>
+              <Text style={[type.rowName, { color: p.ink }]}>移至 {group.name}{moveTarget?.group?.id === group.id ? '（当前）' : ''}</Text>
+            </Pressable>
+          ))}
+          <Pressable accessibilityRole="button" accessibilityLabel="创建新分组" disabled={moveBusy} onPress={() => setGroupPrompt(true)}
+            style={[styles.choice, { borderColor: p.line2, opacity: moveBusy ? 0.4 : 1 }]}>
+            <Text style={[type.rowName, { color: p.accent }]}>创建新分组…</Text>
+          </Pressable>
+          {nextPage ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="加载更多分组" disabled={moveBusy || loading}
+              onPress={() => { if (nextPage) void load(nextPage, true); }}
+              style={[styles.choice, { borderColor: p.line2, opacity: moveBusy || loading ? 0.4 : 1 }]}>
+              <Text style={[type.small, { color: p.ink2 }]}>{loading ? '正在加载…' : '加载更多分组…'}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </Dialog>
+
+      <PromptDialog visible={groupPrompt} title="新分组名称" placeholder="例如：工作" confirmLabel="创建并移动" busy={moveBusy} error={moveError}
+        onCancel={() => { if (!moveBusy) setGroupPrompt(false); }}
+        onConfirm={value => {
+          if (!moveTarget || moveBusy) return;
+          const name = value.trim();
+          if (!validName(name)) { setMoveError('分组名称须为 1–100 个字符，且不能包含控制字符'); return; }
+          const existing = groups.find(group => group.name === name);
+          setGroupPrompt(false);
+          void move(moveTarget, existing ?? { id: owner.newOperationId(), name });
+        }} />
+
+      <Dialog visible={Boolean(archiveTarget)} title={`归档 ${archiveTarget?.name ?? ''}`} error={archiveError}
+        message="归档后该 Bot 将不再出现在列表中，历史与云资源保留；全部活动检查通过才会执行。"
+        onClose={() => { if (!archiveBusy) setArchiveTarget(null); }}
+        actions={[
+          ...(archiveTarget && pending[archiveTarget.id]?.kind === 'archive'
+            ? [{ label: '核对归档状态', onPress: () => { if (archiveTarget) void checkArchive(archiveTarget); } }] : []),
+          { label: '取消', onPress: () => setArchiveTarget(null), disabled: archiveBusy },
+          { label: archiveBusy ? '归档中…' : '确认归档', danger: true, disabled: archiveBusy, onPress: () => { if (archiveTarget) void archive(archiveTarget); } },
+        ]} />
+
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  headerActions: { flexDirection: 'row', gap: 4 },
+  headerButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  create: { minHeight: 48, borderRadius: radius.row, borderWidth: 0.5, alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.row, marginHorizontal: 8, marginVertical: 2 },
+  select: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  more: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  choice: { minHeight: 48, borderWidth: 0.5, borderRadius: radius.option, paddingHorizontal: 14, justifyContent: 'center' },
+});

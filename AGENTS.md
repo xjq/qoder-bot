@@ -8,7 +8,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 ## 架构概览
 
-云端是业务数据权威，服务器版保留 Web 前端、QCA Managed API 接入的 Node BFF 与可重建 SQLite 缓存，不采用 Forward identity。当前桌面仍以 Web 和独立 Node BFF 运行，移动仅有原生视觉组件；这些现状不代表目标已实现。
+云端是业务数据权威，服务器版保留 Web 前端、QCA Managed API 接入的 Node BFF 与可重建 SQLite 缓存，不采用 Forward identity。桌面独立客户端以受限 IPC 访问受信任业务层；Android 客户端以 Expo 应用入口和 App 内业务层直连 QCA（合成测试、类型检查与 Release APK 构建通过，Android 16 真机安装及启动闪退修复已核对，完整交互和真实云未验）；iOS 共享移动表现层与业务层但尚未单独实施或验收。三端目标不代表均已通过原生安装与运行。
 
 已确认的跨平台目标是：服务器版保持前后端架构，Windows/macOS 经受限 IPC 使用 Electron 内受信任业务层，Android/iOS 使用 App 内业务层；客户端各自直连 QCA、维护本地缓存与受保护凭据，不依赖服务器版或电脑。共用核心、平台适配与阶段验收见[服务器版与独立客户端架构](docs/plans/2026-11-30-multi-platform-architecture.md)。本轮仅文档，不授权实施、凭据迁移或部署变更；功能定位仍见对应文档和各端开发说明。
 
@@ -71,7 +71,7 @@ qoder-bot/
 │   ├── src/                主进程、preload、静态服务与后端管理
 │   ├── scripts/            桌面运行时准备脚本
 │   └── test/               运行层、包内后端及 GUI 烟测
-├── mobile/                 原生视觉组件，非完整应用入口或传输层
+├── mobile/                 Expo 移动客户端（Android 已接入业务层；iOS 共享表现层）
 │   ├── src/                原生组件、屏幕、视觉数据与组件测试
 │   └── visual/             移动视觉来源记录
 ├── scripts/                根级脚本目录，不作为统一运行入口
@@ -107,7 +107,7 @@ qoder-bot/
 | 默认环境准备 | qoder-bot-env 查找、缺失创建与只读恢复边界 | [2026-11-29-default-environment.md](docs/plans/2026-11-29-default-environment.md) |
 | 异常提示与配置隔离 | 脱敏、revision/changeId、旧回调与写入核对 | [2026-11-29-error-isolation.md](docs/plans/2026-11-29-error-isolation.md) |
 | 桌面端 | Windows/macOS 当前 BFF 链路、目标受限 IPC 与独立平台验收 | [2026-11-29-desktop.md](docs/plans/2026-11-29-desktop.md) |
-| Android/iOS 移动端 | 原生组件、独立接入目标与两平台分别验收 | [2026-11-29-android-ios.md](docs/plans/2026-11-29-android-ios.md) |
+| Android/iOS 移动端 | App 内业务层、原生适配、[本机编译与排障经验](docs/plans/2026-11-29-android-ios.md#android-本机编译与排障经验2026-12-02)及两平台分别验收 | [2026-11-29-android-ios.md](docs/plans/2026-11-29-android-ios.md) |
 | 本地运行与 Docker | 代理、SSE、server-only 缓存卷及部署验收 | [2026-11-29-local-docker.md](docs/plans/2026-11-29-local-docker.md) |
 
 ## 参考依据

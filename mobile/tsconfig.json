@@ -7,5 +7,5 @@
     "noEmit": true,
     "types": ["jest", "react"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.js"]
+  "include": ["App.tsx", "src/**/*.ts", "src/**/*.tsx", "src/**/*.js"]
 }

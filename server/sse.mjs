@@ -46,7 +46,7 @@ export async function proxySessionStream(req, res, client, sessionId, cursor, { 
     let safe = asAppError(error);
     if (!res.headersSent && !disconnected) { res.removeHeader('Content-Type'); throw safe; }
     if (!disconnected && !res.destroyed && !res.writableEnded) {
-      safe = req.app.locals.runtime.handleError(context, safe);
+      safe = await req.app.locals.runtime.handleError(context, safe);
       try { await writeSse(res, { type: 'error', sessionId, ...errorEnvelope(safe) }); } catch { /* Closed transport. */ }
     }
   } finally {
