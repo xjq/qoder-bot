@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "QoderBot",
+    "slug": "qoder-bot",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "qoderbot",
+    "userInterfaceStyle": "automatic",
+    "assetBundlePatterns": ["**/*"],
+    "android": {
+      "package": "com.qoderbot.mobile"
+    },
+    "plugins": [
+      ["expo-secure-store", { "configureAndroidBackup": true }],
+      "expo-sqlite"
+    ]
+  }
+}

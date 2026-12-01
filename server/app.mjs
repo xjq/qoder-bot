@@ -53,7 +53,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins,
   app.use('/api/bots', createBotsRouter({ business, botService, sessionService, runtime }));
   app.use('/api/sessions', createSessionsRouter({ business, botService, sessionService }));
   app.use((req, res) => res.status(404).json(errorEnvelope(new AppError('INVALID_INPUT'))));
-  app.use((error, req, res, next) => {
+  app.use(async (error, req, res, next) => {
     if (res.headersSent) { res.end(); return; }
     let safe = asAppError(error);
     if (!(error instanceof AppError) && (error.type?.startsWith('entity.') || error.type === 'encoding.unsupported'
@@ -61,7 +61,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins,
       safe = new AppError('INVALID_INPUT');
     }
     if (req.configCandidate && !req.configurationHandled && !req.configCandidate.isCurrent()) safe = new AppError('CONFIG_CHANGED');
-    if (req.context) safe = runtime.handleError(req.context, safe);
+    if (req.context) safe = await runtime.handleError(req.context, safe);
     if (safe.retryAfter) res.set('Retry-After', safe.retryAfter);
     res.status(safe.status).json(errorEnvelope(safe));
   });

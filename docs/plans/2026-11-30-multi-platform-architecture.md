@@ -1,6 +1,6 @@
 # 2026-11-30 服务器版与独立客户端架构
 
-日期：2026-11-30。文档更新：2026-12-01。状态：架构方向已确认；2026-12-01 用户授权 Windows 功能分支实施，共用核心、桌面 IPC 与密文凭据已有源码及模拟测试，未提交或合并。工作区 Low 标签的启动问题已通过固定普通目录运行时解决，真实可见 GUI、DPAPI 与 SQLite 有通过证据；真实云、桌面安装及其它原生平台未验收。
+日期：2026-11-30。文档更新：2026-12-02。Windows 独立客户端已合入主分支，共用核心、桌面 IPC、固定运行时和密文凭据已有源码及验证。Android 已补齐 Expo 入口、App 内业务层与原生适配；130 项移动测试、类型检查和 Release APK 构建通过（debug keystore 签名），已在 Android 16 手机覆盖安装并验证启动闪退修复。可见界面交互、完整云聊天及其它原生平台未验；本次用户批准 Android 提交、合并与功能工作树清理，不授权推送或发布。
 
 ## 1. 决策与范围
 
@@ -26,8 +26,8 @@
 | 服务器版 Web | React/Vite 经 HTTP/SSE 访问 Node BFF；Docker 中 nginx 转发 `/api` | 保留该前后端架构与现有 HTTP/SSE 行为 | BFF 管理的 SQLite；容器仍仅 server 挂载缓存卷 |
 | Windows | 功能分支使用 Electron 内可信业务、固定 IPC 和只提供静态资源的服务；已构建目录包，普通目录同字节包的可见 GUI 启动通过 | Electron 界面经受限 IPC 访问 App 内受信任业务层，由其访问 QCA | 应用 `userData/client-v1/cache/pats` 下的 SQLite |
 | macOS | 共用桌面源码已改为 IPC；未构建或运行 macOS，不能使用 Windows 证据替代 | 与 Windows 共用逻辑，独立适配运行时、凭据与签名 | 目标为应用私有数据目录；平台行为未验收 |
-| Android | Expo/React Native 受控视觉组件，无完整 App 入口、业务接入或本地数据库 | 原生界面调用 App 内业务层，经原生网络访问 QCA | App 私有数据目录中的 SQLite |
-| iOS | 与 Android 共用移动表现层，尚无独立应用链路 | 同一移动业务层，独立适配 iOS 生命周期、凭据、签名 | App 私有数据目录中的 SQLite |
+| Android | 已有 Expo 入口、App 内业务层与原生适配；130 项测试、类型检查和 Release APK 构建通过，Android 16 真机覆盖安装与启动闪退修复已核对；完整界面与云聊天未验 | 原生界面调用 App 内业务层，经原生网络访问 QCA | App 私有数据目录中的 SQLite（`expo-sqlite`，PAT 命名空间） |
+| iOS | 与 Android 共用移动表现层和业务层源码，尚无独立应用链路或验收 | 同一移动业务层，独立适配 iOS 生命周期、凭据、签名 | App 私有数据目录中的 SQLite |
 
 服务器版依赖与装配见[server/package.json](../../server/package.json)、[app.mjs](../../server/app.mjs)和[共用 runtime](../../server/runtime.mjs)；桌面启动见[main.mjs](../../desktop/src/main.mjs)、[桌面 runtime](../../desktop/src/runtime.mjs)及[IPC](../../desktop/src/ipc.mjs)；移动现状见[mobile/package.json](../../mobile/package.json)。源码接入不等于各平台完成验收。
 
@@ -43,7 +43,7 @@
 - 云资源/消息归一化、完整事件 ID、增量与最终消息处理、恢复游标、去重和缓存准入。
 - 操作 ID、revision/changeId、缓存 generation、资源归档与在途操作守卫；错误脱敏、缓存告警及限流处理。
 
-共用纯业务入口为[server/runtime.mjs](../../server/runtime.mjs)，流解析和订阅循环为[server/stream.mjs](../../server/stream.mjs)，复用 Bot/Session/sync/QCA/config 与格式/默认值模块。模块实体保持在 `server/` 内以兼容现有 Docker `*.mjs` 构建上下文；纯核心测试禁止其导入 Node 或 HTTP 适配。业务缓存和服务器明文凭据仍是独立 Node 适配，移动异步存储适配尚未实现。
+共用纯业务入口为[server/runtime.mjs](../../server/runtime.mjs)，流解析和订阅循环为[server/stream.mjs](../../server/stream.mjs)，复用 Bot/Session/sync/QCA/config 与格式/默认值模块。模块实体保持在 `server/` 内以兼容现有 Docker `*.mjs` 构建上下文；纯核心测试禁止其导入 Node 或 HTTP 适配。2026-12-01 起凭据适配接口允许返回 Promise（Node/桌面同步实现行为不变），业务缓存投影抽取为纯 [cache-shape.mjs](../../server/cache-shape.mjs)；移动端由 [sqlite-cache.ts](../../mobile/src/business/sqlite-cache.ts) 与 [credentials.ts](../../mobile/src/business/credentials.ts) 提供 `expo-sqlite`/`expo-secure-store` 适配，`expo-secure-store` 的异步删除是核心改为异步凭据接口的原因。
 
 ### 3.2 平台职责
 
@@ -163,7 +163,9 @@ PAT 采用 `expo-secure-store`，Android/iOS 使用各自系统保护机制。�
 
 ## 9. 本轮文档检查与证据边界
 
-2026-11-30 文档轮只核对架构。2026-12-01 Windows 功能分支已运行服务器/Web/桌面自动测试、模拟 IPC 整链路聊天、目录包构建及包内 Electron Node 模式检查；早期 Windows 原生失败已定位并通过普通目录运行时修复，真实可见 GUI、系统加密和 SQLite 检查通过；固定缓存、测试命令及生成证据在桌面功能文档记录。未安装、未签名或发布，未访问真实云，未运行 Docker、macOS 或移动真机。后续构建和测试结果以桌面功能文档的实际记录为准，不将这些证据等同完整平台验收。
+2026-11-30 文档轮只核对架构。2026-12-01 Windows 功能分支已运行服务器/Web/桌面自动测试、模拟 IPC 整链路聊天、目录包构建及包内 Electron Node 模式检查；早期 Windows 原生失败已定位并通过普通目录运行时修复，真实可见 GUI、系统加密和 SQLite 检查通过；固定缓存、测试命令及生成证据在桌面功能文档记录。未安装、未签名或发布，未访问真实云，未运行 Docker、macOS 或移动真机。
+
+2026-12-01 Android 功能分支运行了移动 127 项 jest 合成测试、TypeScript 检查和 `expo export --platform android --no-bytecode`（792 模块、1.3 MB JS）；Hermes 字节码生成因 Windows 临时目录写入权限被拒绝，未绕过。随后安装了 JDK 17/Android SDK 并执行 `expo prebuild` 与 Gradle `assembleRelease`，产物为 `mobile/build/android/QoderBot-0.1.0-release.apk`（debug keystore 签名，含 Hermes 字节码与四种 ABI），已通过 `apksigner`/`aapt2` 静态校验；未安装到设备，未读写真实用户凭据/缓存，未访问真实云。合成适配测试、JS 打包与 APK 构建均不等于 Android 原生验收，iOS 未运行。
 
 以下参考仅支持方案选型，具体接口仍须按实际安装版本核验；Electron 文档查询未提供当前项目版本的精确索引，不能据最新版文档直接采用新 API：
 

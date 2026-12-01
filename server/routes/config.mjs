@@ -12,9 +12,9 @@ export function createConfigRouter({ runtime }) {
     const state = await runtime.configure(normalized, req.configCandidate);
     res.set('X-QoderBot-Revision', state.revision).json(publicState(state));
   });
-  router.delete('/', (req, res) => {
+  router.delete('/', async (req, res) => {
     req.configurationHandled = true;
-    const state = runtime.disconnect(req.configCandidate);
+    const state = await runtime.disconnect(req.configCandidate);
     res.set('X-QoderBot-Revision', state.revision).status(204).end();
   });
   return router;

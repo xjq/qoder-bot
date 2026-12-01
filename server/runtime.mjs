@@ -69,14 +69,14 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
         context.cache = cache;
         const sync = await syncMetadata(context.client, cache, { signal: context.signal, isCurrent: context.isCurrent });
         assertCurrent();
-        const state = configStore.activate(candidate.changeId, { pat, cache, sync });
+        const state = await configStore.activate(candidate.changeId, { pat, cache, sync });
         activated = true;
         return state;
       } catch (error) {
         if (closed || !candidate.isCurrent()) throw new AppError('CONFIG_CHANGED');
         if (timedOut) throw new AppError('CLOUD_TIMEOUT');
         if (controller.signal.aborted) throw new AppError('CONFIG_CHANGED');
-        if (restoring && asAppError(error).code === 'PAT_INVALID') configStore.clear();
+        if (restoring && asAppError(error).code === 'PAT_INVALID') await configStore.clear();
         throw asAppError(error);
       } finally {
         clearTimeout(timer); unbind(); controller.abort();
@@ -94,7 +94,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     restorationError = null;
     restoration = (async () => {
       try {
-        const pat = credentials.read();
+        const pat = await credentials.read();
         if (pat) await configure(pat, candidate, { restoring: true });
       } catch (error) {
         if (version === configurationVersion && error.code !== 'CONFIG_CHANGED') restorationError = asAppError(error);
@@ -138,13 +138,13 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     };
     return context;
   };
-  const handleError = (context, error) => {
+  const handleError = async (context, error) => {
     if (!context.isCurrent()) return new AppError('CONFIG_CHANGED');
     let safe = asAppError(error);
     if (safe.code === 'PAT_INVALID') {
       // A failed deletion must not silently restore the rejected saved credential.
       ++configurationVersion; restoration = null; restorationError = null; manualMethod = 'DELETE';
-      try { configStore.clear(); } catch (error) { safe = asAppError(error); }
+      try { await configStore.clear(); } catch (error) { safe = asAppError(error); }
     }
     return safe;
   };
@@ -208,7 +208,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
       try {
         validateObject(input, method === 'configure' ? ['pat'] : []);
         if (signal?.aborted) throw new AppError('CONFIG_CHANGED');
-        const state = method === 'configure' ? await configure(validatePat(input.pat), candidate, { signal }) : disconnect(candidate);
+        const state = method === 'configure' ? await configure(validatePat(input.pat), candidate, { signal }) : await disconnect(candidate);
         return { data: publicState(state), revision: state.revision };
       } catch (error) { throw asAppError(error); }
       finally { candidate.controller.abort(); configStore.finishChange(candidate.changeId); }
@@ -220,7 +220,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
       const data = await waitSignal(Promise.resolve().then(() => executeInContext(method, input, context)), context.signal);
       context.assertCurrent();
       return { data, revision: context.revision, ...(warning ? { cacheWarning: true } : {}) };
-    } catch (error) { throw handleError(context, error); }
+    } catch (error) { throw await handleError(context, error); }
     finally { context.release(); }
   };
   const subscribe = async (sessionId, { cursor, revision, signal, onEvent, onHeartbeat } = {}) => {
@@ -231,15 +231,15 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
       const task = runSessionStream(context.client, sessionId, cursor, { context, botService, sessionService, onEvent, onHeartbeat });
       subscriptions.add(task);
       try { await task; } finally { subscriptions.delete(task); }
-    } catch (error) { throw handleError(context, error); }
+    } catch (error) { throw await handleError(context, error); }
     finally { context.release(); }
   };
   const shutdown = () => {
     if (!shutdownPromise) {
       closed = true; ++configurationVersion; restorationError = null;
-      configStore.clear(undefined, { forget: false });
+      const cleared = configStore.clear(undefined, { forget: false });
       sessionService.shutdown(); botService.shutdown();
-      shutdownPromise = Promise.allSettled([...configurationTasks, ...subscriptions]).then(() => undefined);
+      shutdownPromise = Promise.allSettled([cleared, ...configurationTasks, ...subscriptions]).then(() => undefined);
     }
     return shutdownPromise;
   };

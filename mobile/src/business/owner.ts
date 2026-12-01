@@ -1,0 +1,162 @@
+import * as Crypto from 'expo-crypto';
+import type {
+  BotGroup, BotPage, BotState, ConfigState, CreateBotResult, Envelope, HistoryPage,
+  SendResult, SessionLookup, SessionStart, StreamFrame,
+} from './types';
+
+export interface SubscriptionHandlers {
+  onEvent: (frame: StreamFrame) => boolean | void | Promise<boolean | void>;
+  onHeartbeat?: () => boolean | void | Promise<boolean | void>;
+}
+
+interface RuntimeLike {
+  execute(method: string, input?: Record<string, unknown>, options?: { revision?: string; signal?: AbortSignal }): Promise<Envelope<unknown>>;
+  subscribe(sessionId: string, options: {
+    cursor?: string | null;
+    revision: string;
+    signal: AbortSignal;
+    onEvent: SubscriptionHandlers['onEvent'];
+    onHeartbeat?: SubscriptionHandlers['onHeartbeat'];
+  }): Promise<void>;
+  shutdown(): Promise<void>;
+}
+
+type ConfigListener = (state: ConfigState) => void;
+
+export class BusinessOwner {
+  private readonly runtime: RuntimeLike;
+  private config: ConfigState | null = null;
+  private revision: string | null = null;
+  private readonly configListeners = new Set<ConfigListener>();
+  private subscription: AbortController | null = null;
+  private reconciling: Promise<ConfigState> | null = null;
+
+  constructor(runtime: RuntimeLike) {
+    this.runtime = runtime;
+  }
+
+  get configState() { return this.config; }
+
+  onConfig(listener: ConfigListener) {
+    this.configListeners.add(listener);
+    return () => { this.configListeners.delete(listener); };
+  }
+
+  newOperationId() { return Crypto.randomUUID(); }
+
+  private adopt(state: ConfigState) {
+    const changed = this.config?.revision !== state.revision || this.config?.configured !== state.configured;
+    this.config = state;
+    this.revision = state.revision;
+    if (!changed) return;
+    this.abortSubscription();
+    for (const listener of this.configListeners) listener(state);
+  }
+
+  async init(): Promise<ConfigState> {
+    return this.reconcile();
+  }
+
+  async reconcile(): Promise<ConfigState> {
+    if (!this.reconciling) {
+      this.reconciling = this.runtime.execute('getConfig')
+        .then((result) => { this.adopt(result.data as ConfigState); return this.config as ConfigState; })
+        .finally(() => { this.reconciling = null; });
+    }
+    return this.reconciling;
+  }
+
+  private async run<T>(method: string, input: Record<string, unknown> = {}, { config = false } = {}): Promise<Envelope<T>> {
+    try {
+      const result = await this.runtime.execute(method, input, this.revision ? { revision: this.revision } : {});
+      if (config) {
+        this.adopt(result.data as ConfigState);
+      } else if (result.revision !== this.revision) {
+        this.abortSubscription();
+        this.revision = result.revision;
+        void this.reconcile();
+      }
+      return result as Envelope<T>;
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (code === 'CONFIG_CHANGED' || code === 'PAT_INVALID') {
+        try { await this.reconcile(); } catch { /* The original safe error is returned. */ }
+      }
+      throw error;
+    }
+  }
+
+  configure(pat: string) { return this.run<ConfigState>('configure', { pat }, { config: true }); }
+
+  disconnect() { return this.run<ConfigState>('disconnect', {}, { config: true }); }
+
+  ensureEnvironment() { return this.run<{ environment: { id: string; name: string } }>('ensureEnvironment'); }
+
+  listBots(page?: string) { return this.run<BotPage>('listBots', page ? { page } : {}); }
+
+  createBot(name: string, avatar: { shape: string; color: string }, system: string, operationId: string) {
+    return this.run<CreateBotResult>('createBot', { name, avatar, system, operationId });
+  }
+
+  getBot(botId: string) { return this.run<BotState>('getBot', { botId }); }
+
+  renameBot(botId: string, name: string) { return this.run<{ bot: BotState['bot'] }>('renameBot', { botId, name }); }
+
+  checkBotName(botId: string, name: string) {
+    return this.run<{ bot: BotState['bot']; confirmed: boolean; archived: boolean }>('checkBotName', { botId, name });
+  }
+
+  moveBot(botId: string, group: BotGroup | null) {
+    return this.run<{ bot: BotState['bot'] }>('moveBot', { botId, group });
+  }
+
+  checkBotGroup(botId: string, group: BotGroup | null) {
+    return this.run<{ bot: BotState['bot']; confirmed: boolean; archived: boolean }>('checkBotGroup', { botId, group });
+  }
+
+  archiveBot(botId: string) { return this.run<{ botId: string; archived: boolean }>('archiveBot', { botId }); }
+
+  findSession(botId: string) { return this.run<SessionLookup>('findSession', { botId }); }
+
+  startSession(botId: string) { return this.run<SessionStart>('startSession', { botId }); }
+
+  getSession(sessionId: string) { return this.run<{ session: HistoryPage['session'] }>('getSession', { sessionId }); }
+
+  getHistory(sessionId: string, page?: string) {
+    return this.run<HistoryPage>('getHistory', page ? { sessionId, page } : { sessionId });
+  }
+
+  sendMessage(sessionId: string, text: string) { return this.run<SendResult>('sendMessage', { sessionId, text }); }
+
+  cancelSession(sessionId: string) { return this.run<{ status: string }>('cancelSession', { sessionId }); }
+
+  abortSubscription() {
+    this.subscription?.abort();
+    this.subscription = null;
+  }
+
+  async subscribeSession(sessionId: string, cursor: string | null, handlers: SubscriptionHandlers) {
+    if (!this.revision) throw Object.assign(new Error('PAT_REQUIRED'), { code: 'PAT_REQUIRED' });
+    this.abortSubscription();
+    const controller = new AbortController();
+    this.subscription = controller;
+    const revision = this.revision;
+    try {
+      await this.runtime.subscribe(sessionId, {
+        cursor,
+        revision,
+        signal: controller.signal,
+        onEvent: (frame) => controller.signal.aborted ? false : handlers.onEvent(frame),
+        onHeartbeat: handlers.onHeartbeat,
+      });
+      if (controller.signal.aborted) throw Object.assign(new Error('CONFIG_CHANGED'), { code: 'CONFIG_CHANGED' });
+    } finally {
+      if (this.subscription === controller) this.subscription = null;
+    }
+  }
+
+  async shutdown() {
+    this.abortSubscription();
+    await this.runtime.shutdown();
+  }
+}

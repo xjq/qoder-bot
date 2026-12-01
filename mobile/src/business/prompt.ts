@@ -1,0 +1,1 @@
+export { BOT_SYSTEM_TEMPLATE, buildSystemPrompt } from '../../../web/src/bot-prompt.js';

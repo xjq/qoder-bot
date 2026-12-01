@@ -1,0 +1,118 @@
+import { AppError } from './errors.mjs';
+import { SHAPES, COLORS, normalizeBotGroup } from './bot-format.mjs';
+
+export const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+export function string(value) {
+  if (typeof value !== 'string' || !value) throw new AppError('CACHE_ERROR');
+  return value;
+}
+export function projectBot(value) {
+  if (!object(value) || typeof value.name !== 'string') throw new AppError('CACHE_ERROR');
+  const avatar = value.avatar;
+  return { id: string(value.id), name: value.name,
+    avatar: object(avatar) && SHAPES.includes(avatar.shape) && COLORS.includes(avatar.color)
+      ? { shape: avatar.shape, color: avatar.color } : { shape: 'star', color: 'blue' },
+    group: normalizeBotGroup(value.group), ...(value.welcomeEnabled === true ? { welcomeEnabled: true } : {}) };
+}
+export function projectSession(value) {
+  if (!object(value)) throw new AppError('CACHE_ERROR');
+  const status = value.status === 'idle' ? 'idle'
+    : ['running', 'rescheduling'].includes(value.status) ? 'running' : 'unavailable';
+  const welcome = value.welcome;
+  if (welcome !== undefined && (!object(welcome) || !['pending', 'unknown', 'sent'].includes(welcome.status)
+    || (welcome.status === 'sent' ? typeof welcome.messageId !== 'string' || !welcome.messageId : welcome.messageId !== null))) {
+    throw new AppError('CACHE_ERROR');
+  }
+  return { id: string(value.id), botId: string(value.botId), environmentId: string(value.environmentId),
+    status, archived: value.archived === true,
+    ...(welcome ? { welcome: { status: welcome.status, messageId: welcome.messageId } } : {}) };
+}
+export function projectMessage(value) {
+  if (!object(value) || !['user', 'assistant'].includes(value.role) || typeof value.text !== 'string') {
+    throw new AppError('CACHE_ERROR');
+  }
+  return { id: string(value.id), sessionId: string(value.sessionId), role: value.role, text: value.text,
+    images: Array.isArray(value.images) ? value.images.map(image => ({
+      mediaType: typeof image?.mediaType === 'string' ? image.mediaType : null,
+      sizeBytes: Number.isSafeInteger(image?.sizeBytes) ? image.sizeBytes : null,
+      data: null,
+    })) : [],
+    createdAt: typeof value.createdAt === 'string' ? value.createdAt : null };
+}
+function nullableString(value) {
+  if (value !== null && typeof value !== 'string') throw new AppError('CACHE_ERROR');
+  return value;
+}
+function boolean(value) {
+  if (typeof value !== 'boolean') throw new AppError('CACHE_ERROR');
+  return value;
+}
+// Pages accept normalized resources, never raw objects repaired into a different shape.
+function projectPageBot(value) {
+  if (!object(value) || !object(value.avatar)
+    || !SHAPES.includes(value.avatar.shape) || !COLORS.includes(value.avatar.color)) {
+    throw new AppError('CACHE_ERROR');
+  }
+  return projectBot(value);
+}
+function projectPageSession(value) {
+  if (!object(value) || !['idle', 'running', 'unavailable'].includes(value.status)) {
+    throw new AppError('CACHE_ERROR');
+  }
+  boolean(value.archived);
+  return projectSession(value);
+}
+function projectPageMessage(value) {
+  if (!object(value)) throw new AppError('CACHE_ERROR');
+  nullableString(value.createdAt);
+  return projectMessage(value);
+}
+function projectItems(value) {
+  if (!Array.isArray(value)) throw new AppError('CACHE_ERROR');
+  return Array.from(value, (item) => {
+    if (!object(item)) throw new AppError('CACHE_ERROR');
+    if (Object.hasOwn(item, 'sessionId') && Object.hasOwn(item, 'role')) return projectPageMessage(item);
+    if (Object.hasOwn(item, 'botId') && Object.hasOwn(item, 'environmentId')) return projectPageSession(item);
+    if (Object.hasOwn(item, 'avatar')) return projectPageBot(item);
+    throw new AppError('CACHE_ERROR');
+  });
+}
+function projectEnvironment(value) {
+  if (!object(value)) throw new AppError('CACHE_ERROR');
+  return { id: string(value.id), name: string(value.name) };
+}
+function projectCache(value) {
+  if (!object(value) || !['cloud', 'cache'].includes(value.source)) throw new AppError('CACHE_ERROR');
+  return { source: value.source, syncedAt: nullableString(value.syncedAt), stale: boolean(value.stale) };
+}
+function projectCursor(value) {
+  if (typeof value === 'string') return value;
+  if (!object(value) || typeof value.eventId !== 'string') throw new AppError('CACHE_ERROR');
+  return { eventId: value.eventId };
+}
+const PAGE_PROJECTORS = {
+  items: projectItems,
+  nextPage: nullableString,
+  latestEventId: nullableString,
+  session: (value) => value === null ? null : projectPageSession(value),
+  bot: projectPageBot,
+  environment: projectEnvironment,
+  cache: projectCache,
+  cursor: projectCursor,
+  sessionId: string,
+  botId: string,
+  archived: boolean,
+  status: (value) => {
+    if (value !== 'canceling') throw new AppError('CACHE_ERROR');
+    return value;
+  },
+  userMessage: projectPageMessage,
+};
+export function projectPage(value) {
+  if (!object(value)) throw new AppError('CACHE_ERROR');
+  const result = {};
+  for (const [field, project] of Object.entries(PAGE_PROJECTORS)) {
+    if (Object.hasOwn(value, field)) result[field] = project(value[field]);
+  }
+  return result;
+}

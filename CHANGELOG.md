@@ -10,6 +10,16 @@
 
 ## 已提交
 
+### 2026-12-02 — 实现 Android 独立客户端并固化编译与启动排障经验
+
+- 补齐 Expo 应用入口、配置/首页/聊天与 Bot 管理界面，App 内业务层复用 server 纯核心，注入 expo/fetch、expo-sqlite、expo-secure-store 与密码学能力，不依赖电脑或服务器版 BFF；不新增移动附件、推送或后台保活。
+- 共享核心支持异步凭据写入/删除并串行化候选写入，操作前后检查配置代次；抽取 cache-shape 纯缓存投影，Node/移动适配共用白名单，服务器路由/SSE 和桌面打包白名单同步适配，不改变 HTTP/SSE 契约。
+- 修复真机启动闪退：启动状态文本的 accessibilityRole=status 在 Android 原生 RCTText 被拒绝，改为 text + accessibilityLiveRegion=polite；新增等待、未配置与脱敏失败/重试入口回归，修复前两个断言失败、修复后通过。
+- 将工具链版本核验、Gradle ZIP 官方哈希比对与镜像下载、Maven TLS 等待诊断、Ninja 1.10 长路径缺陷、禁止把 tail 的退出码当构建结果、限定本任务进程清理、APK 签名与当前 PID 崩溃检查写入移动功能文档，并由前端开发文档链接。生成工程、依赖、工具链、测试签名材料和安装包不入 Git。
+- 验证：显式 Node 24.22.3；server 438/438、web 407/407 与 build、desktop 111/111、mobile 130/130 与 typecheck 通过。Release 构建成功，apksigner V2 校验通过；修复包已在 Android 16 手机 install -r 保留数据覆盖安装，冷启动/再次打开进程存活且无新原生崩溃。
+- 产物：mobile/build/android/QoderBot-0.1.0-startup-fix.apk，SHA-256 35103e8c96b6832d8a2fb7f5c3afe7a9dbe261035a085c4148624badc1150535；清理工作树前复制到主工作区忽略的同一相对路径，原包、测试 keystore 与构建日志亦保留作本地对照。
+- 边界：ADB 模拟输入被手机系统拒绝，通知栏遮挡期间未采应用截图，可见配置页/键盘交互仍待手动核对；完整真实云聊天、网络/后台/杀进程恢复、iOS、Docker 和正式签名/发布未验，不将安装包或启动通过当全部平台验收。已有 Web 视觉基线缺口未补。本次用户明确批准提交、合并 master 和清理 feat/android-client；不推送，不提交或覆盖主工作区已有参考资产改动。
+
 ### 2026-12-01 — 文件上传：图片随消息渲染与通用文件上传挂载
 
 - 契约 v10：`POST /api/sessions/:id/messages` 统一 multipart/form-data（text + image ≤4 张 PNG/JPEG/WebP/GIF ≤7.5MB + file ≤5 个文本/二进制白名单 ≤20MB，总量 ≤100MB）；Message 新增 `images:[{mediaType,sizeBytes,data}]`，SSE complete 的 data 恒 null、前端按索引合并保留真图；新错误码 FILE_TOO_LARGE(413)/FILE_TYPE_UNSUPPORTED(415)/FILE_TOOLS_UNAVAILABLE(409)。

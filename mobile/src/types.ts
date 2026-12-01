@@ -7,6 +7,7 @@ export interface Message {
   sessionId: Id;
   role: 'user' | 'assistant';
   text: string;
-  createdAt: string;
+  createdAt: string | null;
   streaming?: boolean;
+  interrupted?: boolean;
 }

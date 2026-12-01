@@ -20,6 +20,7 @@ test('Windows目录包保留独立IPC业务与许可，不包含HTTP BFF或外�
   assert.ok(files.includes('/desktop/src/preload.cjs'));
   assert.ok(files.includes('/server/runtime.mjs'));
   assert.ok(files.includes('/server/cache-store.mjs'));
+  assert.ok(files.includes('/server/cache-shape.mjs'));
   assert.equal(files.some(path => /(?:server\/server\.mjs|desktop\/src\/backend\.mjs|express|config\.sqlite|\.env(?:$|\/))/.test(path)), false);
   assert.equal(await exists(join(resources, 'runtime/node.exe')), false);
   assert.equal(await exists(join(resources, 'server/server.mjs')), false);
