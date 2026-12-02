@@ -10,6 +10,20 @@
 
 ## 已提交
 
+### 2026-12-02 — 合并 Android 工作流 tools 包修复
+
+- 经用户明确批准，将 fix/android-workflow-tools（修复提交 c0dfca7）合入 master；差异仅 android-package.yml 的 setup-android packages 配置与变更日志。
+- 验证沿用修复提交：YAML 与根因双重核实；修复后真实 CI 全链路待重跑 Android Package 验证。
+- 本次用户明确批准提交、合并与推送 origin/master；修复工作树与分支保留，清理须另行授权。
+
+### 2026-12-02 — 修复 Android 工作流 setup-android 安装已下架 tools 包失败
+
+- 根因：android-actions/setup-android@v3 默认 packages 为 tools platform-tools，legacy tools 包已被 Google 下架；首次真实运行 23 秒失败于 SDK 安装步（日志 Failed to find package 'tools'、sdkmanager exit 1），与 Gradle/签名逻辑无关。本机 sdkmanager 对同一仓库源列表核实无 tools、platform-tools 与 cmdline-tools 仍在。
+- 修复：android-package.yml 给 setup-android 传 packages 空串跳过废弃默认包，许可接受保留，所需 SDK 包仍由后续 sdkmanager 步骤精确安装；附原因注释。
+- 验证：YAML 解析通过、packages 输入空串确认；根因经 CI 日志与本机仓库列表双重证实。
+- 未验证：修复后真实 CI 全链路（Gradle/NDK/签名/指纹核对）尚未跑过，首次运行失败过早、后续步骤未被检验；推送重跑后继续跟进。
+- 本次用户明确批准提交、合并 master 并推送远端。
+
 ### 2026-12-02 — 合并桌面安装包 attachments 缺失修复
 
 - 经用户明确批准，将 fix/desktop-package-attachments（修复提交 e36689e）合入 master；差异为打包白名单、闭包回归测试与变更日志，不改业务行为与 HTTP/SSE 契约。
