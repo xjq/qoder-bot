@@ -15,7 +15,7 @@ mkdirSync(join(business, 'server'), { recursive: true });
 cpSync(join(web, 'dist'), frontend, { recursive: true });
 cpSync(join(web, 'licenses'), join(frontend, 'licenses'), { recursive: true });
 copyFileSync(join(web, 'THIRD_PARTY_NOTICES.txt'), join(frontend, 'THIRD_PARTY_NOTICES.txt'));
-for (const name of ['bot-defaults', 'bot-format', 'bot-service', 'cache-shape', 'config-store', 'environment-service', 'errors',
+for (const name of ['attachments', 'bot-defaults', 'bot-format', 'bot-service', 'cache-shape', 'config-store', 'environment-service', 'errors',
   'qca-client', 'session-service', 'sync-service', 'runtime', 'stream', 'validation', 'cache-store']) {
   copyFileSync(join(workspace, 'server', `${name}.mjs`), join(business, 'server', `${name}.mjs`));
 }

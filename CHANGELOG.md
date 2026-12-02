@@ -10,6 +10,14 @@
 
 ## 已提交
 
+### 2026-12-02 — 修复桌面安装包缺 attachments 模块导致启动失败
+
+- 根因：文件上传合入后 session-service.mjs 新增对 attachments.mjs 的导入，但 prepare-runtime.mjs 的模块复制白名单未同步，安装包 app.asar 缺该文件，主进程业务层初始化 ERR_MODULE_NOT_FOUND，被 main.mjs 通用 catch 报为"检查应用文件和 8080 端口"弹窗；开发态整目录加载不受影响，故仅安装态坏。已用包内 exe 导入复现（修复前 ERR_MODULE_NOT_FOUND，修复后 ASAR IMPORT OK），并核实 8080 端口空闲、与 CI 环境无关（本机同源码打包同样复现）。
+- 修复：白名单补 attachments（其仅依赖已在白名单的 errors.mjs，闭包完整）；build.test.mjs 新增"白名单覆盖共用核心相对导入闭包"回归测试（对真实 server 源码递归遍历相对导入，断言可达集合含于白名单；修复前确认失败、修复后通过），fixture 模块列表同步。
+- 验证：桌面全量 112/112（含新增回归）、test:runtime 1/1、test:package 1/1、test:startup 1/1（修复后目录包真实启动到安全配置门禁）、NSIS 重打包产出新安装包、asar 内 session-service 导入通过。
+- 未验证：新 CI 安装包用户侧覆盖安装与完整交互；需推送后重跑 Windows Package 工作流出新包。
+- 本次用户明确批准提交、合并 master 并推送远端。
+
 ### 2026-12-02 — 合并 Android 打包工作流功能分支
 
 - 经用户明确批准，将 feat/android-package-action（功能提交 200ebb2）合入 master；合并差异仅 `.github/workflows/android-package.yml` 与 CHANGELOG.md，不改 server/web/desktop/mobile 任何源码，无受影响模块需要重跑测试。
