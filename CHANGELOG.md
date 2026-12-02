@@ -10,6 +10,20 @@
 
 ## 已提交
 
+### 2026-12-03 — 合并 Android 工作流证书指纹格式修复
+
+- 经用户明确批准，将 fix/android-cert-grep（修复提交 80f52f0）合入 master；差异仅 android-package.yml 的指纹 grep 模式与变更日志。
+- 验证沿用修复提交：YAML 与真实 apksigner 输出的新旧模式模拟（旧失败/新通过）；重跑通过后 artifact 上传与用户侧覆盖安装待验收。
+- 本次用户明确批准提交、合并、推送 origin/master 并重跑工作流；修复工作树与分支保留，清理须另行授权。
+
+### 2026-12-03 — 修复 Android 工作流证书指纹核对的 hex 格式
+
+- 根因：第三次真实运行构建/NDK/签名全部成功，APK 证书即预期测试证书；但 apksigner --print-certs 输出无冒号连续 hex（fac61745…），校验步 grep 误用冒号分隔格式，误报证书不匹配而失败。属工作流校验字符串格式 bug，非包问题。
+- 修复：android-package.yml 指纹 grep 模式改为无冒号 hex fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c。
+- 验证：YAML 解析通过；本机测试包真实 apksigner 输出模拟旧模式 exit 1（复现误报）、新模式 exit 0（核对通过）。
+- 未验证：修复后重跑的最终 artifact 上传与用户侧覆盖安装。
+- 本次用户明确批准提交、合并 master、推送并重跑工作流。
+
 ### 2026-12-02 — 合并 Android 工作流 platform 包号修复
 
 - 经用户明确批准，将 fix/android-platform-id（修复提交 1ffa8fa）合入 master；差异仅 android-package.yml 的 platform 包 ID 与变更日志。
