@@ -10,6 +10,20 @@
 
 ## 已提交
 
+### 2026-12-02 — 合并 Android 工作流 platform 包号修复
+
+- 经用户明确批准，将 fix/android-platform-id（修复提交 1ffa8fa）合入 master；差异仅 android-package.yml 的 platform 包 ID 与变更日志。
+- 验证沿用修复提交：YAML 与四个包 ID 官方仓库可用性核实；修复后真实 CI 全链路待重跑检验。
+- 本次用户明确批准提交、合并、推送 origin/master 并重跑工作流；修复工作树与分支保留，清理须另行授权。
+
+### 2026-12-02 — 修复 Android 工作流 platform 包号为 android-37.0
+
+- 根因：Google 仓库新版 platform 包号带次版本后缀，仅存在 platforms;android-37.0，旧式 platforms;android-37 已下架；第二次真实运行失败于 Install SDK packages（Failed to find package 'platforms;android-37'）。本机 sdkmanager 列表与已安装目录（仅 android-37.0）双重证实，本地 Release 构建一直使用 android-37.0；其余三个包 ID（build-tools;37.0.0、ndk;27.1.12297006、cmake;3.22.1）CI 与本机均识别正常。
+- 修复：android-package.yml 安装行 platform ID 改为 platforms;android-37.0，附原因注释。
+- 验证：YAML 解析通过；四个包 ID 均在本机对官方仓库列表中确认可用。
+- 未验证：修复后真实 CI 全链路（Gradle/NDK/签名/指纹核对）待重跑检验。
+- 本次用户明确批准提交、合并 master、推送并重跑工作流。
+
 ### 2026-12-02 — 合并 Android 工作流 tools 包修复
 
 - 经用户明确批准，将 fix/android-workflow-tools（修复提交 c0dfca7）合入 master；差异仅 android-package.yml 的 setup-android packages 配置与变更日志。
