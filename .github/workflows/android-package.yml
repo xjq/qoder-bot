@@ -39,7 +39,8 @@ jobs:
           # 默认 packages 含已被 Google 下架的 legacy "tools"，安装必失败；所需包由下一步精确安装
           packages: ''
       - name: Install SDK packages
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+        # 新版 platform 包号带次版本后缀（android-37.0），旧式 android-37 已不存在
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
       - name: Install mobile dependencies
         run: npm --prefix mobile ci
       - name: Generate Android project
