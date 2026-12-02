@@ -1,6 +1,28 @@
 const failure = (code = 'CLOUD_ERROR', status = 502, retryable = false) => Object.assign(new Error('桌面业务连接失败'), { code, status, retryable });
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const aborted = () => new DOMException('本地请求已取消', 'AbortError');
+const CHUNK_SIZE = 1024 * 1024;
+
+// Attachments cross IPC as ordered raw-byte chunks; the main process reassembles and enforces limits.
+async function stageAttachments(bridge, parts, requestId, revision, signal) {
+  if (typeof bridge.stageAttachment !== 'function') throw failure();
+  let attachmentIndex = 0;
+  for (const { kind, blob } of parts) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const name = typeof blob.name === 'string' && blob.name ? blob.name : 'attachment';
+    const mimeType = typeof blob.type === 'string' ? blob.type : '';
+    const chunks = Math.max(1, Math.ceil(bytes.byteLength / CHUNK_SIZE));
+    for (let chunkIndex = 0; chunkIndex < chunks; chunkIndex++) {
+      if (signal?.aborted) throw aborted();
+      const result = await bridge.stageAttachment({
+        kind, attachmentIndex, chunkIndex, name, mimeType,
+        bytes: bytes.subarray(chunkIndex * CHUNK_SIZE, (chunkIndex + 1) * CHUNK_SIZE),
+      }, { requestId, revision });
+      if (result?.ok !== true) throw failure(result?.error?.code, result?.status, result?.error?.retryable);
+    }
+    attachmentIndex++;
+  }
+}
 
 function operationFor(url, method, body) {
   const parts = url.pathname.split('/').slice(2).map(decodeURIComponent);
@@ -42,15 +64,29 @@ function operationFor(url, method, body) {
 
 export async function requestDesktop(url, { method, body, signal, revision }) {
   if (signal?.aborted) throw aborted();
+  let attachmentParts = null;
   if (typeof FormData !== 'undefined' && body instanceof FormData) {
-    // Desktop IPC carries text only for now; attachments are a follow-up feature.
-    if (body.getAll('image').length || body.getAll('file').length) throw failure('INVALID_INPUT', 400);
+    const images = body.getAll('image');
+    const files = body.getAll('file');
+    if (images.length || files.length) {
+      attachmentParts = [...images.map(blob => ({ kind: 'image', blob })), ...files.map(blob => ({ kind: 'file', blob }))];
+    }
     body = { text: String(body.get('text') ?? '') };
   }
   const [operation, input] = operationFor(url, method.toUpperCase(), body);
   const bridge = globalThis.qoderbot;
   if (typeof bridge?.[operation] !== 'function') throw failure();
   const requestId = crypto.randomUUID();
+  if (attachmentParts) {
+    if (operation !== 'sendMessage') throw failure('INVALID_INPUT', 400);
+    try {
+      await stageAttachments(bridge, attachmentParts, requestId, revision, signal);
+      if (signal?.aborted) throw aborted();
+    } catch (error) {
+      void Promise.resolve(bridge.abort?.({ requestId })).catch(() => {});
+      throw error;
+    }
+  }
   return new Promise((resolve, reject) => {
     const abort = () => {
       reject(aborted());

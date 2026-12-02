@@ -1,4 +1,5 @@
 import { AppError, asAppError, errorEnvelope } from '../../server/errors.mjs';
+import { IMAGE_MAX, FILE_MAX, TOTAL_MAX } from '../../server/attachments.mjs';
 
 const BUSINESS = Object.freeze({
   getConfig: [], configure: ['pat'], disconnect: [], listBots: ['page'],
@@ -12,6 +13,9 @@ const BUSINESS = Object.freeze({
 const CONFIG = new Set(['getConfig', 'configure', 'disconnect']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FRAME_LIMIT = 1024 * 1024;
+const CHUNK_MAX = FRAME_LIMIT;
+const STAGING_MAX = 32;
+const STAGING_TIMEOUT = 120000;
 const ACK_TIMEOUT = 30000;
 const PRIVATE_KEYS = /^(?:pat|authorization|token|accessToken|refreshToken|fingerprint|credentials?|headers|raw|rawResponse|description|sql|databasePath|userData|__proto__|constructor|prototype)$/i;
 
@@ -137,17 +141,40 @@ function localWait(promise, signal) {
   return Promise.race([promise, aborted]).finally(() => signal.removeEventListener('abort', cancel));
 }
 
-export function installBusinessIpc({ ipcMain, runtime, getWindow, origin }) {
+export function installBusinessIpc({ ipcMain, runtime, getWindow, origin, stagingTimeout = STAGING_TIMEOUT }) {
   const parsed = new URL(origin);
   if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || !parsed.port || parsed.origin !== origin) throw new AppError('FORBIDDEN_ORIGIN');
   const requests = new Map();
   const subscriptions = new Map();
+  const staging = new Map();
   const requestIds = new Set();
   const subscriptionIds = new Set();
   const channels = [];
   let owner;
   let closed = false;
   let currentRevision;
+  let stagedBytes = 0;
+
+  function dropStaging(requestId) {
+    const entry = staging.get(requestId);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    stagedBytes -= entry.total;
+    staging.delete(requestId);
+  }
+  function takeStaging(candidate, requestId, input) {
+    const entry = staging.get(requestId);
+    if (!entry) return input;
+    if (entry.owner !== candidate) invalid();
+    dropStaging(requestId);
+    const images = [], files = [];
+    for (const [, part] of [...entry.parts.entries()].sort((a, b) => a[0] - b[0])) {
+      const buffer = Buffer.concat(part.chunks);
+      if (part.kind === 'image') images.push({ buffer, filename: part.name });
+      else files.push({ buffer, filename: part.name, mimeType: part.mimeType });
+    }
+    return { ...input, images, files };
+  }
 
   function usable(candidate) {
     try {
@@ -170,6 +197,7 @@ export function installBusinessIpc({ ipcMain, runtime, getWindow, origin }) {
     if (!candidate?.active) return;
     candidate.active = false;
     for (const request of requests.values()) if (request.owner === candidate) request.controller.abort();
+    for (const [requestId, entry] of staging) if (entry.owner === candidate) dropStaging(requestId);
     for (const stream of subscriptions.values()) if (stream.owner === candidate) endStream(stream, failure(new AppError('CONFIG_CHANGED')), false);
     for (const [emitter, event, listener] of candidate.listeners) emitter.removeListener(event, listener);
     candidate.listeners.length = 0;
@@ -224,6 +252,7 @@ export function installBusinessIpc({ ipcMain, runtime, getWindow, origin }) {
     for (const request of requests.values()) {
       if (request !== except && request.revision !== value && !(method === 'getConfig' && CONFIG.has(request.method))) request.controller.abort();
     }
+    for (const [requestId, entry] of staging) if (entry.revision !== value) dropStaging(requestId);
     for (const stream of subscriptions.values()) if (stream.revision !== value) endStream(stream, failure(new AppError('CONFIG_CHANGED')));
   }
   function register(method, handler) {
@@ -289,7 +318,8 @@ export function installBusinessIpc({ ipcMain, runtime, getWindow, origin }) {
       const request = { owner: candidate, method, controller: new AbortController(), revision: payload.revision };
       requests.set(payload.requestId, request);
       try {
-        const result = await localWait(Promise.resolve().then(() => runtime.execute(method, payload.input, { revision: payload.revision, signal: request.controller.signal })), request.controller.signal);
+        const input = method === 'sendMessage' ? takeStaging(candidate, payload.requestId, payload.input) : payload.input;
+        const result = await localWait(Promise.resolve().then(() => runtime.execute(method, input, { revision: payload.revision, signal: request.controller.signal })), request.controller.signal);
         if (!usable(candidate) || request.controller.signal.aborted) throw new AppError('CONFIG_CHANGED');
         const safe = response(result, method === 'configure' ? payload.input.pat.trim() : undefined);
         if (CONFIG.has(method)) updateRevision(safe.revision, request, method);
@@ -300,9 +330,47 @@ export function installBusinessIpc({ ipcMain, runtime, getWindow, origin }) {
     register('abort', (candidate, payload) => {
       object(payload, ['requestId']); uuid(payload.requestId); size(payload, 1024);
       const request = requests.get(payload.requestId);
-      if (!request || request.owner !== candidate) invalid();
-      request.controller.abort();
+      const staged = staging.get(payload.requestId);
+      if ((!request && !staged) || (request && request.owner !== candidate) || (staged && staged.owner !== candidate)) invalid();
+      request?.controller.abort();
+      dropStaging(payload.requestId);
       return { ok: true, data: { requestId: payload.requestId } };
+    });
+    register('stageAttachment', (candidate, payload) => {
+      object(payload, ['requestId', 'revision', 'input']);
+      uuid(payload.requestId); revision(payload.revision); checkRevision(payload.revision);
+      if (requestIds.has(payload.requestId) || requests.has(payload.requestId)) invalid();
+      const input = object(payload.input, ['kind', 'attachmentIndex', 'chunkIndex', 'name', 'mimeType', 'bytes']);
+      if (!['image', 'file'].includes(input.kind)) invalid();
+      if (!Number.isSafeInteger(input.attachmentIndex) || input.attachmentIndex < 0 || input.attachmentIndex > 8) invalid();
+      if (!Number.isSafeInteger(input.chunkIndex) || input.chunkIndex < 0) invalid();
+      text(input.name); if (!input.name || input.name.length > 255) invalid();
+      text(input.mimeType); if (input.mimeType.length > 255) invalid();
+      if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength > CHUNK_MAX) invalid();
+      let entry = staging.get(payload.requestId);
+      if (!entry) {
+        if (staging.size >= STAGING_MAX) invalid();
+        entry = { owner: candidate, revision: payload.revision, parts: new Map(), total: 0, timer: null };
+        entry.timer = setTimeout(() => dropStaging(payload.requestId), stagingTimeout);
+        staging.set(payload.requestId, entry);
+      }
+      if (entry.owner !== candidate || entry.revision !== payload.revision) invalid();
+      let part = entry.parts.get(input.attachmentIndex);
+      if (!part) {
+        if (entry.parts.size >= 9) invalid();
+        part = { kind: input.kind, name: input.name, mimeType: input.mimeType, chunks: [], size: 0 };
+        entry.parts.set(input.attachmentIndex, part);
+      }
+      if (part.kind !== input.kind || part.name !== input.name || part.mimeType !== input.mimeType) invalid();
+      if (input.chunkIndex !== part.chunks.length) invalid();
+      if (part.size + input.bytes.byteLength > (input.kind === 'image' ? IMAGE_MAX : FILE_MAX)
+        || entry.total + input.bytes.byteLength > TOTAL_MAX
+        || stagedBytes + input.bytes.byteLength > TOTAL_MAX) throw new AppError('FILE_TOO_LARGE');
+      part.chunks.push(Buffer.from(input.bytes));
+      part.size += input.bytes.byteLength;
+      entry.total += input.bytes.byteLength;
+      stagedBytes += input.bytes.byteLength;
+      return { ok: true, data: { requestId: payload.requestId, attachmentIndex: input.attachmentIndex, chunkIndex: input.chunkIndex } };
     });
     register('subscribe', (candidate, payload) => {
       object(payload, ['subscriptionId', 'revision', 'input']);
@@ -354,6 +422,7 @@ export function installBusinessIpc({ ipcMain, runtime, getWindow, origin }) {
       disposeOwner(owner);
       for (const request of requests.values()) request.controller.abort();
       for (const stream of subscriptions.values()) endStream(stream, failure(new AppError('CONFIG_CHANGED')), false);
+      for (const requestId of [...staging.keys()]) dropStaging(requestId);
       for (const channel of channels) ipcMain.removeHandler(channel);
       requests.clear(); subscriptions.clear(); requestIds.clear(); subscriptionIds.clear();
     },
