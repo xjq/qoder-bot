@@ -10,6 +10,19 @@
 
 ## 已提交
 
+### 2026-12-02 — 合并 Windows 打包工作流功能分支
+
+- 经用户明确批准，将 feat/windows-package-action（功能提交 b7ecff3）合入 master；合并差异仅 `.github/workflows/windows-package.yml` 与 CHANGELOG.md，不改 server/web/desktop/mobile 任何源码，无受影响模块需要重跑测试。
+- 打包验证沿用功能提交的本地 CI 等效流程（产出 QoderBot Setup 0.1.0.exe）；真实 GitHub Actions 运行待推送后手动触发，安装包实际安装未验。
+- 本次用户明确批准提交、合并与推送 origin/master；功能工作树与分支保留，清理须另行授权。
+
+### 2026-12-02 — 新增 Windows 打包 GitHub Actions 工作流
+
+- 新增 `.github/workflows/windows-package.yml`：仅 workflow_dispatch 手动触发（可选 ref 输入，默认所选分支），windows-latest + Node 24，web/desktop 双锁文件 npm 缓存，30 分钟超时；依次 web ci、desktop ci、desktop run dist 产出未签名 NSIS 安装包，上传为 qoderbot-windows-nsis artifact，找不到 exe 即报错。不跑测试、不签名、不建 Release，permissions 仅 contents:read。
+- 在 feat/windows-package-action 独立工作树实施。验证：YAML 语法解析通过、引用的 dist 脚本与两个锁文件存在；本地完整跑通 CI 等效命令序列，产出 QoderBot Setup 0.1.0.exe（约 116MB），与 artifact 通配 desktop/dist-pack/*.exe 匹配，日志确认无签名证书按设计跳过。
+- 未验证：真实 GitHub Actions 运行（需推送后在 Actions 页手动触发）、安装包实际安装与 SmartScreen 提示。
+- 本次用户明确批准提交、合并 master 并推送远端。
+
 ### 2026-12-02 — 合并 Android 独立客户端功能分支
 
 - 经用户明确批准，将 feat/android-client（功能提交 b560d9d）合入 master；接入移动客户端、共享核心异步凭据适配、原生启动闪退修复与 Android 构建排障文档，保留服务器版和桌面行为。
