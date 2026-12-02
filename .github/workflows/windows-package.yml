@@ -1,0 +1,46 @@
+name: Windows Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to package (defaults to the selected branch)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Build Windows NSIS installer
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - name: Install web dependencies
+        run: npm --prefix web ci
+      - name: Install desktop dependencies
+        run: npm --prefix desktop ci
+      - name: Build NSIS installer
+        run: npm --prefix desktop run dist
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: qoderbot-windows-nsis
+          path: desktop/dist-pack/*.exe
+          if-no-files-found: error
