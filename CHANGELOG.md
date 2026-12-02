@@ -10,6 +10,14 @@
 
 ## 已提交
 
+### 2026-12-02 — 新增 Android 打包 GitHub Actions 工作流
+
+- 新增 `.github/workflows/android-package.yml`：仅 workflow_dispatch 手动触发（可选 ref 输入），ubuntu-latest + Node 24 + Temurin JDK 17 + Android SDK（platforms;android-37、build-tools;37.0.0、ndk;27.1.12297006、cmake;3.22.1，与本机已验证工具链一致），60 分钟超时，permissions 仅 contents:read。
+- 流程：mobile ci → expo prebuild --no-install → 从 Secret ANDROID_TEST_KEYSTORE_BASE64 解码测试 keystore（缺失即报错）→ gradlew assembleRelease 注入签名（androiddebugkey/android）→ apksigner 验证并强制核对证书指纹与本机测试 keystore 一致 → 上传 app-release.apk 为 qoderbot-android-apk artifact。不跑测试、不配镜像、不发布；keystore 不入 Git，由用户存入 GitHub Secret。
+- 在 feat/android-package-action 独立工作树实施。验证：YAML 语法解析通过（11 步、仅手动触发）、prebuild:android 脚本存在、keystore 别名/密码/指纹核实（SHA-256 FA:C6:17:45 开头）、base64 编码解码回环字节一致（SHA-256 221e0a31 开头）。
+- 未验证：真实 GitHub Actions 运行（ubuntu Gradle/NDK 全链路）、CI 包手机覆盖安装。
+- 本次用户明确批准提交、合并 master 并推送远端。
+
 ### 2026-12-02 — 合并 Windows 打包工作流功能分支
 
 - 经用户明确批准，将 feat/windows-package-action（功能提交 b7ecff3）合入 master；合并差异仅 `.github/workflows/windows-package.yml` 与 CHANGELOG.md，不改 server/web/desktop/mobile 任何源码，无受影响模块需要重跑测试。
