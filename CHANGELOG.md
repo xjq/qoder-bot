@@ -10,6 +10,16 @@
 
 ## 已提交
 
+### 2026-12-03 — 修复公网 HTTP 入口新建 Bot 整页白屏（issue #5）
+
+- 根因：`crypto.randomUUID` 仅安全上下文可用，公网 HTTP 下为 undefined；CreateBotDialog 挂载期调用抛 TypeError，且无顶层错误边界，React 卸载整树致 `#root` 清空。同机制面：MoveBotDialog 创建新分组、attachments.makeAttachment。
+- 实现：新增 `web/src/uuid.js` 统一 UUID 工具（优先 randomUUID，缺失时 getRandomValues 拼装 UUID v4，均不可用抛明确错误）；替换 CreateBotDialog/MoveBotDialog/attachments 三处浏览器侧调用；新增 ErrorBoundary 包裹 App，渲染异常降级为全屏提示与刷新按钮。服务端、接口契约、桌面（127.0.0.1 安全上下文）与移动端不改。
+- 文档：新增 docs/plans/2026-12-03-nonsecure-context-uuid.md，bot-creation 文档与 AGENTS.md 索引同步。
+- 验证：TDD 新增 9 项回归（uuid 4 + 非安全调用点/错误边界 5），修复前 3 项以 issue 同款 `TypeError: crypto.randomUUID is not a function` 失败，修复后 9/9 通过；web 全量 421/421、web build 通过。真实浏览器非安全入口（http://172.16.0.204，isSecureContext=false）：trunk 构建复现白屏，修复构建新建 Bot/创建分组/添加附件 6/6 步通过（合成 API stub，证据存操作机 qa-outputs/issue-5/）。
+- flaky 判定：基线（master cbb42b8）411/412，唯一失败 mock-ui「创建返回会话…」在 trunk 单独复跑 3 次中 2 次同签名失败、修复分支亦间歇复现，判定既有 flaky（与桌面文件上传条目记录一致），与本改动无关。
+- 未验证：issue 所述现网公网入口未重新部署验证；真实云创建未执行；HTTPS 部署为运维项不在本修复范围。
+- 流程：独立 worktree feat/issue-5-nonsecure-uuid-20261203-144010 内实现与验证；PR 以 Fixes #5 关联，不合并 master，待用户审批。
+
 ### 2026-12-03 — 桌面客户端文件上传（分块暂存 IPC）
 
 - issue #1 排查：桌面附件为有意功能缺口（Composer 守卫、desktop-transport 拒绝、IPC 白名单只收文本），非 Windows 特有；结论已评论至 issue。
