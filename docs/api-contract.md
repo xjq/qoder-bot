@@ -44,7 +44,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | POST `/api/config` | `{pat:string}` | 200 `{configured:true,revision,sync}` | 覆盖启动恢复；候选验证、默认环境与对应业务SQLite首次同步成功后，同步保存当前PAT成功再原子激活；写凭据失败CACHE_ERROR保留旧配置/凭据，较早候选失效报409 |
 | DELETE `/api/config` | 无 | 204，响应头 `X-QoderBot-Revision` | 幂等断开：清空内存及凭据表PAT、失效候选/恢复、取消请求/流并关闭业务库；保留业务SQLite文件及云资源，凭据删除失败CACHE_ERROR且不能返回204 |
 | POST `/api/environment/default` | `{}` | 200 `{environment:{id,name}}` | 已验证配置下每次界面启动检测qoder-bot-env，缺失则创建；不提供选择器 |
-| GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache}` | 查询云端并更新对应PAT缓存；临时失败可返回明确标记stale的缓存页 |
+| GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache}` | 查询云端并更新对应PAT缓存；仅返回云名以qoderbot_开头且未归档的Agent，其余隐藏（2026-12-03，issue #3），页令牌不因过滤改变；临时失败可返回明确标记stale的缓存页 |
 | POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot,session:Session|null,initializationError?:{code,message,retryable}}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=[{type:'agent_toolset_20260401'}]（全部内置工具）；自动初始化云Session与欢迎语，初始化失败仍保留已确认Bot并返回部分成功；不接受创建时指定分组 |
 | GET `/api/bots/:botId` | 无 | 200 `{bot:Bot,archived:boolean}` | 精确查询云Agent归档状态，含已归档对象；不用列表缺失或旧缓存代替确认 |
 | DELETE `/api/bots/:botId` | `{}` | 200 `{botId,archived:true}` | 用户确认后检查全部会话空闲，再归档Agent；BOT_BUSY拒绝，保留历史，不cancel |

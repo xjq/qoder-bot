@@ -1,6 +1,8 @@
 import busboy from 'busboy';
 import { AppError } from './errors.mjs';
-import { FILE_MAX, TOTAL_MAX } from './attachments.mjs';
+
+const FILE_MAX = 20 * 1024 * 1024;
+const TOTAL_MAX = 100 * 1024 * 1024;
 
 export function parseMessageMultipart(req) {
   return new Promise((resolve, reject) => {

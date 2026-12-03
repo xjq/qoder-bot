@@ -5,34 +5,9 @@ import { createSessionService } from './session-service.mjs';
 import { ensureDefaultEnvironment } from './environment-service.mjs';
 import { syncMetadata, cloudPage } from './sync-service.mjs';
 import { validateObject, validateId, validatePage, validatePat, validateCursor } from './validation.mjs';
-import { IMAGE_MAX, FILE_MAX, TOTAL_MAX } from './attachments.mjs';
 import { runSessionStream } from './stream.mjs';
 
 const publicState = state => ({ configured: state.pat !== null, revision: state.revision, sync: state.sync });
-
-// Attachment parts arrive as Uint8Array bytes from platform adapters (desktop IPC staging, mobile
-// business layer) with latin1/base64 toString support; counts, magic numbers and extensions are
-// re-validated by validateAndBuild inside sessionService.
-function attachmentParts(images, files) {
-  let total = 0;
-  const map = (list, kind) => {
-    if (list === undefined) return [];
-    if (!Array.isArray(list)) throw new AppError('INVALID_INPUT');
-    return list.map(item => {
-      validateObject(item, kind === 'image' ? ['buffer', 'filename'] : ['buffer', 'filename', 'mimeType']);
-      if (!(item.buffer instanceof Uint8Array) || typeof item.filename !== 'string'
-        || (kind === 'file' && typeof item.mimeType !== 'string')) throw new AppError('INVALID_INPUT');
-      if (item.buffer.byteLength > (kind === 'image' ? IMAGE_MAX : FILE_MAX)) throw new AppError('FILE_TOO_LARGE');
-      total += item.buffer.byteLength;
-      const part = { buffer: item.buffer, filename: item.filename };
-      if (kind === 'file') part.mimeType = item.mimeType;
-      return part;
-    });
-  };
-  const parts = { images: map(images, 'image'), files: map(files, 'file') };
-  if (total > TOTAL_MAX) throw new AppError('FILE_TOO_LARGE');
-  return parts;
-}
 
 // Platform capabilities own credential persistence, cache opening and cryptography.
 // The HTTP adapter uses the same contexts and configuration lifecycle as execute/subscribe.
@@ -200,8 +175,8 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
       const result = await sessionService.getHistory(ctx, sessionId, validatePage(page));
       return { ...result, items: result.items.map(message => ({ ...message, images: message.images.map(image => ({ ...image, data: null })) })) };
     },
-    sendMessage: async (ctx, { sessionId, text, images, files }) => {
-      const result = await sessionService.sendMessage(ctx, sessionId, { text, ...attachmentParts(images, files) });
+    sendMessage: async (ctx, { sessionId, text }) => {
+      const result = await sessionService.sendMessage(ctx, sessionId, { text, images: [], files: [] });
       return { ...result, userMessage: { ...result.userMessage, images: result.userMessage.images.map(image => ({ ...image, data: null })) } };
     },
     cancelSession: async (ctx, { sessionId }) => (await sessionService.cancelSession(ctx, sessionId)).data,
@@ -211,7 +186,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId'],
     getBot: ['botId'], renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
     moveBot: ['botId', 'group'], checkBotGroup: ['botId', 'group'], archiveBot: ['botId'], findSession: ['botId'], startSession: ['botId'],
-    getSession: ['sessionId'], getHistory: ['sessionId', 'page'], sendMessage: ['sessionId', 'text', 'images', 'files'], cancelSession: ['sessionId'], ensureEnvironment: [],
+    getSession: ['sessionId'], getHistory: ['sessionId', 'page'], sendMessage: ['sessionId', 'text'], cancelSession: ['sessionId'], ensureEnvironment: [],
   };
   const executeInContext = (method, input, context) => {
     if (typeof method !== 'string' || !Object.hasOwn(operations, method)) throw new AppError('INVALID_INPUT');

@@ -52,94 +52,15 @@ it('桌面纯文本 FormData 转为 text 入口', async () => {
   expect(call).toHaveBeenCalledWith({ sessionId: 's', text: '你好' }, { requestId: expect.any(String), revision: 'r' });
 });
 
-it('桌面附件分块暂存后经 sendMessage 发送', async () => {
-  const send = vi.fn(async () => ({ ok: true, data: { sessionId: 's' }, revision: 'r' }));
-  const stage = vi.fn(async () => ({ ok: true, data: {} }));
-  vi.stubGlobal('qoderbot', { sendMessage: send, stageAttachment: stage });
-  const form = new FormData();
-  form.append('text', '看图');
-  form.append('image', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'a.png');
-  form.append('file', new Blob(['# hi'], { type: 'text/markdown' }), 'n.md');
-  await apiRequest('/api/sessions/s/messages', { method: 'POST', body: form, revision: 'r' });
-  expect(stage).toHaveBeenCalledTimes(2);
-  expect(stage.mock.calls[0][0]).toMatchObject({ kind: 'image', attachmentIndex: 0, chunkIndex: 0, name: 'a.png', mimeType: 'image/png' });
-  expect(stage.mock.calls[1][0]).toMatchObject({ kind: 'file', attachmentIndex: 1, chunkIndex: 0, name: 'n.md', mimeType: 'text/markdown' });
-  expect(stage.mock.calls[0][1]).toMatchObject({ revision: 'r', requestId: expect.any(String) });
-  expect(send).toHaveBeenCalledWith({ sessionId: 's', text: '看图' }, { requestId: stage.mock.calls[0][1].requestId, revision: 'r' });
-});
-
-it('桌面大附件按 1MiB 分块顺序暂存', async () => {
-  const stage = vi.fn(async () => ({ ok: true, data: {} }));
-  const send = vi.fn(async () => ({ ok: true, data: { sessionId: 's' }, revision: 'r' }));
-  vi.stubGlobal('qoderbot', { sendMessage: send, stageAttachment: stage });
-  const bytes = new Uint8Array(2.5 * 1024 * 1024);
-  const form = new FormData();
-  form.append('text', '');
-  form.append('file', new Blob([bytes], { type: 'application/octet-stream' }), 'big.md');
-  await apiRequest('/api/sessions/s/messages', { method: 'POST', body: form, revision: 'r' });
-  expect(stage).toHaveBeenCalledTimes(3);
-  expect(stage.mock.calls.map(call => call[0].chunkIndex)).toEqual([0, 1, 2]);
-  expect(stage.mock.calls.map(call => call[0].bytes.byteLength)).toEqual([1024 * 1024, 1024 * 1024, 0.5 * 1024 * 1024]);
-  expect(stage.mock.calls.every(call => call[0].attachmentIndex === 0)).toBe(true);
-  expect(send).toHaveBeenCalledWith({ sessionId: 's', text: '' }, { requestId: expect.any(String), revision: 'r' });
-});
-
-it('桌面暂存失败明确拒绝、清理暂存且不发送', async () => {
-  const stage = vi.fn(async () => ({ ok: false, status: 413, error: { code: 'FILE_TOO_LARGE', message: 'x', retryable: false } }));
-  const send = vi.fn();
-  const abort = vi.fn(async () => ({ ok: true }));
-  vi.stubGlobal('qoderbot', { sendMessage: send, stageAttachment: stage, abort });
+it('桌面附件发送明确拒绝而非静默丢弃', async () => {
+  const call = vi.fn();
+  vi.stubGlobal('qoderbot', { sendMessage: call });
   const form = new FormData();
   form.append('text', '看图');
   form.append('image', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'a.png');
   const error = await apiRequest('/api/sessions/s/messages', { method: 'POST', body: form, revision: 'r' }).catch(value => value);
-  expect(error).toMatchObject({ code: 'FILE_TOO_LARGE', status: 413 });
-  expect(send).not.toHaveBeenCalled();
-  expect(abort).toHaveBeenCalledWith({ requestId: stage.mock.calls[0][1].requestId });
-});
-
-it('桌面缺少暂存能力时附件发送失败而非静默丢弃', async () => {
-  const send = vi.fn();
-  vi.stubGlobal('qoderbot', { sendMessage: send });
-  const form = new FormData();
-  form.append('text', '看图');
-  form.append('image', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'a.png');
-  const error = await apiRequest('/api/sessions/s/messages', { method: 'POST', body: form, revision: 'r' }).catch(value => value);
-  expect(error).toMatchObject({ code: 'CLOUD_ERROR', status: 502 });
-  expect(send).not.toHaveBeenCalled();
-});
-
-it('桌面暂存期间取消会中止并清理暂存', async () => {
-  const controller = new AbortController();
-  const stage = vi.fn(async () => { controller.abort(); return { ok: true, data: {} }; });
-  const send = vi.fn();
-  const abort = vi.fn(async () => ({ ok: true }));
-  vi.stubGlobal('qoderbot', { sendMessage: send, stageAttachment: stage, abort });
-  const form = new FormData();
-  form.append('text', '看图');
-  form.append('image', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'a.png');
-  form.append('file', new Blob(['# hi'], { type: 'text/markdown' }), 'n.md');
-  const error = await apiRequest('/api/sessions/s/messages', { method: 'POST', body: form, revision: 'r', signal: controller.signal }).catch(value => value);
-  expect(error.name).toBe('AbortError');
-  expect(stage).toHaveBeenCalledTimes(1);
-  expect(send).not.toHaveBeenCalled();
-  expect(abort).toHaveBeenCalledWith({ requestId: stage.mock.calls[0][1].requestId });
-});
-
-it('桌面末块暂存期间取消不会继续发送', async () => {
-  const controller = new AbortController();
-  const stage = vi.fn(async () => { controller.abort(); return { ok: true, data: {} }; });
-  const send = vi.fn();
-  const abort = vi.fn(async () => ({ ok: true }));
-  vi.stubGlobal('qoderbot', { sendMessage: send, stageAttachment: stage, abort });
-  const form = new FormData();
-  form.append('text', '看图');
-  form.append('image', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'a.png');
-  const error = await apiRequest('/api/sessions/s/messages', { method: 'POST', body: form, revision: 'r', signal: controller.signal }).catch(value => value);
-  expect(error.name).toBe('AbortError');
-  expect(stage).toHaveBeenCalledTimes(1);
-  expect(send).not.toHaveBeenCalled();
-  expect(abort).toHaveBeenCalledWith({ requestId: stage.mock.calls[0][1].requestId });
+  expect(error).toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  expect(call).not.toHaveBeenCalled();
 });
 
 it('拒绝旧revision确认结果，并保留已确认操作的缓存告警', async () => {

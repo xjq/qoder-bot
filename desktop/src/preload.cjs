@@ -4,7 +4,7 @@ const methods = [
   'getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot',
   'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot',
   'findSession', 'startSession', 'getSession', 'getHistory', 'sendMessage',
-  'cancelSession', 'ensureEnvironment', 'stageAttachment',
+  'cancelSession', 'ensureEnvironment',
 ];
 const bridge = {};
 for (const method of methods) {
