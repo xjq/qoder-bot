@@ -16,6 +16,15 @@
 - 契约变更声明：废止 bot-list 文档原「列表不按前缀过滤」规则；同步更新 docs/api-contract.md GET /api/bots、docs/plans/2026-11-29-bot-list.md、docs/plans/2026-11-29-cache-sync.md。响应形状、页令牌与按 ID 精确读取不变；stale 缓存页只回放已过滤条目，变更前旧缓存页在下次成功同步前的短暂残留已在文档注明。
 - 验证（Node v24.22.3）：基线 server 438/438 通过；新增 7 项回归（bot-list-filter.test.mjs 5 项 + sync-service.test.mjs 2 项）先失败（5 失败签名确认）后通过；server 全量 445/445 通过。web/desktop/mobile 套件未重跑：改动仅限 server 核心内部过滤，接口形状不变，三端测试在 BFF/IPC/业务边界 mock，移动夹具不含原始无前缀 Agent。真实云列表验收未执行（需目标资源授权）。
 
+### 2026-12-03 — 桌面客户端文件上传（分块暂存 IPC）
+
+- issue #1 排查：桌面附件为有意功能缺口（Composer 守卫、desktop-transport 拒绝、IPC 白名单只收文本），非 Windows 特有；结论已评论至 issue。
+- 实现：桌面 IPC 新增 stageAttachment 分块暂存通道（≤1MiB/块、严格顺序、单附件与全局 100MB 预算、≤32 暂存请求、120s 超时、abort/revision 切换/窗口销毁/close 清理）；preload 暴露 stageAttachment；desktop-transport 将 FormData 附件分块暂存并在完成后复查取消；Composer 移除桌面附件守卫；共享核心 runtime sendMessage 接受可选 images/files 字节，限额常量统一由 attachments.mjs 导出并被 multipart 引用；HTTP/SSE 契约 v10 不变，桌面图片渲染维持占位（真图渲染为后续功能）。
+- 契约变更（用户批准）：翻转「桌面附件发送明确拒绝」与「桌面模式隐藏附件入口」两项测试为新行为断言。
+- 验证：新测试先失败后通过；server 444/444、desktop 118/118、web 412 项中 411 通过；web build、desktop build（prepare-runtime）、test:dev 2/2 通过。web 唯一失败为 mock-ui「创建返回会话…」负载下间歇超时：master 基线（无本改动）同样复现同一测试失败（406/407），单独跑通过，判定既有 flaky，与本改动无关。
+- 未验证：Windows/macOS 真机安装、GUI 与真实云验收（本机 Linux）；test:reference 35 项因缺 DS-Bot 参考目录环境阻塞（既有缺口）；test:visual 既有缺口。
+- 流程：独立 worktree feat/desktop-file-upload-20261203-015710 内实现与验证；未合并 master、未推送，待用户审批。
+
 ### 2026-12-03 — 合并 Android 工作流证书指纹格式修复
 
 - 经用户明确批准，将 fix/android-cert-grep（修复提交 80f52f0）合入 master；差异仅 android-package.yml 的指纹 grep 模式与变更日志。
