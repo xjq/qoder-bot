@@ -10,6 +10,13 @@
 
 ## 已提交
 
+### 2026-12-03 — 修复合并内容回退：恢复 PR #4 服务端前缀过滤（issue #3）
+
+- 事故：PR #4 历史合并（1a6bb5b）曾回退 PR #2 服务端/桌面内容；PR #6 合并时 QA 以 API 构造合并树仅替换文档，致 GitHub 二次合并将 PR 分支旧 server 视为变更，回退 PR #4 过滤（0177a03）。
+- 修复：以 pre-PR#2 基线 9f72a79 为 merge-base 对 0177a03 与 PR #4 工作提交 4881ee3 做三方合并（仅 CHANGELOG 冲突），恢复 isManagedAgent 与前缀过滤，保留 PR #2 导出/桌面分块与 PR #6 UUID 回退/错误边界。
+- 验证：内容并集校验——server 相对 cbb42b8 仅 PR #4 纯差异（5 文件），web 与人工验收构建完全一致；现网部署与行为验证结果记入 QA closeout 报告。
+- 流程：QA 经用户明确授权的平台 API 提交；现网随本提交更新。
+
 ### 2026-12-03 — 修复公网 HTTP 入口新建 Bot 整页白屏（issue #5）
 
 - 根因：`crypto.randomUUID` 仅安全上下文可用，公网 HTTP 下为 undefined；CreateBotDialog 挂载期调用抛 TypeError，且无顶层错误边界，React 卸载整树致 `#root` 清空。同机制面：MoveBotDialog 创建新分组、attachments.makeAttachment。

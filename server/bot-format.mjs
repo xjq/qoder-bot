@@ -84,6 +84,10 @@ export function normalizeAgent(agent) {
     ...(agent.metadata?.qoderbot_welcome_v1 === 'enabled' ? { welcomeEnabled: true } : {}) };
 }
 
+export function isManagedAgent(agent) {
+  return object(agent) && typeof agent.name === 'string' && agent.name.startsWith(PREFIX);
+}
+
 function normalizeInput(input, requireOperationId) {
   if (!object(input) || Object.keys(input).some((key) => !INPUT_FIELDS.has(key))) throw new AppError('INVALID_INPUT');
   if (typeof input.name !== 'string' || typeof input.system !== 'string') throw new AppError('INVALID_INPUT');

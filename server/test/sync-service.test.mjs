@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { mockCloud, cloudAgent } from './helpers.mjs';
+import { mockCloud, cloudAgent, cloudSession } from './helpers.mjs';
 
 async function withCache(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'qoderbot-sync-test-'));
@@ -48,6 +48,35 @@ test('obsolete candidate cannot commit metadata into a cache after configuration
   const cloud = mockCloud();
   await withCache(async cache => {
     await assert.rejects(sync(cloud, cache, () => false), error => error.code === 'CONFIG_CHANGED');
+    assert.equal(cache.listBots().length, 0);
+  });
+});
+
+test('metadata sync hides non-managed agents and never fetches their sessions', async () => {
+  const cloud = mockCloud();
+  cloud.agents.splice(0, cloud.agents.length,
+    cloudAgent('agent_managed', { name: 'qoderbot_助手' }),
+    cloudAgent('agent_plain', { name: '外来助手' }),
+    cloudAgent('agent_infix', { name: 'abc_qoderbot_def' }));
+  cloud.sessions.splice(0, cloud.sessions.length,
+    cloudSession('sess_managed', 'agent_managed'), cloudSession('sess_plain', 'agent_plain'));
+  await withCache(async cache => {
+    const result = await sync(cloud, cache);
+    assert.equal(result.status, 'ready');
+    assert.deepEqual(cache.listBots().map(bot => bot.id), ['agent_managed']);
+    assert.deepEqual(cache.listSessions('agent_managed').map(session => session.id), ['sess_managed']);
+    assert.equal(cloud.calls.some(call => call.path === '/sessions'
+      && new URL(call.url).searchParams.get('agent_id') === 'agent_plain'), false);
+    assert.equal(cloud.calls.some(call => call.path === '/sessions'
+      && new URL(call.url).searchParams.get('agent_id') === 'agent_infix'), false);
+  });
+});
+
+test('metadata sync still fails closed on malformed agents', async () => {
+  const cloud = mockCloud();
+  cloud.agents.push(cloudAgent('agent_bad', { name: 123 }));
+  await withCache(async cache => {
+    await assert.rejects(sync(cloud, cache), error => error.code === 'CLOUD_ERROR');
     assert.equal(cache.listBots().length, 0);
   });
 });
