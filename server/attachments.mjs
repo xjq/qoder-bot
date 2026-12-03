@@ -1,7 +1,9 @@
 import { AppError } from './errors.mjs';
 
 export const IMAGE_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
-const IMAGE_MAX = 7.5 * 1024 * 1024;
+export const IMAGE_MAX = 7.5 * 1024 * 1024;
+export const FILE_MAX = 20 * 1024 * 1024;
+export const TOTAL_MAX = 100 * 1024 * 1024;
 const EXTENSIONS = new Set(['txt','md','csv','json','xml','yaml','yml','toml','ini','conf','cfg','env','log','html','htm','css','scss','less','js','jsx','ts','tsx','vue','svelte','py','go','rs','java','kt','scala','c','cpp','cc','h','hpp','rb','php','swift','r','lua','pl','sh','bash','zsh','fish','ps1','sql','graphql','gql','proto','dockerfile','makefile','gitignore','editorconfig','eslintrc','prettierrc','tex','rst','adoc','org','svg','pdf','doc','docx','xls','xlsx','ppt','pptx','zip','tar','gz','7z','rar','mp3','wav','m4a','flac','ogg','mp4','mov','avi','mkv','webm','epub']);
 const EXTENSIONLESS = new Set(['dockerfile','makefile','gemfile','rakefile','procfile','vagrantfile','justfile','brewfile']);
 
