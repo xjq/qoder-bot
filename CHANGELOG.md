@@ -10,6 +10,12 @@
 
 ## 已提交
 
+### 2026-12-03 — Bot 列表只显示 qoderbot_ 前缀云端 Agent（issue #3）
+
+- 按 issue #3 变更列表契约：`listBots` 与 `syncMetadata` 只展示/缓存云名以 `qoderbot_` 开头的未归档 Agent，其余隐藏且不拉取其 Session；新增 `isManagedAgent` 判定（server/bot-format.mjs），前缀过滤在归一化之后，畸形云数据仍 fail-closed 报 CLOUD_ERROR。三端共用 server 核心，Web/桌面/移动同时生效。
+- 契约变更声明：废止 bot-list 文档原「列表不按前缀过滤」规则；同步更新 docs/api-contract.md GET /api/bots、docs/plans/2026-11-29-bot-list.md、docs/plans/2026-11-29-cache-sync.md。响应形状、页令牌与按 ID 精确读取不变；stale 缓存页只回放已过滤条目，变更前旧缓存页在下次成功同步前的短暂残留已在文档注明。
+- 验证（Node v24.22.3）：基线 server 438/438 通过；新增 7 项回归（bot-list-filter.test.mjs 5 项 + sync-service.test.mjs 2 项）先失败（5 失败签名确认）后通过；server 全量 445/445 通过。web/desktop/mobile 套件未重跑：改动仅限 server 核心内部过滤，接口形状不变，三端测试在 BFF/IPC/业务边界 mock，移动夹具不含原始无前缀 Agent。真实云列表验收未执行（需目标资源授权）。
+
 ### 2026-12-03 — 合并 Android 工作流证书指纹格式修复
 
 - 经用户明确批准，将 fix/android-cert-grep（修复提交 80f52f0）合入 master；差异仅 android-package.yml 的指纹 grep 模式与变更日志。
