@@ -17,7 +17,7 @@ function windowFixture() {
   window.webContents = wc;
   return window;
 }
-async function setup(t, overrides = {}) {
+async function setup(t, overrides = {}, ipcOptions = {}) {
   const window = windowFixture();
   let current = window;
   const handlers = new Map();
@@ -34,7 +34,7 @@ async function setup(t, overrides = {}) {
     ...overrides,
   };
   const { installBusinessIpc } = await import('../src/ipc.mjs');
-  const installed = installBusinessIpc({ ipcMain, runtime, getWindow: () => current, origin });
+  const installed = installBusinessIpc({ ipcMain, runtime, getWindow: () => current, origin, ...ipcOptions });
   t.after(() => installed.close());
   const event = () => ({ sender: current.webContents, senderFrame: current.webContents.mainFrame });
   const invoke = (method, payload, source = event()) => handlers.get(`qoderbot:${method}`)(source, payload);
@@ -79,7 +79,7 @@ test('confirmed results preserve cache failures as the renderer warning code', a
 
 test('registers only fixed business and control channels and returns normalized envelopes', async t => {
   const f = await setup(t);
-  assert.deepEqual([...f.handlers.keys()].sort(), [...methods, 'abort', 'subscribe', 'unsubscribe', 'acknowledge'].map(name => `qoderbot:${name}`).sort());
+  assert.deepEqual([...f.handlers.keys()].sort(), [...methods, 'abort', 'subscribe', 'unsubscribe', 'acknowledge', 'stageAttachment'].map(name => `qoderbot:${name}`).sort());
   const requestId = randomUUID();
   assert.deepEqual(await f.business('listBots', {}, { requestId }), { ok: true, data: { value: 'normalized' }, revision: 'rev-one' });
   assert.equal(f.calls[0].method, 'listBots');
@@ -414,4 +414,119 @@ test('subscription cap is bounded and cancelled IDs cannot be reused', async t =
   assert.equal((await f.invoke('unsubscribe', { subscriptionId: ids[0] })).ok, true);
   rejected(await f.subscribe(undefined, { subscriptionId: ids[0] }));
   assert.equal((await f.subscribe()).ok, true);
+});
+
+const CHUNK_MAX = 1024 * 1024;
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const stage = (f, requestId, input, extra = {}) => f.invoke('stageAttachment', { requestId, revision: 'rev-one', input, ...extra });
+const chunkInput = (overrides = {}) => ({ kind: 'file', attachmentIndex: 0, chunkIndex: 0, name: 'note.md', mimeType: 'text/markdown', bytes: Buffer.from('# hi'), ...overrides });
+
+test('staged attachment chunks reassemble into sendMessage image and file parts', async t => {
+  const f = await setup(t); const requestId = randomUUID();
+  assert.equal((await stage(f, requestId, chunkInput({ kind: 'image', name: 'pixel.png', mimeType: 'image/png', bytes: PNG }))).ok, true);
+  const body = Buffer.alloc(CHUNK_MAX + 5, 7);
+  assert.equal((await stage(f, requestId, chunkInput({ attachmentIndex: 1, chunkIndex: 0, bytes: body.subarray(0, CHUNK_MAX) }))).ok, true);
+  assert.equal((await stage(f, requestId, chunkInput({ attachmentIndex: 1, chunkIndex: 1, bytes: body.subarray(CHUNK_MAX) }))).ok, true);
+  assert.equal((await f.business('sendMessage', { sessionId: 'session', text: '看看' }, { requestId })).ok, true);
+  const input = f.calls.at(-1).input;
+  assert.equal(input.sessionId, 'session'); assert.equal(input.text, '看看');
+  assert.equal(input.images.length, 1); assert.deepEqual(input.images[0].buffer, PNG); assert.equal(input.images[0].filename, 'pixel.png');
+  assert.equal(input.files.length, 1); assert.deepEqual(input.files[0].buffer, body);
+  assert.equal(input.files[0].filename, 'note.md'); assert.equal(input.files[0].mimeType, 'text/markdown');
+});
+
+test('staging rejects malformed envelopes, out-of-order chunks and inconsistent part metadata', async t => {
+  const f = await setup(t); const requestId = randomUUID();
+  for (const input of [
+    chunkInput({ kind: 'exe' }), chunkInput({ attachmentIndex: -1 }), chunkInput({ attachmentIndex: 9 }),
+    chunkInput({ attachmentIndex: 1.5 }), chunkInput({ chunkIndex: -1 }), chunkInput({ chunkIndex: 1 }),
+    chunkInput({ name: '' }), chunkInput({ name: 'x'.repeat(256) }), chunkInput({ mimeType: 1 }),
+    chunkInput({ bytes: 'base64' }), chunkInput({ bytes: Buffer.alloc(CHUNK_MAX + 1) }),
+    chunkInput({ extra: true }),
+  ]) rejected(await stage(f, requestId, input));
+  assert.equal((await stage(f, requestId, chunkInput())).ok, true);
+  rejected(await stage(f, requestId, chunkInput({ chunkIndex: 0 })));
+  rejected(await stage(f, requestId, chunkInput({ chunkIndex: 1, kind: 'image' })));
+  rejected(await stage(f, requestId, chunkInput({ chunkIndex: 1, name: 'other.md' })));
+  rejected(await stage(f, requestId, chunkInput({ chunkIndex: 1, mimeType: 'text/plain' })));
+  rejected(await f.invoke('stageAttachment', { requestId, revision: 'rev-one', input: chunkInput(), extra: 'x' }));
+  rejected(await f.invoke('stageAttachment', { requestId: 'bad', revision: 'rev-one', input: chunkInput() }));
+  rejected(await stage(f, requestId, chunkInput(), { revision: 'rev-two' }));
+  assert.equal(f.calls.length, 0);
+});
+
+test('staging enforces per-attachment and per-request total limits before sendMessage', async t => {
+  const f = await setup(t);
+  const { IMAGE_MAX, FILE_MAX, TOTAL_MAX } = await import('../../server/attachments.mjs');
+  const big = randomUUID();
+  const imageChunks = Math.ceil(IMAGE_MAX / CHUNK_MAX);
+  for (let chunkIndex = 0; chunkIndex < imageChunks; chunkIndex++) {
+    const start = chunkIndex * CHUNK_MAX;
+    assert.equal((await stage(f, big, chunkInput({ kind: 'image', name: 'a.png', mimeType: 'image/png', chunkIndex, bytes: Buffer.alloc(Math.min(CHUNK_MAX, IMAGE_MAX - start)) }))).ok, true);
+  }
+  rejected(await stage(f, big, chunkInput({ kind: 'image', name: 'a.png', mimeType: 'image/png', chunkIndex: imageChunks, bytes: Buffer.alloc(1) })), 'FILE_TOO_LARGE');
+  const oversize = randomUUID();
+  let result;
+  for (let index = 0; index * CHUNK_MAX < FILE_MAX + 1; index++) {
+    const start = index * CHUNK_MAX;
+    result = await stage(f, oversize, chunkInput({ chunkIndex: index, bytes: Buffer.alloc(Math.min(CHUNK_MAX, FILE_MAX + 1 - start)) }));
+    if (result.ok !== true) break;
+  }
+  rejected(result, 'FILE_TOO_LARGE');
+  assert.equal((await f.invoke('abort', { requestId: big })).ok, true);
+  assert.equal((await f.invoke('abort', { requestId: oversize })).ok, true);
+  const total = randomUUID();
+  const fileChunks = Math.ceil(FILE_MAX / CHUNK_MAX);
+  for (let attachmentIndex = 0; attachmentIndex < 5; attachmentIndex++) {
+    for (let chunkIndex = 0; chunkIndex < fileChunks; chunkIndex++) {
+      const start = chunkIndex * CHUNK_MAX;
+      assert.equal((await stage(f, total, chunkInput({ attachmentIndex, chunkIndex, name: `f${attachmentIndex}.md`, bytes: Buffer.alloc(Math.min(CHUNK_MAX, FILE_MAX - start)) }))).ok, true);
+    }
+  }
+  rejected(await stage(f, total, chunkInput({ attachmentIndex: 5, kind: 'image', name: 'a.png', mimeType: 'image/png', bytes: PNG })), 'FILE_TOO_LARGE');
+  rejected(await stage(f, randomUUID(), chunkInput()), 'FILE_TOO_LARGE');
+  assert.equal((await f.invoke('abort', { requestId: total })).ok, true);
+  assert.equal((await stage(f, randomUUID(), chunkInput())).ok, true);
+  assert.equal(TOTAL_MAX, 100 * 1024 * 1024);
+  assert.equal(f.calls.length, 0);
+});
+
+test('staging is bounded, cannot reuse consumed request IDs and is cleaned on abort', async t => {
+  const f = await setup(t);
+  const consumed = randomUUID();
+  assert.equal((await f.business('listBots', {}, { requestId: consumed })).ok, true);
+  rejected(await stage(f, consumed, chunkInput()));
+  const stagedIds = [];
+  for (let index = 0; index < 32; index++) { const id = randomUUID(); stagedIds.push(id); assert.equal((await stage(f, id, chunkInput())).ok, true); }
+  rejected(await stage(f, randomUUID(), chunkInput()));
+  assert.equal((await f.invoke('abort', { requestId: stagedIds[0] })).ok, true);
+  const requestId = randomUUID();
+  assert.equal((await stage(f, requestId, chunkInput())).ok, true);
+  assert.equal((await f.invoke('abort', { requestId })).ok, true);
+  assert.equal((await f.business('sendMessage', { sessionId: 'session', text: 'plain' }, { requestId })).ok, true);
+  assert.deepEqual(f.calls.at(-1).input, { sessionId: 'session', text: 'plain' });
+});
+
+test('configuration change and staging timeout drop staged bytes', async t => {
+  const seen = [];
+  const f = await setup(t, { execute: async (method, input) => { seen.push({ method, input }); return { data: { value: 'normalized' }, revision: 'rev-two' }; } }, { stagingTimeout: 30 });
+  const requestId = randomUUID();
+  assert.equal((await stage(f, requestId, chunkInput())).ok, true);
+  assert.equal((await f.business('configure', { pat: 'synthetic-pat' }, { revision: undefined })).ok, true);
+  assert.equal((await f.business('sendMessage', { sessionId: 'session', text: 'plain' }, { requestId, revision: 'rev-two' })).ok, true);
+  assert.deepEqual(seen.at(-1).input, { sessionId: 'session', text: 'plain' });
+  const timed = randomUUID();
+  assert.equal((await stage(f, timed, chunkInput(), { revision: 'rev-two' })).ok, true);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal((await f.business('sendMessage', { sessionId: 'session', text: 'late' }, { requestId: timed, revision: 'rev-two' })).ok, true);
+  assert.deepEqual(seen.at(-1).input, { sessionId: 'session', text: 'late' });
+});
+
+test('staged bytes never cross windows and window disposal drops them', async t => {
+  const f = await setup(t); const requestId = randomUUID();
+  assert.equal((await stage(f, requestId, chunkInput())).ok, true);
+  const other = windowFixture();
+  f.setWindow(other);
+  assert.equal((await f.business('sendMessage', { sessionId: 'session', text: 'plain' }, { requestId })).ok, true);
+  assert.deepEqual(f.calls.at(-1).input, { sessionId: 'session', text: 'plain' });
 });

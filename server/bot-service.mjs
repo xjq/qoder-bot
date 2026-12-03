@@ -1,5 +1,5 @@
 import { AppError, isTransient } from './errors.mjs';
-import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel, buildAgentBody,
+import { normalizeAgent, validateBotInput, validateDefaultModel, buildAgentBody,
   validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate } from './bot-format.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 
@@ -309,12 +309,8 @@ export function createBotService() {
     try {
       const raw = cloudPage(await context.client.listAgents(page));
       assertCurrent(context);
-      const items = [];
-      for (const agent of raw.data) {
-        if (agent.archived_at) continue;
-        const bot = normalizeAgent(agent);
-        if (isManagedAgent(agent) && !archivedLocally(context, bot.id)) items.push(bot);
-      }
+      const items = raw.data.filter(agent => !agent.archived_at).map(normalizeAgent)
+        .filter(bot => !archivedLocally(context, bot.id));
       const result = { items, nextPage: raw.nextPage,
         cache: { source: 'cloud', syncedAt: new Date().toISOString(), stale: false } };
       writeCache(context, generation, cache => {

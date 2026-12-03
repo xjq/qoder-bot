@@ -20,11 +20,10 @@ export function Composer({ draft, onDraft, onSend, onCancel, ready, busy, cancel
     event.preventDefault();
     if (canSend) void onSend();
   };
-  const attachable = globalThis.qoderbot === undefined;
-  const attachFiles = files => { if (attachable && files?.length && onAttach) onAttach([...files]); };
+  const attachFiles = files => { if (files?.length && onAttach) onAttach([...files]); };
   const attachmentError = attachError || attachments.map(attachment => attachment.error).find(Boolean) || null;
   return <div className="dsb-composer-root"><div className="dsb-composer-wrap">
-    {attachable && <div className="qb-attach-bar">
+    <div className="qb-attach-bar">
       <button type="button" className="qb-attach-btn" aria-label="添加附件" disabled={!ready || canceling} onClick={() => picker.current.click()}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48" /></svg>
       </button>
@@ -35,7 +34,7 @@ export function Composer({ draft, onDraft, onSend, onCancel, ready, busy, cancel
           <span className="qb-attach-name">{attachment.name}</span>
           <button type="button" className="qb-attach-remove" aria-label={`移除 ${attachment.name}`} onClick={() => onRemoveAttachment(attachment.id)}>×</button>
         </span>)}</div>}
-    </div>}
+    </div>
     <div className="dsb-composer" data-composer-card="" data-multiline={draft.includes('\n') || undefined}
       onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); attachFiles(event.dataTransfer.files); }}>
     <div className="dsb-composer-input" data-input-scroll=""><textarea ref={field} data-composer-input="" aria-label="消息" placeholder="输入消息…" value={draft} onChange={event => onDraft(event.target.value)} onKeyDown={keyDown} onPaste={event => { if (event.clipboardData?.files?.length) { event.preventDefault(); attachFiles(event.clipboardData.files); } }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} disabled={!ready || canceling} rows={1} /></div>

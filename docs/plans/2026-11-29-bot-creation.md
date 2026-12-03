@@ -9,7 +9,7 @@
 ## 行为与边界
 
 - 名字是唯一必填可编辑文本，trim 后 1–100 字符；云名增加一次 `qoderbot_` 前缀，UI 展示原名字。头像可选并预览，默认 star/blue；无模型、上下文、提示词输入或预览，不调用模型目录。提示词、模型和头像分别见独立文档。
-- 每次草稿生成 UUID operationId，提交 name/system/avatar/operationId。创建按钮与 Enter 共用同步在途守卫，双击/双 Enter 最多一次 POST，输入法组合状态不提交。
+- 每次草稿生成 UUID operationId，提交 name/system/avatar/operationId。operationId 经统一 UUID 工具生成，非安全上下文（公网 HTTP）下用 getRandomValues 拼装 UUID v4 回退，见[非安全上下文 UUID 回退](./2026-12-03-nonsecure-context-uuid.md)。创建按钮与 Enter 共用同步在途守卫，双击/双 Enter 最多一次 POST，输入法组合状态不提交。
 - 后端捕获固定 PAT/revision/cache，校验名字、非空且最多 10000 字符的 system、白名单头像和 UUID；拒绝客户端 model、context_window、tools、description 或 MCP 覆盖，不另拼提示词。创建前验证默认模型及档位。
 - 云 Agent 使用 name/model/system/description，并显式 `tools:[]`，不默认启用 shell、文件操作或 MCP。Bot 创建成功后自动创建云 Session 并生成欢迎语，不需要用户再点击开始；默认环境由后端选择，不接收 UI environmentId。会话复用、欢迎初始化与失败恢复按[会话生命周期](./2026-11-29-session-lifecycle.md)执行。
 - operationId 作为创建 Agent 的 `Idempotency-Key`。同草稿的受控重试保持键、规范化正文和原 PAT 作用域，修改草稿才换键；切 PAT 关闭旧草稿，不在新 PAT 重放旧请求。

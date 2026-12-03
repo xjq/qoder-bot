@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { randomUUID } from '../uuid.js';
 import { Dialog } from './Dialog.jsx';
 
 export function MoveBotDialog({ bot, groups, onMove, onCheck, onClose, busy, error, unknown, nextPage, loading, onLoadMore }) {
@@ -10,7 +11,7 @@ export function MoveBotDialog({ bot, groups, onMove, onCheck, onClose, busy, err
   const submit = event => {
     event.preventDefault();
     if (invalid || busy || unknown) return;
-    const group = groups.find(item => item.name === trimmed) || { id: crypto.randomUUID(), name: trimmed };
+    const group = groups.find(item => item.name === trimmed) || { id: randomUUID(), name: trimmed };
     void onMove(bot, group);
   };
   return <Dialog title="移至分组" onClose={onClose}>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_AVATAR } from '../avatar.js';
 import { buildSystemPrompt, BOT_SYSTEM_TEMPLATE } from '../bot-prompt.js';
 import { apiRequest } from '../api.js';
+import { randomUUID } from '../uuid.js';
 import { BotAvatar } from './BotAvatar.jsx';
 import { AvatarPicker } from './AvatarPicker.jsx';
 import { Dialog } from './Dialog.jsx';
@@ -13,7 +14,7 @@ export function CreateBotDialog({ revision, onCreated, onChecked, onClose, onBus
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState(null);
   const pending = useRef(false);
-  const operation = useRef(crypto.randomUUID());
+  const operation = useRef(randomUUID());
   const nameInput = useRef(null);
   const controller = useRef(null);
   useEffect(() => {
@@ -24,8 +25,8 @@ export function CreateBotDialog({ revision, onCreated, onChecked, onClose, onBus
   const trimmed = name.trim();
   const resultUnknown = error?.code?.endsWith('OUTCOME_UNKNOWN');
   const enabled = trimmed.length > 0 && trimmed.length <= 100 && typeof template === 'string' && !!template.trim() && !resultUnknown;
-  const editName = value => { if (resultUnknown) return; setName(value); operation.current = crypto.randomUUID(); setError(null); };
-  const editAvatar = value => { if (resultUnknown) return; setAvatar(value); operation.current = crypto.randomUUID(); setError(null); };
+  const editName = value => { if (resultUnknown) return; setName(value); operation.current = randomUUID(); setError(null); };
+  const editAvatar = value => { if (resultUnknown) return; setAvatar(value); operation.current = randomUUID(); setError(null); };
   const checkList = async () => {
     const signal = controller.current?.signal;
     if (!resultUnknown || pending.current || !signal || signal.aborted) return;
