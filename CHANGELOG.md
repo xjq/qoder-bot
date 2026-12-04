@@ -10,6 +10,14 @@
 
 ## 已提交
 
+### 2026-12-05 — 文件上传实施计划并入 docs/plans
+
+- 经用户明确要求，把 `docs/superpowers/plans/2026-11-29-file-upload.md` 移入 `docs/plans/2026-11-29-file-upload-implementation-plan.md`（git 识别为重命名），并删除空的 `docs/superpowers/` 目录。
+- 实施计划标题下补日期与需求文档互引；`docs/plans/2026-11-29-file-upload.md` 日期行补指向实施计划的链接。两份文档正文其余内容未改动，AGENTS.md 功能点索引无需调整。
+- 验证：仓库内检索无 `docs/superpowers` 残留引用；`docs/` 下仅余 api-contract.md、backend.md、frontend.md 与 plans/。
+- 未验证：无代码与运行时改动，未运行任何模块测试。
+- 本次用户明确要求提交到 master，未要求推送。
+
 ### 2026-12-03 — 合并 Android 工作流证书指纹格式修复
 
 - 经用户明确批准，将 fix/android-cert-grep（修复提交 80f52f0）合入 master；差异仅 android-package.yml 的指纹 grep 模式与变更日志。

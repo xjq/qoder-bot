@@ -1,5 +1,7 @@
 # 文件上传功能实施计划
 
+日期：2026-11-29。本文是文件上传功能的实施计划（任务分解与检查点），需求与设计见 [2026-11-29-file-upload.md](2026-11-29-file-upload.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Web 聊天支持图片（base64 image 块、气泡内渲染）与通用文本文件（QCA 上传+会话挂载+消息文本附注）随消息发送。
