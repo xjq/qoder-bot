@@ -26,11 +26,12 @@ test('仅附件无文本可发送，错误附件禁发', () => {
   expect(screen.getByLabelText('发送').disabled).toBe(true);
 });
 
-test('桌面模式隐藏附件入口', () => {
+test('桌面模式附件入口可用', () => {
   vi.stubGlobal('qoderbot', {});
   const { container } = render(<Composer draft="" onDraft={() => {}} onSend={() => {}} onCancel={() => {}} ready busy={false} canceling={false}
     attachments={[]} onAttach={() => {}} onRemoveAttachment={() => {}} attachError={null} />);
-  expect(container.querySelector('.qb-attach-bar')).toBe(null);
+  expect(container.querySelector('.qb-attach-bar')).not.toBe(null);
+  expect(container.querySelector('.qb-attach-btn')).not.toBe(null);
   vi.unstubAllGlobals();
 });
 

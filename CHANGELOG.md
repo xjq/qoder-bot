@@ -10,6 +10,14 @@
 
 ## 已提交
 
+### 2026-12-05 — 合并 origin/master（issue #3/#5 与桌面文件上传）
+
+- 经用户明确要求，把 origin/master 的 10 个提交合入本地 master。唯一冲突为 CHANGELOG.md 顶部条目：本地 12-05 实施计划条目与远端 4 条 12-03 条目互不重叠，保留双方并按日期倒序排列。
+- 合并内容：issue #3 Bot 列表前缀过滤恢复、issue #5 非安全上下文 UUID 回退与顶层错误边界、桌面客户端文件上传分块暂存 IPC，以及 docs/plans 新增 2026-12-03-desktop-file-upload.md、2026-12-03-nonsecure-context-uuid.md。
+- 验证：仅静态核对冲突解决结果与暂存范围，未运行任何模块测试。
+- 未验证：合并引入的 server/web/desktop 改动未在本机重跑测试套件；各条目自带的验证结论沿用其原提交记录，不代表本次重新验证。
+- 本次用户明确要求完成合并、提交并推送 origin/master；docs/plans → docs/features 改名另开一轮。
+
 ### 2026-12-05 — 文件上传实施计划并入 docs/plans
 
 - 经用户明确要求，把 `docs/superpowers/plans/2026-11-29-file-upload.md` 移入 `docs/plans/2026-11-29-file-upload-implementation-plan.md`（git 识别为重命名），并删除空的 `docs/superpowers/` 目录。
@@ -17,6 +25,38 @@
 - 验证：仓库内检索无 `docs/superpowers` 残留引用；`docs/` 下仅余 api-contract.md、backend.md、frontend.md 与 plans/。
 - 未验证：无代码与运行时改动，未运行任何模块测试。
 - 本次用户明确要求提交到 master，未要求推送。
+
+### 2026-12-03 — 修复合并内容回退：恢复 PR #4 服务端前缀过滤（issue #3）
+
+- 事故：PR #4 历史合并（1a6bb5b）曾回退 PR #2 服务端/桌面内容；PR #6 合并时 QA 以 API 构造合并树仅替换文档，致 GitHub 二次合并将 PR 分支旧 server 视为变更，回退 PR #4 过滤（0177a03）。
+- 修复：以 pre-PR#2 基线 9f72a79 为 merge-base 对 0177a03 与 PR #4 工作提交 4881ee3 做三方合并（仅 CHANGELOG 冲突），恢复 isManagedAgent 与前缀过滤，保留 PR #2 导出/桌面分块与 PR #6 UUID 回退/错误边界。
+- 验证：内容并集校验——server 相对 cbb42b8 仅 PR #4 纯差异（5 文件），web 与人工验收构建完全一致；现网部署与行为验证结果记入 QA closeout 报告。
+- 流程：QA 经用户明确授权的平台 API 提交；现网随本提交更新。
+
+### 2026-12-03 — 修复公网 HTTP 入口新建 Bot 整页白屏（issue #5）
+
+- 根因：`crypto.randomUUID` 仅安全上下文可用，公网 HTTP 下为 undefined；CreateBotDialog 挂载期调用抛 TypeError，且无顶层错误边界，React 卸载整树致 `#root` 清空。同机制面：MoveBotDialog 创建新分组、attachments.makeAttachment。
+- 实现：新增 `web/src/uuid.js` 统一 UUID 工具（优先 randomUUID，缺失时 getRandomValues 拼装 UUID v4，均不可用抛明确错误）；替换 CreateBotDialog/MoveBotDialog/attachments 三处浏览器侧调用；新增 ErrorBoundary 包裹 App，渲染异常降级为全屏提示与刷新按钮。服务端、接口契约、桌面（127.0.0.1 安全上下文）与移动端不改。
+- 文档：新增 docs/plans/2026-12-03-nonsecure-context-uuid.md，bot-creation 文档与 AGENTS.md 索引同步。
+- 验证：TDD 新增 9 项回归（uuid 4 + 非安全调用点/错误边界 5），修复前 3 项以 issue 同款 `TypeError: crypto.randomUUID is not a function` 失败，修复后 9/9 通过；web 全量 421/421、web build 通过。真实浏览器非安全入口（http://172.16.0.204，isSecureContext=false）：trunk 构建复现白屏，修复构建新建 Bot/创建分组/添加附件 6/6 步通过（合成 API stub，证据存操作机 qa-outputs/issue-5/）。
+- flaky 判定：基线（master cbb42b8）411/412，唯一失败 mock-ui「创建返回会话…」在 trunk 单独复跑 3 次中 2 次同签名失败、修复分支亦间歇复现，判定既有 flaky（与桌面文件上传条目记录一致），与本改动无关。
+- 未验证：issue 所述现网公网入口未重新部署验证；真实云创建未执行；HTTPS 部署为运维项不在本修复范围。
+- 流程：独立 worktree feat/issue-5-nonsecure-uuid-20261203-144010 内实现与验证；PR 以 Fixes #5 关联，不合并 master，待用户审批。
+
+### 2026-12-03 — Bot 列表只显示 qoderbot_ 前缀云端 Agent（issue #3）
+
+- 按 issue #3 变更列表契约：`listBots` 与 `syncMetadata` 只展示/缓存云名以 `qoderbot_` 开头的未归档 Agent，其余隐藏且不拉取其 Session；新增 `isManagedAgent` 判定（server/bot-format.mjs），前缀过滤在归一化之后，畸形云数据仍 fail-closed 报 CLOUD_ERROR。三端共用 server 核心，Web/桌面/移动同时生效。
+- 契约变更声明：废止 bot-list 文档原「列表不按前缀过滤」规则；同步更新 docs/api-contract.md GET /api/bots、docs/plans/2026-11-29-bot-list.md、docs/plans/2026-11-29-cache-sync.md。响应形状、页令牌与按 ID 精确读取不变；stale 缓存页只回放已过滤条目，变更前旧缓存页在下次成功同步前的短暂残留已在文档注明。
+- 验证（Node v24.22.3）：基线 server 438/438 通过；新增 7 项回归（bot-list-filter.test.mjs 5 项 + sync-service.test.mjs 2 项）先失败（5 失败签名确认）后通过；server 全量 445/445 通过。web/desktop/mobile 套件未重跑：改动仅限 server 核心内部过滤，接口形状不变，三端测试在 BFF/IPC/业务边界 mock，移动夹具不含原始无前缀 Agent。真实云列表验收未执行（需目标资源授权）。
+
+### 2026-12-03 — 桌面客户端文件上传（分块暂存 IPC）
+
+- issue #1 排查：桌面附件为有意功能缺口（Composer 守卫、desktop-transport 拒绝、IPC 白名单只收文本），非 Windows 特有；结论已评论至 issue。
+- 实现：桌面 IPC 新增 stageAttachment 分块暂存通道（≤1MiB/块、严格顺序、单附件与全局 100MB 预算、≤32 暂存请求、120s 超时、abort/revision 切换/窗口销毁/close 清理）；preload 暴露 stageAttachment；desktop-transport 将 FormData 附件分块暂存并在完成后复查取消；Composer 移除桌面附件守卫；共享核心 runtime sendMessage 接受可选 images/files 字节，限额常量统一由 attachments.mjs 导出并被 multipart 引用；HTTP/SSE 契约 v10 不变，桌面图片渲染维持占位（真图渲染为后续功能）。
+- 契约变更（用户批准）：翻转「桌面附件发送明确拒绝」与「桌面模式隐藏附件入口」两项测试为新行为断言。
+- 验证：新测试先失败后通过；server 444/444、desktop 118/118、web 412 项中 411 通过；web build、desktop build（prepare-runtime）、test:dev 2/2 通过。web 唯一失败为 mock-ui「创建返回会话…」负载下间歇超时：master 基线（无本改动）同样复现同一测试失败（406/407），单独跑通过，判定既有 flaky，与本改动无关。
+- 未验证：Windows/macOS 真机安装、GUI 与真实云验收（本机 Linux）；test:reference 35 项因缺 DS-Bot 参考目录环境阻塞（既有缺口）；test:visual 既有缺口。
+- 流程：独立 worktree feat/desktop-file-upload-20261203-015710 内实现与验证；未合并 master、未推送，待用户审批。
 
 ### 2026-12-03 — 合并 Android 工作流证书指纹格式修复
 
