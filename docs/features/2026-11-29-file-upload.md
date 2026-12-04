@@ -1,6 +1,6 @@
 # 2026-11-29 文件上传
 
-日期：2026-11-29。本文记录功能需求、设计与验收要求，不代表已完成或已验证。任务分解与检查点见 [2026-11-29-file-upload-implementation-plan.md](../plans/2026-11-29-file-upload-implementation-plan.md)。
+日期：2026-11-29。本文记录功能需求、设计与验收要求，不代表已完成或已验证。任务分解与检查点见 [2026-11-29-file-upload-implementation-plan.md](2026-11-29-file-upload-implementation-plan.md)（已实施完毕）。
 
 ## 目标
 

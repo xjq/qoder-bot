@@ -1,6 +1,8 @@
 # 文件上传功能实施计划
 
-日期：2026-11-29。本文是文件上传功能的实施计划（任务分解与检查点），需求与设计见 [2026-11-29-file-upload.md](../features/2026-11-29-file-upload.md)。
+日期：2026-11-29。**状态：已实施完毕（2026-11-30 验收）。** 本文是文件上传功能的任务分解与检查点，需求与设计见 [2026-11-29-file-upload.md](2026-11-29-file-upload.md)，实测结论与验收记录见该文档的「实测结论」与「验收记录」两节。
+
+文中 `- [ ]` 复选框未随执行逐条回写，不代表任务未完成；实际产出以仓库源码与上述验收记录为准。Task 6 要求的 `projectMessage` 现位于 [cache-shape.mjs](../../server/cache-shape.mjs)（Node 与移动共用的纯投影），不再是计划所写的 `cache-store.mjs`。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 

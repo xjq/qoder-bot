@@ -10,6 +10,15 @@
 
 ## 已提交
 
+### 2026-12-05 — 文件上传实施计划归档到 docs/features 并标注完成
+
+- 经用户明确要求，把 docs/plans/2026-11-29-file-upload-implementation-plan.md 移到 docs/features/，docs/plans/ 目录随之删除；AGENTS.md 的功能文档规则与目录结构同步为「已完成功能的实施计划归档在 docs/features/ 并在开头标注实施状态」。
+- 实施计划开头标注「已实施完毕（2026-11-30 验收）」，并说明两处易误读点：文中 62 个 `- [ ]` 复选框未随执行逐条回写不代表任务未完成；Task 6 的 `projectMessage` 实际位于 server/cache-shape.mjs（Node 与移动共用的纯投影），不再是计划所写的 cache-store.mjs。docs/features/2026-11-29-file-upload.md 的互引改为同目录并标注完成状态。
+- 完成状态核对依据：计划要求的 4 个新建文件（scripts/probe-file-upload.mjs、server/multipart.mjs、server/attachments.mjs、web/src/attachments.js）、11 个任务的改动点与 server/test/message-images.test.mjs 等测试文件均在仓库中；需求文档已有「实测结论（2026-11-29，真实 PAT）」与「验收记录（2026-11-30）」。
+- 验证：脚本校验 809 处本地链接与锚点，除 5 处指向已清理 desktop/build 历史产物的既有链接外全部有效；仓库内无 docs/plans 残留引用。
+- 未验证：纯文档改动，未运行任何模块测试；完成状态依据仓库源码与需求文档验收记录核对，未逐条重跑历史验证。
+- 本次用户明确要求提交并推送 origin/master。
+
 ### 2026-12-05 — 按共用层与各端重组开发文档，docs/plans 更名 docs/features
 
 - 经用户明确要求拆分原 docs/backend.md 与 docs/frontend.md：新增 docs/core.md（跨端共享业务核心）、docs/server.md（服务器版 BFF）、docs/web.md、docs/desktop.md、docs/mobile.md，并删除原两份文档。docs/api-contract.md 保持单文件不动，补一句适用边界说明（只覆盖服务器版 BFF，桌面 IPC 与移动 App 内业务层不走该契约）。
