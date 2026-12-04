@@ -1,6 +1,9 @@
 # 参考项目源码，不纳入版本管理
 DS-Bot/
 
+# Qoder 本地生成的知识与 Wiki 内容
+.qoder/
+
 # 依赖与构建产物
 node_modules/
 dist/

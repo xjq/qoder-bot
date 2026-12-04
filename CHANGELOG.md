@@ -10,6 +10,14 @@
 
 ## 已提交
 
+### 2026-12-05 — 根 .gitignore 忽略 .qoder/ 本地生成内容
+
+- 经用户明确要求，在根 .gitignore 增加 `.qoder/` 忽略规则（归入新增的「Qoder 本地生成的知识与 Wiki 内容」注释段），不再把 Qoder 生成的 repowiki 知识与 Wiki 内容纳入版本控制。
+- 范围：仅 `.qoder/`（此前未跟踪的 249 个文件、约 3.5M）；未跟踪的 `docs/plans/` 保持未跟踪，不在本次提交内。
+- 验证：`git check-ignore -v` 确认 `.qoder/repowiki/zh/meta/repowiki-metadata.json` 命中 `.gitignore:5`；`git status` 显示 `.qoder/` 已从未跟踪列表消失，仅剩本次 `.gitignore` 与 `CHANGELOG.md` 改动。
+- 未验证：纯忽略规则改动，未运行任何模块测试。
+- 本次用户明确要求单独提交并推送 origin/master。
+
 ### 2026-12-05 — 文件上传实施计划归档到 docs/features 并标注完成
 
 - 经用户明确要求，把 docs/plans/2026-11-29-file-upload-implementation-plan.md 移到 docs/features/，docs/plans/ 目录随之删除；AGENTS.md 的功能文档规则与目录结构同步为「已完成功能的实施计划归档在 docs/features/ 并在开头标注实施状态」。
