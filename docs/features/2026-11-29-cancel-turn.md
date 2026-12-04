@@ -27,6 +27,6 @@
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)：产品目标、共享边界与功能索引。
-- [接口契约](../api-contract.md)：取消与实时状态格式；[后端开发](../backend.md) §5.2；[前端开发](../frontend.md) §7。
+- [接口契约](../api-contract.md)：取消与实时状态格式；[共享业务核心](../core.md) §5.2；[Web 前端](../web.md) §7。
 - 定位入口：[会话服务](../../server/session-service.mjs)、[后端取消回归](../../server/test/cancel-chat.test.mjs)、[聊天 hook](../../web/src/useChatSession.js)、[前端取消回归](../../web/src/test/cancel-chat.test.jsx)。
 - 配套功能：[SSE 聊天](./2026-11-29-sse-chat.md)、[消息历史](./2026-11-29-message-history.md)、[Bot 归档](./2026-11-29-bot-archive.md)。

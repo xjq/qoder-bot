@@ -1,0 +1,282 @@
+# 共享业务核心开发与验收
+
+## 1. 职责与权威来源
+
+本文只维护跨端共享业务核心的实现细节、源码与回归定位及注明日期的验收证据，不另定义功能目标、行为或验收要求：
+
+- 产品总览、全局约束与运行纪律见[开发指引](../AGENTS.md)；具体功能以各节链接的 `docs/features/2026-11-29-*.md` 为唯一来源。
+- 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v10](./api-contract.md)，该契约只覆盖服务器版 BFF；桌面 IPC 与移动 App 内业务层不走 HTTP，各端适配见[服务器版](./server.md)、[桌面端](./desktop.md)、[移动端](./mobile.md)。
+- 2026-12-01 Windows 功能分支已抽取[共用业务核心](./features/2026-11-30-multi-platform-architecture.md)：纯业务模块仍位于 `server/`，由 BFF 与桌面 IPC 分别注入网络、缓存、凭据及密码学能力；保留 HTTP/SSE、服务器明文凭据和 Docker 构建上下文。桌面 GUI/真实云未验收，移动 App 内业务层尚未实现。
+- 核心通过可注入的模拟上游独立验证；本文的源码说明、示例及回归索引不代表已执行或通过验收。
+
+### 1.1 跨端共用模块
+
+纯核心不得依赖 Node、Express 或 Buffer；HTTP 入口与缓存、凭据适配留在同级适配文件。跨端共享的纯模块必须放在 `server/` 目录根而非仓库根新目录，因为 `server/Dockerfile` 的构建上下文只有 `server/` 本身。共享做法是服务器与桌面端直接引用同一份文件，不做 re-export 也不留重复副本。
+
+| 入口 | 职责与边界 |
+| --- | --- |
+| [runtime.mjs](../server/runtime.mjs) | `createBusinessRuntime` 管理候选配置、只读恢复、固定业务执行、订阅和关闭；由平台注入凭据、缓存、client、UUID 和 SHA-256，不依赖 Node、Express 或 Electron。 |
+| [config-store.mjs](../server/config-store.mjs) | `snapshot`、`beginChange`、`activate`、`clear`、`registerAbort` 管理内存快照、操作代次、revision 和取消；凭据删除与单纯清内存须区分。 |
+| [cache-store.mjs](../server/cache-store.mjs) | `openPatCache`、元数据事务、归档标记、消息 upsert、查询页及 generation 失效；不接受 HTTP 输入指定文件路径。桌面只打包该缓存适配，不含 HTTP BFF。 |
+| [sync-service.mjs](../server/sync-service.mjs) | 完整分页、Bot/Session/Message 归一化、操作代次及缓存 generation 检查；不全账号预下载历史。 |
+| [qca-client.mjs](../server/qca-client.mjs) | Managed 上游访问、认证、分页、超时及安全错误映射；生产固定基址，测试注入，不从 HTTP 输入读取任意 URL。 |
+| [bot-defaults.mjs](../server/bot-defaults.mjs)、[bot-format.mjs](../server/bot-format.mjs) | 默认模型、输入校验、名字与白名单头像映射、模型目录校验。 |
+| [bot-service.mjs](../server/bot-service.mjs) | Bot 创建/列表/状态/归档、按 PAT 缓存标识与 botId 的共享操作守卫、Session 预占及本地流登记。 |
+| [environment-service.mjs](../server/environment-service.mjs) | `ensureDefaultEnvironment` 分页查找并准备默认云环境，同 PAT 并发合并。 |
+| [session-service.mjs](../server/session-service.mjs) | `findSession`、`startSession`、`getHistory`、`getSessionState`、`sendMessage`、`cancelSession`；上下文作为参数传递，旧会话不迁移环境。 |
+| [stream.mjs](../server/stream.mjs) | 纯业务 SSE 解析、归一化、历史补齐和有界循环；桌面 runtime 复用同一循环，不伪造 req/res。HTTP 写入、背压、握手与连接清理见[服务器版](./server.md)。 |
+| [cache-shape.mjs](../server/cache-shape.mjs) | 业务缓存的纯投影，Node 与移动适配共用；凭据接口可 `await`。 |
+
+边界由 [core-boundary.test.mjs](../server/test/core-boundary.test.mjs) 用显式纯文件清单守护，新增 `server` 根级纯模块时必须同步该清单，否则该边界测试失败。
+
+### 1.2 上游客户端适配
+
+接入模式与凭据安全边界见[开发指引](../AGENTS.md)；分页行为见[缓存同步](./features/2026-11-29-cache-sync.md)、[会话生命周期](./features/2026-11-29-session-lifecycle.md)，模型目录规则见[默认模型](./features/2026-11-29-default-model.md)。
+
+- `qca-client.mjs` 的 `DEFAULT_BASE` 固定为 `https://api.qoder.com/api/v1/cloud`，request 构造 Bearer 认证头，缺 PAT 在 fetch 前拒绝。baseUrl/fetchImpl 只由应用装配注入，不从 HTTP 输入读取。
+- 客户端集中编码资源路径和分页参数；`listSessions` 传 `agent_id` / `order:desc`，`createSession` 传字符串 `agent` 与 `environment_id`，不使用本地 botId/environmentId 对象直接透传。`listModels` 独立调用 `/models`、无查询参数，目录的 `data/has_more:false` 不套用 `next_page` 分页器。
+- `sync-service.mjs` 的 `cloudPage` / `collectPages` 校验分页结构及令牌循环；失败不能被适配成空结果。
+- JSON 请求默认超时 30 秒，包含 response body 读取；SSE 的该计时器只覆盖建连，响应头到达即清除，调用方 abort 信号仍控制长连接。
+- `httpError` 按状态、operation/resource 安全映射，429 保留 `Retry-After`；不读取错误正文，取消其 body 后保留安全错误。提交后的网络/body 故障按写操作映射未知结果，客户端没有写操作自动重试器。模型目录错误与 PAT 401 分开处理。
+
+## 2. 配置代次与请求上下文
+
+功能与安全要求见[PAT 配置](./features/2026-11-29-pat-configuration.md)、[凭据存储](./features/2026-11-29-credential-storage.md)、[启动恢复](./features/2026-11-29-startup-recovery.md)、[主动断开](./features/2026-11-29-disconnect.md)及[异常隔离](./features/2026-11-29-error-isolation.md)。凭据的物理存储由各端适配实现，服务器版明文单例见[服务器版](./server.md)，桌面系统保护存储见[桌面端](./desktop.md)。
+
+### 2.1 候选激活与代次
+
+- `runtime.mjs` 的 `configure` 组装候选验证、环境准备和 `syncMetadata`；缓存提交后调用 `configStore.activate`。`activate` 先检查候选代次并同步注入的凭据保存，成功才替换内存 state、生成随机 revision、abort 旧业务请求及关闭旧连接。
+- `configure` 的 finally 清计时器、结束候选登记并关闭未激活 cache。配置/凭据失败走硬错误而非业务 `cacheWarning`，不因已经提交候选库而激活。
+
+### 2.2 恢复与上下文隔离
+
+- `runtime.mjs` 用 `restoration` promise 合并恢复等待，以 `restorationError` 保存脱敏失败；`configurationVersion`、`manualCandidate/manualMethod` 防止旧恢复结果覆盖新手动操作。`configure({restoring:true})` 跳过环境准备，共用 120 秒整体计时器；GET 的恢复重试与失效凭据处理按启动恢复文档执行。
+- 平台入口在解析请求体前调用 `beginChange`；该方法递增 sequence、abort 并清除旧 candidates。候选 `isCurrent` 同时检查 changeId、原 revision 与登记状态；`finishChange` 注销，`snapshot` 复制 state 与 sync，`clear` 使候选和业务请求失效。
+- 业务入口先校验配置/revision，再捕获固定 `{ pat, revision, cache, client, isCurrent }`。旧请求只能使用该快照的 client/cache，不能回读全局新 PAT 来选择数据库；提交与 401 处理先复核上下文。
+- `registerAbort(controller, revision)` 登记仍有效请求，否则立即 abort；返回注销函数由调用方在结束时调用。`withFreshClient` 为未知结果核对创建新 controller，但仍绑定捕获的 PAT/revision，完成后注销并 abort，不能复用已取消信号或跨配置核对。
+- `clear` 的 `forget` 区分删除凭据与仅清内存；普通退出使用保留凭据路径。主动断开的删除失败仍抛出安全错误，生命周期语义见对应功能文档。
+
+## 3. 默认环境与 Bot/模型实现
+
+### 3.1 默认环境准备
+
+行为及验收见[默认环境](./features/2026-11-29-default-environment.md)。`environment-service.mjs` 的 `ensureDefaultEnvironment` 由手动配置、显式默认环境检查和需创建 Session 的路径调用；恢复路径在 `runtime.mjs` 跳过此调用。
+
+实现以完整分页结果判定可复用对象，在同 PAT 并发合并守卫内创建前重查；创建响应丢失使用只读核对路径，缓存失败不触发云资源补偿删除。客户端输入与部署配置注入分离，不从平台输入读取环境名字/config。
+
+合成 fixture 的上游请求断言：
+
+```js
+assert.equal(environmentRequest.method, 'POST');
+assert.deepEqual(JSON.parse(environmentRequest.body), {
+  name: 'qoder-bot-env', config: { type: 'cloud' }
+});
+assert.equal(defaultEnvironment.name, 'qoder-bot-env');
+```
+
+### 3.2 名字、头像和模型
+
+功能规则分别见[Bot 列表](./features/2026-11-29-bot-list.md)、[Bot 创建](./features/2026-11-29-bot-creation.md)、[头像](./features/2026-11-29-avatar.md)、[默认模型](./features/2026-11-29-default-model.md)及[固定提示词](./features/2026-11-29-system-prompt.md)。
+
+- `bot-format.mjs` 的 `validateBotInput`、`buildAgentBody` 和 `normalizeAgent` 分离输入校验、云正文构造与公开对象投影；名字/头像映射共用该模块，非法创建输入与非法既有描述走不同处理路径。列表只归一化，不更新云 description。
+- `bot-defaults.mjs` 保存 `DEFAULT_AGENT_MODEL`；`validateDefaultModel` 以当前 PAT 目录的 `available_context_windows` 校验，不将 `max_input_tokens` 当档位字段。调用链不依赖 Web 模块或 CLI。
+- 生产提示词入口为 [web/src/bot-prompt.js](../web/src/bot-prompt.js)。核心只校验提交的 system，不二次拼模板；下方断言使用显式合成 system，不是生产模板。
+
+### 3.3 创建幂等与缓存
+
+幂等与结果核对行为见[Bot 创建](./features/2026-11-29-bot-creation.md)，本地成功/未知结果格式见[接口契约](./api-contract.md)。`createBot` 将校验后的 operationId 交给 `client.createAgent` 写 `Idempotency-Key`，返回后先复核上下文再 `normalizeAgent`；无法归一化成功正文也按结果未知处理。
+
+云确认后调用当前 `cache.upsertBot` 失效页面/generation；异常经请求上下文 `cacheWarning` 传给调用方，不改变已确认云成功。Bot 操作在 Agent 确认后调用 `startSession` 自动初始化；会话或欢迎失败保留 Bot 并返回部分成功，不执行云补偿回滚。进程内 fixture 不证明 Managed 幂等有效期、冲突或跨重启保证。
+
+合成请求验收示例：
+
+```js
+assert.equal(request.headers.get('authorization'), 'Bearer test-only-pat');
+assert.equal(request.headers.get('idempotency-key'), operationId);
+assert.deepEqual(JSON.parse(request.body), {
+  name: 'qoderbot_abc',
+  model: { id: 'auto', context_window: 1000000 },
+  system: 'TEST ONLY: name=abc',
+  description: JSON.stringify({ shape: 'star', color: 'blue', group: null }),
+  tools: []
+});
+assert.deepEqual(normalizeAgent(cloudAgent), {
+  id: cloudAgent.id, name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null
+});
+```
+
+合成 auto/1M 目录只证明适配逻辑，不证明真实账号可用。历史记录：2026-11-28 的目录核查记录中，auto 的 `max_input_tokens=200000`，可选档位包含 1000000；这不是当前账号或本次验收通过的证据。
+
+### 3.4 分组归属更新
+
+功能规则见[Bot 分组](./features/2026-11-29-bot-groups.md)，对象、请求和错误只见[接口契约](./api-contract.md)。`updateBotGroup` 精确读取 Agent，通过 `mergeGroupDescription` 保留未知描述字段，以当前 version 调用 `updateAgentDescription`；冲突不自动重试，结果未知通过新客户端只读核对新版本和目标归属。`checkBotGroup` 根据最近 `groupObservation` 的基准版本及原始 group 字段继续核对，不以详情归一化的 null 判定移除成功，不向 UI 暴露原描述；核对期间缓存代次改变时不采纳旧确认，避免覆盖已同步的新归属。成功归一化后写当前 PAT 缓存并失效分页，缓存失败仍保持已确认云成功。
+
+`metadataMutation` 与 `archiveMutation` 分开守卫，分组写入只与同 Bot 元数据更新/归档互斥，不借 Session 发送、创建及 SSE blockers 禁止移动。现有会话运行快照不被更新。列表 generation 保证迟到旧页不反写已确认缓存；消息发送和会话创建保存也单独守卫 Bot 读取代次，继续保存已确认 Session/消息，不回放旧分组。配置切换通过请求上下文阻止旧 PAT 回调污染新库。
+
+定点验证见 [bot-groups.test.mjs](../server/test/bot-groups.test.mjs)，包括旧值、字段保留、输入安全、运行中更新、版本冲突、未知结果核对、缓存告警及配置切换；上游适配见 [qca-client.test.mjs](../server/test/qca-client.test.mjs)、[transport-errors.test.mjs](../server/test/transport-errors.test.mjs)。
+
+### 3.5 Bot 名称更新
+
+交互与功能边界见[Bot 创建与内联重命名](./features/2026-11-29-bot-creation.md)，格式只见[接口契约](./api-contract.md)。`updateBotName` 使用同一个 `metadataMutation` 守卫，精确读取 Agent 当前版本后只更新 name，以及精确匹配默认正文时的 system；不更新已有 Session 或其它 Agent 字段。`checkBotName` 持有最近 `nameObservation`，按原始 name、必要的 system、新版本与当前观察/缓存代次只读核对；未知结果不能按同名缓存成功，失败不自动重发。确认响应必须保留预读中已有的 description、metadata 和 archived_at 投影字段，缺失或类型损坏（含 metadata 非平面字符串值）转为只读核对，避免默认映射丢失头像、分组或欢迎标记。更新期间缓存代次变化时再精确只读查询当前云值，目标不符或再次代次变化则保持未知，不能用迟到成功响应覆盖新同步。确认写入后失效 Bot 分页；Session/历史仍按各自代次保存，避免迟到旧投影回滚新名字。
+
+回归入口：[bot-rename.test.mjs](../server/test/bot-rename.test.mjs)，覆盖字段保留、Unicode 输入、版本冲突、未知响应与只读核对、云成功缓存失败、分组/归档互斥、聊天保持、旧列表与旧 PAT 隔离。上游依据：[Agent 更新文档](https://docs.qoder.com/cloud-agents/api/agents/update)于 2026-11-29 核对，version 为整数、成功返回直接 Agent 对象、未提供的字段保持原值；文档核对和模拟回归不是本次真实云资源验收。
+
+## 4. SQLite 缓存、会话与历史实现
+
+### 4.1 每 PAT 业务库
+
+文件标识、目录、生命周期及缓存准入规则见[缓存同步](./features/2026-11-29-cache-sync.md)。`openPatCache` 只接收启动配置的 cacheDir 与候选 PAT，不接受调用方路径输入；DDL 开启 WAL、外键与 5000 毫秒 busy_timeout，失败关闭已打开句柄并脱敏。
+
+| 表 | 内容与约束 |
+| --- | --- |
+| `bots` | `id` 主键，`payload_json` 仅归一化 Bot 字段。 |
+| `archived_bots` | `bot_id` 主键、`archived_at` 归档 tombstone，阻止迟到页面复活。 |
+| `sessions` | `id` 主键、`bot_id` 与 `payload_json`；Bot 外键 `ON DELETE CASCADE` 及 bot_id 索引。 |
+| `messages` | `(session_id,event_id)` 联合主键，`payload_json` 仅完整归一化消息；无 Session 外键/cascade，避免替换元数据索引时连带删除历史。 |
+| `pages` | 查询 scope 主键；items、next_page、latest_event_id、synced_at 与当前实现的归一化 `page_json`。 |
+| `sync_state` | scope 与 last_synced_at。 |
+
+完整 DDL 以 [cache-store.mjs](../server/cache-store.mjs) 为准。业务 payload 只投影契约允许字段，不保存完整上游对象、PAT、Authorization、configured 或资源凭据；聊天文本仍可能是明文。
+
+参数化、幂等消息写入示例：
+
+```js
+const putMessage = database.prepare(
+  'INSERT INTO messages (session_id, event_id, payload_json) VALUES (?, ?, ?) '
+  + 'ON CONFLICT(session_id, event_id) DO UPDATE SET payload_json=excluded.payload_json'
+);
+putMessage.run(message.sessionId, message.id, JSON.stringify(message));
+```
+
+### 4.2 同步与刷新
+
+云优先、失败分页及 stale 准入行为见[缓存同步](./features/2026-11-29-cache-sync.md)；缓存告警格式见[接口契约](./api-contract.md)。
+
+- `syncMetadata` 完整收集并归一化 Agent/Session 元数据，复核候选代次后短事务替换索引、更新时间并失效页。网络等待在事务外；跨资源列表不是云原子快照，必要时重取确认。
+- `cache-store.mjs` 的 `BEGIN IMMEDIATE` / COMMIT / ROLLBACK 包装只执行同步 SQL；失效事务删除 pages 并递增 generation。messages 不随元数据替换删除，但 `readSession` 联结可见 Bot 并检查 tombstone，失效资源不能借旧页读取。
+- 请求开始捕获 generation，`writeCache` 提交前检查 revision/generation；Bot 服务补充内存归档标记与数据库 tombstone 检查。元数据替换、创建和归档使旧读取失效，不能覆盖新资源或复活归档对象。
+- Bot/Session/历史读路径用 `isTransient` 判断 fallback，并按捕获上下文及精确查询 scope 取页，校验父资源可见性；具体权限/资源错误不回退规则由功能文档定义。
+- 业务云写确认后，缓存异常调用 `context.cacheWarning`；各端适配负责把该告警传给调用方（服务器版写头前传告警头、写头后改为流内告警，见[服务器版](./server.md)）。候选配置提交不使用此软失败通道。
+
+### 4.3 会话与历史
+
+复用/创建选择规则与历史行为分别见[会话生命周期](./features/2026-11-29-session-lifecycle.md)、[消息历史](./features/2026-11-29-message-history.md)，对象及分页字段见[接口契约](./api-contract.md)。
+
+- `findFresh` 先 `assertLive`，分页校验 Session 所属 Agent 与令牌循环；`findSession` 只包装读取。`startSession` 的 starts map 以 `[cache.id, revision, botId]` 合并 promise，finally 按 promise 身份清理，进入 `withBotMutation` 后重查，并检查 `pendingSessions`。
+- 复用分支原样保留云环境，创建分支才调用 `ensureDefaultEnvironment` / `createSession` 并核对响应的 Agent、环境关联；创建时附加 JSON 编码字符串的云欢迎 metadata（不是嵌套对象），`initializeWelcome` 在同 Bot 守卫内标记发送在途、提交引导并保存接受事件 ID。`patchWelcome` 仅更新会话 metadata，不更新 Agent 运行快照；缓存保存失败经 `cacheWarning` 传递。
+- `initializeWelcome` 以会话保存的初始展示名生成主题提问引导，`patchWelcome` 保存该正文的 SHA-256 摘要；Bot 后续改名不改变 pending 初始化正文。
+- `resolveWelcome` 只在未知标记且摘要可核对时完整读取云事件分页，按保存摘要核对首条用户事件，恢复其已接受 ID，不发云写、不自动重发；发送准入同时核对 welcome。具体失败/恢复语义见会话功能文档。
+- `getHistory` 反转原始 desc 页后调用 `normalizeMessage` 过滤显示对象，并排除 welcome.messageId 后按联合主键 upsert；SSE 同样将该 ID 的完整消息转为 cursor，不缓存引导正文。首页边界取原始页首完整事件，非显示事件不因过滤而失去游标作用。
+- 查询 scope 分别为 `['session', botId]` 和 `['messages', sessionId, page]` 的 JSON 编码；页缓存保存归一化结果与确认的分页信息，不将旧页游标用于 live 恢复。
+
+合成对象断言：
+
+```js
+assert.deepEqual(result.session, {
+  id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo',
+  status: 'idle', archived: false
+});
+assert.equal(history.latestEventId, 'evt_latest_status');
+```
+
+## 5. 发送与取消控制实现
+
+发送、打断及结果未知的行为见[SSE 聊天](./features/2026-11-29-sse-chat.md)、[打断当前轮](./features/2026-11-29-cancel-turn.md)、[异常隔离](./features/2026-11-29-error-isolation.md)。取消/发送字段及 HTTP 状态只见[接口契约](./api-contract.md)。
+
+### 5.1 发送锁与 Session 预占
+
+- `session-service.mjs` 的 sessions map 以 `[cache.id, sessionId]` 保存 sending/cancel 控制。发送先同步占 sending，`reserveSession` 在读取父 Agent 前登记 `pendingSessions`，已知 botId 时同时 `holdBot`，避免缓存尚无关联时与归档漏检。
+- 取得云 Session/父 Agent 后释放预占，再进入共享 `withBotMutation` 重读云状态；守卫中的二次读取是发送准入依据，不能从缓存或前一次 idle 放行。
+- `qca-client.mjs` 构造上游 Send Events 正文，`sendMessage` 从接受响应的 data 归一化真实 user 事件，缺失或无法解析也归入结果未知；保存 Session/用户消息失败只传 `cacheWarning`。
+- finally 按 token 身份释放预占及 sending，锁覆盖提交至接受/明确拒绝；后续运行状态仍从新云观察取得。进程锁不提供跨进程或云端全局幂等。
+
+### 5.2 取消确认与新状态核对
+
+- `cancelSession` 复用 pending/acknowledged 的 cancel promise，发送未确认时拒绝进入取消；预占和 `withBotMutation` 与发送/归档共用，`holdBot` 的 release 保留到停止确认。
+- cancel 控制独立记录 `phase: pending/acknowledged/unknown` 与 `ackEpoch`。取消确认成功后递增本地 clock；`beginStatusObservation` 在云 GET 开始时取得 epoch，`observeSessionStatus` 只接受 acknowledged 且新 epoch 大于 ackEpoch 的真实 idle，才清 cancel 并释放 Bot blocker。SSE 收到 idle 时另行调用 `getSessionState`，不能以回放状态直接解除控制；确认前开始的 GET 即使迟到也不能放行。
+- `assertCurrent` 隔离旧配置；未知结果保留控制阶段，不由瞬时 idle 自动解除，明确拒绝才释放对应控制。断流后的 GET/SSE 是核对通道，不是重发 cancel；本地 epoch 不能证明跨客户端的 turnId 原子性。
+- 取消确认不写入持久 Session 状态或伪造消息；最终完整事件仍由历史/SSE 正常缓存。下方合成断言核对云路径、无 body 与同 Session 保留，格式定义仍以接口契约为准。
+
+合成取消请求断言：
+
+```js
+assert.equal(cancelRequest.method, 'POST');
+assert.equal(new URL(cancelRequest.url).pathname,
+  '/api/v1/cloud/sessions/sess_demo/cancel');
+assert.ok(cancelRequest.body == null);
+assert.deepEqual(cancelAck, { sessionId: 'sess_demo', status: 'canceling' });
+assert.equal(sessionAfter.id, sessionBefore.id);
+assert.equal(messagesAfter.length >= messagesBefore.length, true);
+```
+
+## 6. SSE 解析与历史窗口
+
+行为及验收见[SSE 聊天](./features/2026-11-29-sse-chat.md)、[消息历史](./features/2026-11-29-message-history.md)；事件字段、握手与重连格式只见[接口契约](./api-contract.md)。`stream.mjs` 解析并归一化云帧，各端适配不原样透传；HTTP 写入、背压与连接清理见[服务器版](./server.md)。
+
+### 6.1 解析与事件归一化
+
+- SSE 文本不能按“一次网络读取一个事件”处理；使用增量 UTF-8 解码及跨 chunk 解析，支持多个 `data:` 行、注释、CRLF 和取消读取。未终结帧不是完整事件，不推进游标。
+- 上游请求 `Accept:text/event-stream`、可选 `Last-Event-ID` 和连接查询项 `event_deltas[]=agent.message`。解析 `event_start`、`event_delta` 的 `content_delta`；忽略 thinking 和非文本展示块，不臆测未知字段，先补 fixture 再适配。
+- 完整 user/agent 消息映射 `message.complete`；非显示完整事件映射 `cursor`，状态事件映射 `session.status`。开始帧重置临时消息状态，delta 不落盘，完整 `agent.message` 覆盖增量并作为最终权威结果。
+- start/delta/final 可共享云 ID，但仅已处理完整事件推进恢复游标；不能把 delta ID、历史页令牌和完整事件 ID 混用，不能按 ID 字典序排序，不分配只能在当前进程恢复的自造 cursor。
+
+### 6.2 历史与订阅窗口
+
+自 2026-08-24 的上游首次连接行为变更后，没有 Last-Event-ID 的连接只接收建连后的新事件，不能依赖云端自动回放。历史走 List Events，发送前须确认订阅建立。
+
+先检查云 Session/父 Agent 并 `registerBotStream`；校验上游状态、body 和 `text/event-stream` 后取得 reader。无 cursor 时启动 upstream pump 将 chunks 放入有界队列，同时重取历史；完整分页、反转补齐历史后才通知就绪，先处理历史和已缓冲 chunks，再发 ready。pump 失败中断补齐，建连/补齐失败不能先发 ready。
+
+`completeIds` / `hiddenIds` 按完整 ID 去重并抑制晚到 start/delta，保持云事件顺序；完整消息先检查捕获 revision，再幂等写对应 SQLite 并转发。`context.cacheWarning` 由各端适配包装：落盘失败仍转发云消息。
+
+writer / normalizer 断言：
+
+```js
+assert.equal(normalized.event.type, 'message.complete');
+assert.equal(normalized.frameId, 'evt_answer');
+assert.equal(normalized.event.message.text, '你好');
+assert.equal(deltaNormalized.frameId, null);
+```
+
+## 7. 活动检查、归档与缓存隐藏实现
+
+删除语义与验收只见[Bot 归档](./features/2026-11-29-bot-archive.md)，请求、响应与错误格式见[接口契约](./api-contract.md)。
+
+- `bot-service.mjs` 的 guards map 以 `[cache.id, botId]` 共享 mutation、blockers、archived、unknown 和 streams；`withBotMutation` / `holdBot` 与发送、开始 Session、取消共用。删除先拒绝已有 mutation/blocker，立即占 token，不排队等待活动完成。
+- `getRawAgent` 精确核对 id；`checkSessionsIdle` 使用 `collectPages` 和 `includeArchived:true`（上游 `include_archived=true`、limit=100），校验 Session 所属 Agent、原始云状态及 `pendingSessions`。当前 `deleteBot` 在提交 archive 前连续两次完整检查，不能将归一化缓存状态作活动证据。
+- mutation 持续到 archive 响应确认，校验同 id 与非空 archived_at。`markArchived` 先设置内存 archived/清 unknown，再写数据库 tombstone、失效页面与会话索引，并逐个通知目标 streams 关闭；单个流关闭异常不影响其它流，messages 不 cascade 删除。
+- 写库失败传 `cacheWarning`，内存仍抑制已归档 ID；晚到读取检查 revision/generation/tombstone，其他 PAT 数据库不被强行打开更新。
+- 结果未知保留 guard.unknown，调用 `withFreshClient` 的新只读 getAgent 精确核对；不能复用已 abort 信号。仅云确认已归档才清 unknown；再次删除仍从资源/活动检查开始，不跨 PAT 重放。
+- finally 仅清对应 mutation token。该守卫只覆盖本进程，不与外部客户端或云调度器构成原子事务，也不提供云任务停止保证。
+
+合成上游与缓存断言：
+
+```js
+assert.equal(archiveRequest.method, 'POST');
+assert.equal(new URL(archiveRequest.url).pathname,
+  '/api/v1/cloud/agents/agent_demo/archive');
+assert.ok(archiveRequest.body == null);
+assert.deepEqual(result, { botId: 'agent_demo', archived: true });
+assert.equal(archivedMarker.bot_id, 'agent_demo');
+assert.equal(messagesAfter.length, messagesBefore.length);
+assert.equal(cancelCalls.length, 0);
+```
+
+## 8. 回归覆盖与验收证据
+
+下表只提供回归源码与实现关注点；功能接受标准按前述独立功能文档检索，不在这里维护副本。B1–B7 是历史功能代号，不是待执行任务或通过状态。测试入口统一位于 `server/test/`，其中 HTTP 装配与部署相关回归见[服务器版](./server.md)。
+
+| 历史代号 / 实现范围 | 回归入口与定位关注点 |
+| --- | --- |
+| B1 配置与安全 | [config.test.mjs](../server/test/config.test.mjs)、[saved-config.test.mjs](../server/test/saved-config.test.mjs)、[startup.test.mjs](../server/test/startup.test.mjs)、[security.test.mjs](../server/test/security.test.mjs)：候选提交/凭据故障注入、恢复 promise 与代次交错、旧 401、句柄关闭及安全中间件；恢复云写计数为 0。 |
+| B1 默认环境 | [environment.test.mjs](../server/test/environment.test.mjs)：分页与同名对象 fixture、并发合并/创建前重查、响应丢失核对、旧上下文及缓存失败补偿边界。 |
+| B2 Bot 与上游 | [bot-format.test.mjs](../server/test/bot-format.test.mjs)、[bots.test.mjs](../server/test/bots.test.mjs)、[qca-client.test.mjs](../server/test/qca-client.test.mjs)、[request-timeouts.test.mjs](../server/test/request-timeouts.test.mjs)：输入/云正文/公开投影分层、目录档位字段、Idempotency-Key、HTTP 映射、提交后 body 故障与 JSON/stream 计时器。 |
+| B3 SQLite 与历史 | [cache-store.test.mjs](../server/test/cache-store.test.mjs)、[sync-service.test.mjs](../server/test/sync-service.test.mjs)、[sessions.test.mjs](../server/test/sessions.test.mjs)、[restart-history.test.mjs](../server/test/restart-history.test.mjs)：至少 205 事件/多页元数据、相同云 ID 的 A/B 库隔离、短事务回滚、generation/tombstone、联合主键、starts 合并与历史 scope。 |
+| B4 发送与取消 | [cancel-chat.test.mjs](../server/test/cancel-chat.test.mjs)、[transport-errors.test.mjs](../server/test/transport-errors.test.mjs)：sending/预占/Bot blocker 竞争、真实接受事件解析、ackEpoch 与确认前旧 idle、双取消 promise、unknown 控制及最终消息缓存。 |
+| B5 SSE | [sse.test.mjs](../server/test/sse.test.mjs)、[sse-limits.test.mjs](../server/test/sse-limits.test.mjs)：UTF-8/chunk/多 data/CRLF、parse/normalize、历史与 pump 窗口、完整 ID 去重、idle 新 GET、缓存告警、drain/close 与 1 MiB/4096 限额、abort 清理。 |
+| B6 归档 | [delete-bot.test.mjs](../server/test/delete-bot.test.mjs)：完整活动分页与重复检查、共享守卫/预占、fresh client 核对、内存与磁盘归档标记、目标流关闭、缓存故障与晚到页；消息保留及 Session 归档/cancel 计数为 0。 |
+| B7 集成与隔离 | [integration.test.mjs](../server/test/integration.test.mjs)、[revision-isolation.test.mjs](../server/test/revision-isolation.test.mjs)、[inflight-reconfiguration.test.mjs](../server/test/inflight-reconfiguration.test.mjs)、[headers.test.mjs](../server/test/headers.test.mjs)：模拟 HTTP 闭环、跨 PAT/Session 上下文、迟到配置回调、缓存警告与脱敏响应头；镜像/卷不由这些测试证明。 |
+| 共享核心边界 | [core-boundary.test.mjs](../server/test/core-boundary.test.mjs)：显式纯文件清单守护纯核心不依赖 Node/Express/Buffer；新增 `server` 根级纯模块须同步清单。 |
+
+验收证据须注明实际日期、命令、环境与结果；本文保留的 2026-11-28 模型字段核查（§3.3）仅为历史，未提供本次的真实云、Docker 或平台通过证据。未运行项目按[开发指引](../AGENTS.md#rules)明确标为未验证。
+
+核心专用参考：[Node 24 SQLite](https://nodejs.org/docs/latest-v24.x/api/sqlite.html)。共享公开资料入口见[开发指引](../AGENTS.md#参考依据)；引用资料不代表本次重新核验云行为。

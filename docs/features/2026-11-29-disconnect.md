@@ -23,6 +23,6 @@
 
 ## 关联文档
 
-- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[后端开发](../backend.md)、[前端与跨端开发](../frontend.md)。DELETE 请求与响应格式以接口契约为准。
+- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[共享业务核心](../core.md)、[Web 前端](../web.md)。DELETE 请求与响应格式以接口契约为准。
 - [凭据保存](./2026-11-29-credential-storage.md)、[业务缓存同步](./2026-11-29-cache-sync.md)、[普通退出与恢复](./2026-11-29-startup-recovery.md)、[手动配置](./2026-11-29-pat-configuration.md)。
 - 定位：[配置状态](../../server/config-store.mjs)、[凭据删除](../../server/credential-store.mjs)、[配置弹窗](../../web/src/components/ConfigDialog.jsx)、[界面入口](../../web/src/App.jsx)。

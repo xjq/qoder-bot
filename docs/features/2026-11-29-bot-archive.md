@@ -28,6 +28,6 @@
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)：产品目标、共享边界与功能索引。
-- [接口契约](../api-contract.md)：精确查询、归档和错误格式；[后端开发](../backend.md) §7；[前端开发](../frontend.md) §6。
+- [接口契约](../api-contract.md)：精确查询、归档和错误格式；[共享业务核心](../core.md) §7；[Web 前端](../web.md) §6。
 - 定位入口：[Bot 服务](../../server/bot-service.mjs)、[归档回归](../../server/test/delete-bot.test.mjs)、[确认弹窗](../../web/src/components/DeleteBotDialog.jsx)。
 - 配套功能：[打断当前轮](./2026-11-29-cancel-turn.md)、[Bot 列表](./2026-11-29-bot-list.md)、[异常隔离](./2026-11-29-error-isolation.md)。

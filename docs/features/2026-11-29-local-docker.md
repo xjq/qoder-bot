@@ -28,6 +28,6 @@
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)：首版运行目标、验证与授权。
-- [接口契约](../api-contract.md)：代理应保留的 HTTP/SSE 行为；[后端开发](../backend.md) §8；[前端开发](../frontend.md) §9–10；[开发指引](../../AGENTS.md)。
+- [接口契约](../api-contract.md)：代理应保留的 HTTP/SSE 行为；[服务器版](../server.md) §4；[Web 前端](../web.md) §9–10；[开发指引](../../AGENTS.md)。
 - 定位入口：[Compose](../../compose.yaml)、[后端镜像](../../server/Dockerfile)、[Web 镜像](../../web/Dockerfile)、[nginx](../../web/nginx.conf)、[Vite](../../web/vite.config.js)。
 - 配套功能：[凭据存储](./2026-11-29-credential-storage.md)、[启动恢复](./2026-11-29-startup-recovery.md)、[断开连接](./2026-11-29-disconnect.md)、[SSE 聊天](./2026-11-29-sse-chat.md)。

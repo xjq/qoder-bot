@@ -29,6 +29,6 @@
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)：产品目标、共享边界与功能索引。
-- [接口契约](../api-contract.md)：唯一错误码集合及请求隔离格式；[后端开发](../backend.md) §2、§4–7；[前端开发](../frontend.md) §3–7。
+- [接口契约](../api-contract.md)：唯一错误码集合及请求隔离格式；[共享业务核心](../core.md) §2、§4–7；[Web 前端](../web.md) §3–7。
 - 定位入口：[配置存储](../../server/config-store.mjs)、[错误映射](../../server/errors.mjs)、[revision 回归](../../server/test/revision-isolation.test.mjs)、[界面 API](../../web/src/api.js)。
 - 配套功能：[PAT 配置](./2026-11-29-pat-configuration.md)、[缓存同步](./2026-11-29-cache-sync.md)、[打断当前轮](./2026-11-29-cancel-turn.md)、[Bot 归档](./2026-11-29-bot-archive.md)。

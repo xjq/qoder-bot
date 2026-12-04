@@ -109,7 +109,7 @@ fi
 
 - [项目总览与开发指引](../../AGENTS.md)：三端目标、移动现状与独立验收。
 - [跨平台架构](./2026-11-30-multi-platform-architecture.md)：App 内业务层、原生网络、SQLite/系统凭据、前后台恢复与服务器版保留；[接口契约](../api-contract.md)维护 HTTP/SSE 格式，移动目标复用归一化语义，不复制字段表或要求手机启动 BFF。
-- [后端开发](../backend.md) §1、§8 与 [前端开发](../frontend.md) §8–10：待复用模块、当前移动表现层与历史定位。
+- [共享业务核心](../core.md) §1、[服务器版](../server.md) §4 与 [移动端](../mobile.md)：待复用模块、当前移动表现层与历史定位。
 - 定位入口：[移动清单](../../mobile/package.json)、[原生 tokens](../../mobile/src/ui/tokens.ts)、[输入框](../../mobile/src/components/Composer.tsx)、[组件回归](../../mobile/src/test/ui.test.tsx)。
 - 视觉依据：[移动来源](../../mobile/visual/source.json)、[第三方声明](../../mobile/THIRD_PARTY_NOTICES.txt)；操作约束见[开发指引](../../AGENTS.md)。
 - 配套功能：[桌面端](./2026-11-29-desktop.md)、[消息历史](./2026-11-29-message-history.md)、[打断当前轮](./2026-11-29-cancel-turn.md)。

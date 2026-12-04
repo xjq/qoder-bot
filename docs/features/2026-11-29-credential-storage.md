@@ -22,6 +22,6 @@
 
 ## 关联文档
 
-- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[后端开发](../backend.md)、[前端与跨端开发](../frontend.md)。公开配置与错误格式仅由接口契约定义。
+- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[共享业务核心](../core.md)、[Web 前端](../web.md)。公开配置与错误格式仅由接口契约定义。
 - [手动配置](./2026-11-29-pat-configuration.md)、[启动恢复](./2026-11-29-startup-recovery.md)、[主动断开](./2026-11-29-disconnect.md)。
 - 定位：[凭据存储](../../server/credential-store.mjs)、[配置状态](../../server/config-store.mjs)、[配置弹窗](../../web/src/components/ConfigDialog.jsx)。

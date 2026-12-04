@@ -32,6 +32,6 @@
 
 ## 关联文档
 
-- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[后端开发](../backend.md)、[前端与跨端开发](../frontend.md)。请求/响应、错误及缓存告警格式以接口契约为准。
+- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[共享业务核心](../core.md)、[Web 前端](../web.md)。请求/响应、错误及缓存告警格式以接口契约为准。
 - [固定提示词](./2026-11-29-system-prompt.md)、[默认模型](./2026-11-29-default-model.md)、[头像](./2026-11-29-avatar.md)、[Bot 列表](./2026-11-29-bot-list.md)、[业务缓存同步](./2026-11-29-cache-sync.md)。
 - 定位：[创建服务](../../server/bot-service.mjs)、[输入与映射](../../server/bot-format.mjs)、[创建弹窗](../../web/src/components/CreateBotDialog.jsx)、[界面入口](../../web/src/App.jsx)。

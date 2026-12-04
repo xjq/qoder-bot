@@ -31,6 +31,6 @@
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)：产品目标、共享边界与功能索引。
-- [接口契约](../api-contract.md)：会话查询、开始与归一化状态；[后端开发](../backend.md) §4.3；[前端开发](../frontend.md) §5。
+- [接口契约](../api-contract.md)：会话查询、开始与归一化状态；[共享业务核心](../core.md) §4.3；[Web 前端](../web.md) §5。
 - 定位入口：[会话服务](../../server/session-service.mjs)、[会话回归](../../server/test/sessions.test.mjs)、[界面入口](../../web/src/App.jsx)。
 - 配套功能：[默认环境](./2026-11-29-default-environment.md)、[消息历史](./2026-11-29-message-history.md)、[启动恢复](./2026-11-29-startup-recovery.md)。

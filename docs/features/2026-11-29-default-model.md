@@ -22,6 +22,6 @@
 
 ## 关联文档
 
-- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[后端开发](../backend.md)、[前端与跨端开发](../frontend.md)。本地错误及创建字段以接口契约为准。
+- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[共享业务核心](../core.md)、[Web 前端](../web.md)。本地错误及创建字段以接口契约为准。
 - [Bot 创建](./2026-11-29-bot-creation.md)、[固定提示词](./2026-11-29-system-prompt.md)。
 - 定位：[默认模型](../../server/bot-defaults.mjs)、[目录与输入校验](../../server/bot-format.mjs)、[Managed 客户端](../../server/qca-client.mjs)、[创建弹窗](../../web/src/components/CreateBotDialog.jsx)。

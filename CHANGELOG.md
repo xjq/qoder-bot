@@ -10,6 +10,15 @@
 
 ## 已提交
 
+### 2026-12-05 — 按共用层与各端重组开发文档，docs/plans 更名 docs/features
+
+- 经用户明确要求拆分原 docs/backend.md 与 docs/frontend.md：新增 docs/core.md（跨端共享业务核心）、docs/server.md（服务器版 BFF）、docs/web.md、docs/desktop.md、docs/mobile.md，并删除原两份文档。docs/api-contract.md 保持单文件不动，补一句适用边界说明（只覆盖服务器版 BFF，桌面 IPC 与移动 App 内业务层不走该契约）。
+- 经用户明确要求把 docs/plans 更名为 docs/features，docs/plans 只保留真正的实施计划 docs/plans/2026-11-29-file-upload-implementation-plan.md；AGENTS.md 的功能文档规则、目录结构与功能点索引同步。
+- 引用同步：AGENTS.md、docs/api-contract.md、5 份新文档与 25 份功能文档的路径与章节号全部重映射（例：原「后端开发 §8」改为 server.md §4；原「前端开发 §8–10」按端拆分到 web.md、desktop.md、mobile.md）。
+- 验证：脚本校验 808 处本地链接与锚点，除 5 处指向已清理 desktop/build 历史产物的既有链接外全部有效；仓库内除本日志历史记录外无 backend.md/frontend.md 与 docs/plans 功能文档路径残留。
+- 未验证：纯文档重组，未运行任何模块测试；文档内保留的历史验收结论沿用原记录，不代表本次重新验证。
+- 本次用户明确要求提交，未要求推送。
+
 ### 2026-12-05 — 合并 origin/master（issue #3/#5 与桌面文件上传）
 
 - 经用户明确要求，把 origin/master 的 10 个提交合入本地 master。唯一冲突为 CHANGELOG.md 顶部条目：本地 12-05 实施计划条目与远端 4 条 12-03 条目互不重叠，保留双方并按日期倒序排列。

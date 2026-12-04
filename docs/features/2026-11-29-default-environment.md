@@ -27,6 +27,6 @@
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)：产品目标、共享边界与功能索引。
-- [接口契约](../api-contract.md)：配置、环境与开始会话格式；[后端开发](../backend.md) §3.1；[前端开发](../frontend.md) §5。
+- [接口契约](../api-contract.md)：配置、环境与开始会话格式；[共享业务核心](../core.md) §3.1；[Web 前端](../web.md) §5。
 - 定位入口：[环境服务](../../server/environment-service.mjs)、[环境回归](../../server/test/environment.test.mjs)、[会话服务](../../server/session-service.mjs)。
 - 配套功能：[PAT 配置](./2026-11-29-pat-configuration.md)、[启动恢复](./2026-11-29-startup-recovery.md)、[会话生命周期](./2026-11-29-session-lifecycle.md)。

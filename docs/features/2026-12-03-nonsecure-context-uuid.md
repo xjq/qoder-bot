@@ -29,5 +29,5 @@
 
 ## 关联文档
 
-- [项目总览与开发指引](../../AGENTS.md)、[Bot 创建](./2026-11-29-bot-creation.md)、[Bot 分组](./2026-11-29-bot-groups.md)、[文件上传](./2026-11-29-file-upload.md)、[前端与跨端开发](../frontend.md)。
+- [项目总览与开发指引](../../AGENTS.md)、[Bot 创建](./2026-11-29-bot-creation.md)、[Bot 分组](./2026-11-29-bot-groups.md)、[文件上传](./2026-11-29-file-upload.md)、[Web 前端](../web.md)。
 - 定位：[UUID 工具](../../web/src/uuid.js)、[错误边界](../../web/src/components/ErrorBoundary.jsx)、[入口装配](../../web/src/main.jsx)、[创建弹窗](../../web/src/components/CreateBotDialog.jsx)、[分组弹窗](../../web/src/components/MoveBotDialog.jsx)、[附件输入](../../web/src/attachments.js)。

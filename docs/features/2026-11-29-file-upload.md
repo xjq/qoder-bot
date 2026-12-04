@@ -1,6 +1,6 @@
 # 2026-11-29 文件上传
 
-日期：2026-11-29。本文记录功能需求、设计与验收要求，不代表已完成或已验证。任务分解与检查点见 [2026-11-29-file-upload-implementation-plan.md](2026-11-29-file-upload-implementation-plan.md)。
+日期：2026-11-29。本文记录功能需求、设计与验收要求，不代表已完成或已验证。任务分解与检查点见 [2026-11-29-file-upload-implementation-plan.md](../plans/2026-11-29-file-upload-implementation-plan.md)。
 
 ## 目标
 
@@ -100,6 +100,6 @@
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)：功能索引（实现时新增本条目）。
-- [接口契约](../api-contract.md)：v10 消息发送与 Message.images；[后端开发](../backend.md)、[前端开发](../frontend.md)。
+- [接口契约](../api-contract.md)：v10 消息发送与 Message.images；[共享业务核心](../core.md)、[Web 前端](../web.md)。
 - 定位入口：[会话服务](../../server/session-service.mjs)、[QCA 客户端](../../server/qca-client.mjs)、[消息路由](../../server/routes/sessions.mjs)、[SSE 归一化](../../server/sse.mjs)、[输入框](../../web/src/components/Composer.jsx)、[聊天 hook](../../web/src/useChatSession.js)、[API 封装](../../web/src/api.js)。
 - 配套功能：[SSE 聊天](./2026-11-29-sse-chat.md)、[消息历史](./2026-11-29-message-history.md)、[缓存与云端同步](./2026-11-29-cache-sync.md)、[异常提示与配置隔离](./2026-11-29-error-isolation.md)。

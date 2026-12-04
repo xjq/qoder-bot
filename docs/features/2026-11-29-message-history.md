@@ -28,6 +28,6 @@
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)：产品目标、共享边界与功能索引。
-- [接口契约](../api-contract.md)：历史分页与恢复边界；[后端开发](../backend.md) §4、§6；[前端开发](../frontend.md) §7。
+- [接口契约](../api-contract.md)：历史分页与恢复边界；[共享业务核心](../core.md) §4、§6；[Web 前端](../web.md) §7。
 - 定位入口：[会话服务](../../server/session-service.mjs)、[同步服务](../../server/sync-service.mjs)、[重启历史回归](../../server/test/restart-history.test.mjs)、[聊天状态](../../web/src/chat-state.js)。
 - 配套功能：[会话生命周期](./2026-11-29-session-lifecycle.md)、[SSE 聊天](./2026-11-29-sse-chat.md)、[缓存同步](./2026-11-29-cache-sync.md)。

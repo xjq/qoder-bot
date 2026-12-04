@@ -1,0 +1,55 @@
+# 桌面端开发与验收
+
+## 1. 职责与权威来源
+
+- 产品总览、全局安全/授权约束、命令与功能索引见 [AGENTS.md](../AGENTS.md)。具体功能目标、行为及验收以 [桌面端功能文档](./features/2026-11-29-desktop.md) 为唯一来源；本文件仅保留桌面实施要点、源码/回归定位及日期证据。
+- 跨平台边界见[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)。桌面独立客户端以受限 IPC 访问 Electron 内受信任业务层，不依赖服务器版或电脑。
+- 业务核心与 HTTP/SSE 契约分别见[共享业务核心](./core.md)、[接口契约](./api-contract.md)；桌面不走 HTTP 契约，IPC 字段表不在其它文档维护副本。
+- [desktop/package.json](../desktop/package.json) 是 Electron 壳；界面由 [web](../web/) 构建产物承载，实施要点见[Web 前端](./web.md)。
+- 参考资产使用约束与生成产物纪律见 [AGENTS.md](../AGENTS.md#rules)。
+
+## 2. 桌面壳与受信任业务层
+
+2026-12-01 的 Windows 功能分支已替换独立 BFF；工作区 Low 标签导致的原生启动失败已通过固定普通目录运行时解决，真实可见 GUI 和系统保护存储有通过证据。不把启动通过当作安装、真实云或全部平台完成。
+
+- [main.mjs](../desktop/src/main.mjs) 装配窗口和生命周期，[runtime.mjs](../desktop/src/runtime.mjs) 注入 Node 网络、SQLite 与密码学适配，[ipc.mjs](../desktop/src/ipc.mjs) 校验合法主窗口、主 frame、静态 origin 和固定方法参数；[preload.cjs](../desktop/src/preload.cjs) 仅暴露具名业务入口和受控订阅，不暴露原始 IPC、文件、SQL、shell 或读取 PAT。
+- 主窗口保持 `contextIsolation:true`、`sandbox:true`、`nodeIntegration:false`；[http.mjs](../desktop/src/http.mjs) 只提供静态资源，拒绝所有 `/api`，CSP 禁止 renderer 直接网络请求和 frame。
+- 业务操作字段必须三处同步：`desktop/src/ipc.mjs` 的 `BUSINESS` 白名单（声明允许字段并逐字段做类型校验，多余字段直接判非法）、[server/runtime.mjs](../server/runtime.mjs) 中该方法的 operations 实现与 fields 字段表、[web/src/desktop-transport.js](../web/src/desktop-transport.js) 与 [web/src/api.js](../web/src/api.js) 的传输分流。只改服务端会让桌面调用在 IPC 校验层被拒，只改白名单则共享核心仍按旧签名处理。
+- `desktop/src/ipc.mjs` 另有 `FRAME_LIMIT=1MiB` 的单帧上限，大体积二进制不应直接进 IPC 帧；附件经 `stageAttachment` 分块暂存通道传输（≤1MiB/块、严格顺序、单附件与全局 100MB 预算、≤32 暂存请求、120s 超时、abort/revision 切换/窗口销毁/close 清理）。
+- 流以 owner/revision/Session 隔离，逐帧 ACK、有界积压及期限控制；注销只取消本地读取，不调用云取消。
+- 纯核心模块位置受镜像构建上下文约束：跨端共享的纯模块必须放在 `server/` 目录根，桌面端只打包纯模块与缓存适配，不包含 HTTP BFF 与外部 Node；边界由 [core-boundary.test.mjs](../server/test/core-boundary.test.mjs) 守护。
+
+## 3. 凭据与用户数据
+
+- [credentials.mjs](../desktop/src/credentials.mjs) 将 safeStorage 密文原子保存到 `userData/client-v1/secure/pat.bin`；业务库位于 `userData/client-v1/cache/pats`。
+- 不读取、迁移或删除旧明文库；加密不可用不降级明文。桌面目标采用系统保护存储，与服务器版已批准的明文存储策略不同，适配与迁移按跨平台架构文档执行。
+- 凭据生命周期、缓存与多设备一致性见[架构 §7](./features/2026-11-30-multi-platform-architecture.md#7-缓存凭据与多设备一致性)。
+
+## 4. 运行时准备与打包
+
+- [prepare-runtime.mjs](../desktop/scripts/prepare-runtime.mjs) 生成 frontend、白名单业务模块和 manifest，不再复制外部 Node/Express/服务器入口。ASAR 保留 `desktop/src` 与 `server` 的相对结构；开发和包内入口分别是 `src/main.mjs`、`desktop/src/main.mjs`。`pack`/`dist` 仍使用 `--publish never`。
+- [electron-runtime.mjs](../desktop/scripts/electron-runtime.mjs) 将精确版本运行时固定到普通应用缓存，[start.mjs](../desktop/scripts/start.mjs) 供 npm 默认启动；不改源目录权限、不回退 Low 目录中的 exe。缓存校验与测试方式见桌面功能文档。
+
+## 5. 回归入口与证据
+
+桌面运行层测试位于 [desktop/test](../desktop/test/)：
+
+- [runtime.integration.mjs](../desktop/test/runtime.integration.mjs) 使用真实缓存运行时验证主进程加密与业务装配。
+- [startup.smoke.mjs](../desktop/test/startup.smoke.mjs) 使用普通目录中的同字节实际目录包验证主进程与可见 GUI，并生成 JSON/截图证据。
+- 包内集成 [package.integration.mjs](../desktop/test/package.integration.mjs) 与 GUI 烟测分别由 manifest 的 `test:package`/`test:startup` 定位。
+
+包内 Node 模式、模拟 IPC/加密或浏览器证据不能替代真实运行时与 GUI 结果。桌面重建/打包命令与原生测试边界取用 [桌面端功能文档](./features/2026-11-29-desktop.md)。
+
+## 6. 已有证据与未完成项
+
+以下是历史实施记录的整理，**不是本文件编写时重新执行或确认通过**。源码、依赖及契约后续变化需重新验证。
+
+| 范围 | 已有证据与可追溯入口 | 仍需完成/不可外推的边界 |
+|---|---|---|
+| V2 桌面产物与 GUI | 运行层及包内 Node/后端无凭据启动/API 门禁有通过记录。最新当日产物为 [installable-229/QoderBot Setup 0.1.0.exe](../desktop/build/installable-229/QoderBot%20Setup%200.1.0.exe)，未发布、未安装；旧产物锁定后改用新输出目录，未删旧包或强杀未知进程 | GUI 旧烟测失败仍未恢复；只读诊断显示初始 Low 完整性与 CreateWindowStation 错误 5。未修改 Token/ACL/权限/沙箱或换权限环境绕过；普通用户 GUI、安装、签名、产品图标及 macOS/原生视觉均待验 |
+| 桌面生成产物 | 桌面生成产物与对应生成器由 [prepare-runtime.mjs](../desktop/scripts/prepare-runtime.mjs) 产出，视觉来源与许可见[Web 前端 §8](./web.md#8-视觉来源生成产物与回归v1v2) | 生成文件不手工修改；不更新目标截图掩盖还原差异 |
+
+### 待补证据的定位
+
+- 桌面 GUI/安装、签名与 macOS 平台缺口按上表补证，实施权限取用 [AGENTS.md](../AGENTS.md)。
+- Windows 客户端手动打包工作流与 Android 工作流的 CI 状态见根 [CHANGELOG.md](../CHANGELOG.md)，工作流产物不替代本机安装与 GUI 验收。

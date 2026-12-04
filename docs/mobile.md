@@ -1,0 +1,51 @@
+# 移动端开发与验收
+
+## 1. 职责与权威来源
+
+- 产品总览、全局安全/授权约束、命令与功能索引见 [AGENTS.md](../AGENTS.md)。具体功能目标、行为及验收以 [Android/iOS 功能文档](./features/2026-11-29-android-ios.md) 为唯一来源；本文件仅保留移动实施要点、源码/回归定位及日期证据。
+- 跨平台边界见[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)。移动客户端以 Expo 应用入口和 App 内业务层直连 QCA，不依赖服务器版或电脑。
+- 业务核心见[共享业务核心](./core.md)；移动不走 HTTP/SSE 契约，HTTP 契约只覆盖服务器版，见[接口契约](./api-contract.md)。
+- [mobile/package.json](../mobile/package.json) 标明 Expo/React Native 受控视觉组件。参考资产使用约束与生成产物纪律见 [AGENTS.md](../AGENTS.md#rules)。
+- Android 客户端已接入业务层（合成测试、类型检查与 Release APK 构建通过，Android 16 真机安装及启动闪退修复已核对，完整交互和真实云未验）；iOS 共享移动表现层与业务层但尚未单独实施或验收。
+
+## 2. 应用入口与原生适配
+
+- 原生数据/绘制入口：[tokens.ts](../mobile/src/ui/tokens.ts)、[marks.tsx](../mobile/src/ui/marks.tsx)、[icons.tsx](../mobile/src/ui/icons.tsx)；组件/屏入口：[Composer.tsx](../mobile/src/components/Composer.tsx)、[MessageList.tsx](../mobile/src/components/MessageList.tsx)、[AvatarPicker.tsx](../mobile/src/components/AvatarPicker.tsx)、[BotList.tsx](../mobile/src/components/BotList.tsx)、[ConfigScreen.tsx](../mobile/src/screens/ConfigScreen.tsx)、[CreateBotScreen.tsx](../mobile/src/screens/CreateBotScreen.tsx)。
+- Android 功能分支新增应用入口 [App.tsx](../mobile/App.tsx)、首页 [HomeScreen.tsx](../mobile/src/screens/HomeScreen.tsx)、聊天 [ChatScreen.tsx](../mobile/src/screens/ChatScreen.tsx) 与通用弹窗；Expo 配置、Metro 共享核心和依赖见 [app.json](../mobile/app.json)、[metro.config.js](../mobile/metro.config.js)、[package.json](../mobile/package.json)。
+- 视觉来源与冻结版本以 [移动 notices](../mobile/THIRD_PARTY_NOTICES.txt)、[移动 source.json](../mobile/visual/source.json) 为准，分发许可见 [移动 licenses](../mobile/licenses/)；冻结提交与跨端共用说明见[Web 前端 §8](./web.md#8-视觉来源生成产物与回归v1v2)。
+
+## 3. App 内业务层
+
+- [runtime.ts](../mobile/src/business/runtime.ts) 注入 `expo/fetch`/`expo-sqlite`/`expo-secure-store`/`expo-crypto`；[owner.ts](../mobile/src/business/owner.ts) 管理 revision、配置切换和订阅；[sqlite-cache.ts](../mobile/src/business/sqlite-cache.ts) 实现业务缓存；[useChatSession.ts](../mobile/src/chat/useChatSession.ts) 处理历史、增量、打断与前台重连。
+- 凭据只进系统安全存储，缓存不含 PAT。
+- 共享核心的凭据接口改为可 `await`，Node 与移动适配共用 [cache-shape.mjs](../server/cache-shape.mjs) 的纯投影。纯核心模块必须放在 `server/` 目录根，边界由 [core-boundary.test.mjs](../server/test/core-boundary.test.mjs) 守护。
+
+## 4. 界面与交互适配
+
+- 组件接收归一化数据和 owner 回调，保留原生 tokens/字体/圆角/头像/气泡/输入框尺寸；草稿清理与异步锁由受控动作结果驱动。
+- 布局/交互适配涉及安全区、键盘避让、触控/长按、旋转及字体缩放，不以桌面 DOM/CSS 尺寸覆盖 RN。
+
+## 5. 本机编译与回归入口
+
+本机编译前必读 [Android 本机编译与排障经验](./features/2026-11-29-android-ios.md#android-本机编译与排障经验2026-12-02)：工具链复用、Gradle/Maven 下载、Ninja 长路径、真实退出码、产物/签名保存及真机启动验证。
+
+移动业务与界面回归入口：
+
+- 业务层：[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[credentials.test.ts](../mobile/src/test/credentials.test.ts)、[sha256.test.ts](../mobile/src/test/sha256.test.ts)。
+- 聊天与界面：[chat-reducer.test.ts](../mobile/src/test/chat-reducer.test.ts)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[ui.test.tsx](../mobile/src/test/ui.test.tsx)、[app-startup.test.tsx](../mobile/src/test/app-startup.test.tsx)。
+
+验证命令见 [AGENTS.md：命令与运行边界](../AGENTS.md#命令与运行边界)；移动依赖不支持 Node 25。合成测试、类型检查与 APK 构建不能替代原生平台验收。
+
+## 6. 已有证据与未完成项
+
+以下是历史实施记录的整理，**不是本文件编写时重新执行或确认通过**。
+
+| 范围 | 已有证据与可追溯入口 | 仍需完成/不可外推的边界 |
+|---|---|---|
+| V3 移动客户端 | 2026-12-01 Android 功能分支新增 Expo 入口、App 内业务层、原生适配与完整首版界面；127 项移动测试、类型检查与 Release APK 构建通过（debug keystore 签名，未安装），入口见 [App.tsx](../mobile/App.tsx)、[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx) | 本机已安装 JDK 17/Android SDK 并构建 Release APK（`mobile/build/android/QoderBot-0.1.0-release.apk`，SHA-256 `a310988e…`），但未安装到设备、未访问真实云；前台增量/取消、网络切换、后台与杀进程恢复、SecureStore/SQLite 真机生命周期、iOS 全部链路未验。APK 构建成功不替代原生验收 |
+| Android 16 真机 | 2026-12-02 已在 Android 16 手机覆盖安装并核对启动闪退修复 | 可见界面交互和真实云未验；启动通过不等于完整交互验收 |
+
+### 待补证据的定位
+
+- 原生 App/transport 接入依赖、现授权范围及 Android/iOS 分别验收见 [移动功能文档](./features/2026-11-29-android-ios.md)。
+- Android 手动打包工作流的 CI 状态见根 [CHANGELOG.md](../CHANGELOG.md)，CI 产物与真机安装不替代完整交互与真实云验收。

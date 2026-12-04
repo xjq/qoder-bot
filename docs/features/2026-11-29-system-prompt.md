@@ -23,6 +23,6 @@
 
 ## 关联文档
 
-- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[后端开发](../backend.md)、[前端与跨端开发](../frontend.md)。提交字段与错误格式以接口契约为准。
+- [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[共享业务核心](../core.md)、[Web 前端](../web.md)。提交字段与错误格式以接口契约为准。
 - [Bot 创建](./2026-11-29-bot-creation.md)、[默认模型](./2026-11-29-default-model.md)、[凭据安全](./2026-11-29-credential-storage.md)。
 - 定位：[生产正文](../../web/src/bot-prompt.js)、[创建弹窗](../../web/src/components/CreateBotDialog.jsx)、[后端输入校验](../../server/bot-format.mjs)、[提示词测试入口](../../web/src/test/bot-prompt.test.js)。

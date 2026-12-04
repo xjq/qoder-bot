@@ -1,14 +1,14 @@
-# 界面、桌面与移动开发
+# Web 前端开发与验收
 
 ## 1. 职责与权威来源
 
-- 产品总览、全局安全/授权约束、命令与功能索引见 [AGENTS.md](../AGENTS.md)。具体功能目标、行为及验收以各章链接的日期功能文档为唯一来源；本文件仅保留前端实施要点、源码/回归定位及日期证据。
-- 请求、响应、字段表、错误码与事件格式只见 [HTTP/SSE 契约](./api-contract.md)。后端实现定位见 [后端开发](./backend.md)，不作为功能规则的替代来源。
-- 模块清单：[web/package.json](../web/package.json) 使用 React/Vite、局部 hooks/reducer、API/SSE 适配、MSW 与 Playwright；[desktop/package.json](../desktop/package.json) 是 Electron 壳；[mobile/package.json](../mobile/package.json) 标明 Expo/React Native 受控视觉组件。各端具体实现见第 8 节。
-- 凭据与浏览器存储边界分别见 [凭据持久化](./plans/2026-11-29-credential-storage.md)、[消息历史](./plans/2026-11-29-message-history.md)；参考资产使用约束见 [AGENTS.md](../AGENTS.md#rules)。
-- 2026-12-01 Windows 功能分支已接入[独立客户端架构](./plans/2026-11-30-multi-platform-architecture.md)：Web/服务器版保留 BFF，桌面源码改为 IPC 与受信任业务层；macOS 尚未构建或运行，Android/iOS 仍只有表现层。Windows GUI/安装与真实云验收未通过或未执行，不将源码、测试和目录包当作平台完成。
+- 产品总览、全局安全/授权约束、命令与功能索引见 [AGENTS.md](../AGENTS.md)。具体功能目标、行为及验收以各章链接的日期功能文档为唯一来源；本文件仅保留 Web 实施要点、源码/回归定位及日期证据。
+- 请求、响应、字段表、错误码与事件格式只见 [HTTP/SSE 契约](./api-contract.md)。共享业务核心与 BFF 实现定位见[共享业务核心](./core.md)、[服务器版](./server.md)，不作为功能规则的替代来源。
+- [web/package.json](../web/package.json) 使用 React/Vite、局部 hooks/reducer、API/SSE 适配、MSW 与 Playwright。桌面壳与移动端各自独立，见[桌面端](./desktop.md)、[移动端](./mobile.md)。
+- 凭据与浏览器存储边界分别见 [凭据持久化](./features/2026-11-29-credential-storage.md)、[消息历史](./features/2026-11-29-message-history.md)；参考资产使用约束见 [AGENTS.md](../AGENTS.md#rules)。
+- 2026-12-01 Windows 功能分支已接入[独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)：Web/服务器版保留 BFF，桌面源码改为 IPC 与受信任业务层；macOS 尚未构建或运行，Android/iOS 仍只有表现层。Windows GUI/安装与真实云验收未通过或未执行，不将源码、测试和目录包当作平台完成。
 
-下文 A1–A7、V1–V3 仅用于定位实施与历史证据，**不是完成状态**。第 10 节保留 2026-11-28 的记录与未完成项。
+下文 A1–A7、V1–V2 仅用于定位实施与历史证据，**不是完成状态**。第 10 节保留 2026-11-28 的记录与未完成项。
 
 ## 2. 模块与交互入口
 
@@ -26,7 +26,7 @@
 
 ## 3. API、mock 与故障显示（A1）
 
-**功能规则与验收：**[异常提示与配置隔离](./plans/2026-11-29-error-isolation.md)、[缓存与云端同步](./plans/2026-11-29-cache-sync.md)；HTTP/SSE 格式只见 [接口契约](./api-contract.md)。
+**功能规则与验收：**[异常提示与配置隔离](./features/2026-11-29-error-isolation.md)、[缓存与云端同步](./features/2026-11-29-cache-sync.md)；HTTP/SSE 格式只见 [接口契约](./api-contract.md)。
 
 **前端实施要点：**
 
@@ -39,7 +39,7 @@
 
 ## 4. 配置、同步门禁与断开（A2）
 
-**功能规则与验收：**[PAT 配置与更新](./plans/2026-11-29-pat-configuration.md)、[启动自动恢复](./plans/2026-11-29-startup-recovery.md)、[主动断开](./plans/2026-11-29-disconnect.md)、[异常隔离](./plans/2026-11-29-error-isolation.md)。
+**功能规则与验收：**[PAT 配置与更新](./features/2026-11-29-pat-configuration.md)、[启动自动恢复](./features/2026-11-29-startup-recovery.md)、[主动断开](./features/2026-11-29-disconnect.md)、[异常隔离](./features/2026-11-29-error-isolation.md)。
 
 **前端实施要点：**
 
@@ -52,7 +52,7 @@
 
 ### 名字、提示词与头像适配
 
-**功能规则与验收：**[Bot 创建](./plans/2026-11-29-bot-creation.md)、[固定提示词](./plans/2026-11-29-system-prompt.md)、[头像](./plans/2026-11-29-avatar.md)、[默认模型](./plans/2026-11-29-default-model.md)、[Bot 列表](./plans/2026-11-29-bot-list.md)。提交字段和长度只见 [接口契约](./api-contract.md)。
+**功能规则与验收：**[Bot 创建](./features/2026-11-29-bot-creation.md)、[固定提示词](./features/2026-11-29-system-prompt.md)、[头像](./features/2026-11-29-avatar.md)、[默认模型](./features/2026-11-29-default-model.md)、[Bot 列表](./features/2026-11-29-bot-list.md)。提交字段和长度只见 [接口契约](./api-contract.md)。
 
 **前端实施要点：**
 
@@ -63,13 +63,13 @@
 
 ### 默认环境与会话入口适配
 
-**功能规则与验收：**[默认环境准备](./plans/2026-11-29-default-environment.md)、[会话生命周期](./plans/2026-11-29-session-lifecycle.md)、[启动恢复](./plans/2026-11-29-startup-recovery.md)。
+**功能规则与验收：**[默认环境准备](./features/2026-11-29-default-environment.md)、[会话生命周期](./features/2026-11-29-session-lifecycle.md)、[启动恢复](./features/2026-11-29-startup-recovery.md)。
 
 **前端实施要点：**App 将已连接环境准备 effect 与启动配置 effect 分开，环境错误存入 `environmentError`；Bot 选择使用 `sessionEpoch`/`sessionController`，`SessionStart` 接收 loading/starting/error/cache/stale/blocked 与 owner 回调。`sessionGuard` 在更新异步 state 前阻止重复开始；查询复用与环境选择交由 BFF，API 调用格式不在这里另列。
 
 ### Bot 内联重命名
 
-功能规则见[Bot 创建与内联重命名](./plans/2026-11-29-bot-creation.md)，请求与核对格式只见[接口契约](./api-contract.md)。[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 的三点菜单进入名称原位输入，不另开对话框；自动聚焦并选中原名，Enter/失焦保存、Esc 取消、输入法组合确认不提交，输入框不嵌套在打开 Bot 的按钮中，编辑时禁止该行拖动。云端确认后更新侧栏和聊天标题，不重新选择 Bot、不清除草稿、不重建 Session/SSE。
+功能规则见[Bot 创建与内联重命名](./features/2026-11-29-bot-creation.md)，请求与核对格式只见[接口契约](./api-contract.md)。[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 的三点菜单进入名称原位输入，不另开对话框；自动聚焦并选中原名，Enter/失焦保存、Esc 取消、输入法组合确认不提交，输入框不嵌套在打开 Bot 的按钮中，编辑时禁止该行拖动。云端确认后更新侧栏和聊天标题，不重新选择 Bot、不清除草稿、不重建 Session/SSE。
 
 [useBotRename.js](../web/src/useBotRename.js) 持有编辑草稿、目标级在途状态、revision 与 controller。失败与未知状态留在原行，明确失败后即使修改草稿，失焦也只保留草稿，需 Enter 显式重试；结果未知保留原显示名与目标草稿，只读核对确认后再更新名称。重命名与同 Bot 分组/归档在途状态互斥，但不影响其它 Bot 和正常聊天。配置变化取消旧请求并丢弃晚回调；确认结果使旧列表失效，避免迟到旧名字回滚。
 
@@ -77,7 +77,7 @@
 
 ### Bot 分组
 
-功能边界见[Bot 分组](./plans/2026-11-29-bot-groups.md)，格式见[接口契约](./api-contract.md)。[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 按已加载 Bot 归属汇总分组、维护展开状态、三点菜单与内部拖动；加号只创建 Bot。[MoveBotDialog.jsx](../web/src/components/MoveBotDialog.jsx) 提供已有组、未分组和创建并移入，分页未完成时可继续加载，不持久化空组。
+功能边界见[Bot 分组](./features/2026-11-29-bot-groups.md)，格式见[接口契约](./api-contract.md)。[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 按已加载 Bot 归属汇总分组、维护展开状态、三点菜单与内部拖动；加号只创建 Bot。[MoveBotDialog.jsx](../web/src/components/MoveBotDialog.jsx) 提供已有组、未分组和创建并移入，分页未完成时可继续加载，不持久化空组。
 
 [useBotGroups.js](../web/src/useBotGroups.js) 持有归属写入与只读核对的 controller、revision 和目标级在途状态。App 的 `updateBot` 失效旧列表请求，更新已确认条目与当前 Bot 展示对象，但不调用 `select`，保持 Session、草稿和 SSE。未知写入及代理 5xx 不自动重发，只读核对入口可在关闭弹窗后重开；仅采纳后端按原始字段和观察版本判定的 confirmed，不以展示 null 证明移除。异步弹窗开关校验 owner/generation，旧结果不抢占后开的其它 Bot 窗口；配置变化取消旧更新与核对。归档菜单项继续遵守当前 Bot 运行和未知结果守卫。
 
@@ -85,7 +85,7 @@
 
 ## 6. 删除确认与目标视图清理（A4）
 
-**功能规则与验收：**[Bot 归档](./plans/2026-11-29-bot-archive.md)、[Bot 列表与切换](./plans/2026-11-29-bot-list.md)、[打断当前轮](./plans/2026-11-29-cancel-turn.md)、[异常隔离](./plans/2026-11-29-error-isolation.md)。
+**功能规则与验收：**[Bot 归档](./features/2026-11-29-bot-archive.md)、[Bot 列表与切换](./features/2026-11-29-bot-list.md)、[打断当前轮](./features/2026-11-29-cancel-turn.md)、[异常隔离](./features/2026-11-29-error-isolation.md)。
 
 **前端实施要点：**
 
@@ -97,7 +97,7 @@
 
 ### 历史和 SSE 适配（A5）
 
-**功能规则与验收：**[消息历史与分页](./plans/2026-11-29-message-history.md)、[SSE 聊天与重连](./plans/2026-11-29-sse-chat.md)。游标、分页及帧字段只见 [接口契约](./api-contract.md)。
+**功能规则与验收：**[消息历史与分页](./features/2026-11-29-message-history.md)、[SSE 聊天与重连](./features/2026-11-29-sse-chat.md)。游标、分页及帧字段只见 [接口契约](./api-contract.md)。
 
 **前端实施要点：**
 
@@ -107,7 +107,7 @@
 
 ### 发送、打断、重连与切换适配（A6）
 
-**功能规则与验收：**[SSE 聊天](./plans/2026-11-29-sse-chat.md)、[打断当前轮](./plans/2026-11-29-cancel-turn.md)、[Bot 切换](./plans/2026-11-29-bot-list.md)、[异常隔离](./plans/2026-11-29-error-isolation.md)。
+**功能规则与验收：**[SSE 聊天](./features/2026-11-29-sse-chat.md)、[打断当前轮](./features/2026-11-29-cancel-turn.md)、[Bot 切换](./features/2026-11-29-bot-list.md)、[异常隔离](./features/2026-11-29-error-isolation.md)。
 
 **前端实施要点：**
 
@@ -117,16 +117,17 @@
 - 缓存告警由 context 的 `actionError` 与 reducer 持有；读取/核对错误不得覆盖本轮告警，新动作清理旧轮持有值，避免重连丢警告或新轮复活旧告警。同 revision 配置核对不 remount 这段生命周期。
 - 定点入口：[chat-state.test.js](../web/src/test/chat-state.test.js)、[useChatSession.test.jsx](../web/src/test/useChatSession.test.jsx)、[cancel-chat.test.jsx](../web/src/test/cancel-chat.test.jsx)，覆盖 EOF/重连、同步 guard、晚到接受响应、旧 idle 和告警持有；具体验收预期见功能文档。
 
-## 8. 跨端视觉来源、许可与平台适配（V1–V3）
+## 8. 视觉来源、生成产物与回归（V1–V2）
 
-**功能规则与平台验收：**[桌面端](./plans/2026-11-29-desktop.md)、[Android/iOS](./plans/2026-11-29-android-ios.md)、[头像](./plans/2026-11-29-avatar.md)；全局参考资产/许可与生成产物约束见 [AGENTS.md](../AGENTS.md#rules)。下列仅描述现有移植和夹具实现，不另立跨端产品验收规则。
+**功能规则与平台验收：**[头像](./features/2026-11-29-avatar.md)；全局参考资产/许可与生成产物约束见 [AGENTS.md](../AGENTS.md#rules)。下列仅描述现有移植和夹具实现，不另立跨端产品验收规则。桌面壳与移动端的平台适配见[桌面端](./desktop.md)、[移动端](./mobile.md)。
 
 ### 冻结来源与移植定位（V1）
 
-- 冻结 DS-Bot 提交为 `d104d9ca18d69a35460f14e15dff4d553181433a`。来源/输出哈希与提取记录见 [Web source.json](../web/visual/source.json)、[移动 source.json](../mobile/visual/source.json)；Reference 的固定 Git 对象、摘录、DOM adapters 与生成输出见 [reference/source.json](../web/visual/reference/source.json)，不使用参考工作区内容生成基线。
+- 冻结 DS-Bot 提交为 `d104d9ca18d69a35460f14e15dff4d553181433a`，Web 与移动共用同一冻结版本。来源/输出哈希与提取记录见 [Web source.json](../web/visual/source.json)、[移动 source.json](../mobile/visual/source.json)；Reference 的固定 Git 对象、摘录、DOM adapters 与生成输出见 [reference/source.json](../web/visual/reference/source.json)，不使用参考工作区内容生成基线。
 - 视觉来源与冻结版本以 [Web notices](../web/THIRD_PARTY_NOTICES.txt)、[Web source.json](../web/visual/source.json)、[移动 notices](../mobile/THIRD_PARTY_NOTICES.txt)、[移动 source.json](../mobile/visual/source.json) 为准。分发许可见 [Web licenses](../web/licenses/)、[移动 licenses](../mobile/licenses/)，包含 Apache-2.0、版权/适用 NOTICE、第三方许可及改动说明。
 - Web 移植文件为 [characters.js](../web/src/dsbot-ui/characters.js)、[inks.js](../web/src/dsbot-ui/inks.js)、[icons.jsx](../web/src/dsbot-ui/icons.jsx)、[tokens.js](../web/src/dsbot-ui/tokens.js)、[base.css](../web/src/dsbot-ui/base.css)、[chat.css](../web/src/dsbot-ui/chat.css)、[frame.css](../web/src/dsbot-ui/frame.css)，组合入口为 [styles.css](../web/src/styles.css)。保留 `--bt-*` 派生值、图标路径、头像图层/眼睛遮罩、DOM 尺寸/间距/边框和状态样式；来源浅色值包括背景 #fcfcfc、侧栏 #f7f7f7、助手气泡 #eeeeee。
 - `BotAvatar` 用 `useId` 派生每实例 mask/gradient ID，`characters.js` 保留眼睛遮罩与图层生成；这是受控本地数据路径。原头像函数/静态数据与消息/输入框 source-DOM adapter 的复用程度分别记录，不称为完整业务组件。
+
 ### 生成产物与视觉回归
 
 [prepare-reference.mjs](../web/scripts/prepare-reference.mjs) 生成 [reference](../web/visual/reference/) 中标为 generated 的文件。修改生成器后，从仓库根目录重生成并验证来源；视觉回归也从根目录执行：
@@ -137,7 +138,7 @@ npm --prefix web run test:reference
 npm --prefix web run test:visual
 ```
 
-生成文件不手工修改；视觉基线来自独立、固定来源的合成场景，不通过更新目标截图掩盖还原差异。桌面生成产物与对应生成器见下方桌面壳实施定位。
+生成文件不手工修改；视觉基线来自独立、固定来源的合成场景，不通过更新目标截图掩盖还原差异。桌面生成产物与对应生成器见[桌面端](./desktop.md)。
 
 ### 固定 Source/Target 夹具与截图实现（V2）
 
@@ -146,31 +147,11 @@ npm --prefix web run test:visual
 - [playwright.config.js](../web/playwright.config.js) 固定 1280×800、DPR1、zh-CN/light、reduced motion、动画禁用与隐藏 caret，`maxDiffPixels:0`、`updateSnapshots:'none'`、Chromium sandbox 保持启用；`components.spec.js` 缺固定 Source 基线即失败，不从 Target 首次渲染生成基线。来源/环境记录及源图、目标图、差异图的历史位置见第 10 节。
 - 控件夹具捕获记录固定同平台的 OS/运行时、逻辑视口/缩放、字体及合成状态，并冻结时间等动态项；字体抗锯齿/阴影、产品文案/移除入口、窗口装饰逐项归因，不通过缩放图片、放宽全局阈值、大面积遮罩或整页差异掩盖控件偏移。这是固定夹具的捕获边界，不用它要求不同系统每个物理像素相同或替代原生安装验收。
 
-### 桌面壳实施定位（V2）
-
-2026-12-01 的 Windows 功能分支已替换独立 BFF；工作区 Low 标签导致的原生启动失败已通过固定普通目录运行时解决，真实可见 GUI 和系统保护存储有通过证据。功能、测试命令和缓存位置见[桌面功能文档](./plans/2026-11-29-desktop.md)，跨平台边界见[架构](./plans/2026-11-30-multi-platform-architecture.md)。不把启动通过当作安装、真实云或全部平台完成。
-
-- [main.mjs](../desktop/src/main.mjs) 装配窗口和生命周期，[runtime.mjs](../desktop/src/runtime.mjs) 注入 Node 网络、SQLite 与密码学适配，[ipc.mjs](../desktop/src/ipc.mjs) 校验合法主窗口、主 frame、静态 origin 和固定方法参数；[preload.cjs](../desktop/src/preload.cjs) 仅暴露具名业务入口和受控订阅，不暴露原始 IPC、文件、SQL、shell 或读取 PAT。
-- 主窗口保持 `contextIsolation:true`、`sandbox:true`、`nodeIntegration:false`；[http.mjs](../desktop/src/http.mjs) 只提供静态资源，拒绝所有 `/api`，CSP 禁止 renderer 直接网络请求和 frame。流以 owner/revision/Session 隔离，逐帧 ACK、有界积压及期限控制；注销只取消本地读取，不调用云取消。
-- [credentials.mjs](../desktop/src/credentials.mjs) 将 safeStorage 密文原子保存到 `userData/client-v1/secure/pat.bin`；业务库位于 `userData/client-v1/cache/pats`。不读取、迁移或删除旧明文库；加密不可用不降级明文。
-- [prepare-runtime.mjs](../desktop/scripts/prepare-runtime.mjs) 生成 frontend、白名单业务模块和 manifest，不再复制外部 Node/Express/服务器入口。ASAR 保留 `desktop/src` 与 `server` 的相对结构；开发和包内入口分别是 `src/main.mjs`、`desktop/src/main.mjs`。`pack`/`dist` 仍使用 `--publish never`。
-- [electron-runtime.mjs](../desktop/scripts/electron-runtime.mjs) 将精确版本运行时固定到普通应用缓存，[start.mjs](../desktop/scripts/start.mjs) 供 npm 默认启动；不改源目录权限、不回退 Low 目录中的 exe。缓存校验与测试方式见桌面功能文档。
-- [runtime.integration.mjs](../desktop/test/runtime.integration.mjs) 与 [startup.smoke.mjs](../desktop/test/startup.smoke.mjs) 分别使用真实缓存运行时和普通目录中的同字节实际目录包验证主进程加密及可见 GUI，并生成 JSON/截图证据。包内 Node 模式、模拟 IPC/加密或浏览器证据不能替代这些结果。
-
-### Android/iOS 原生客户端定位（2026-12-01）
-
-- 原生数据/绘制入口：[tokens.ts](../mobile/src/ui/tokens.ts)、[marks.tsx](../mobile/src/ui/marks.tsx)、[icons.tsx](../mobile/src/ui/icons.tsx)；组件/屏入口：[Composer.tsx](../mobile/src/components/Composer.tsx)、[MessageList.tsx](../mobile/src/components/MessageList.tsx)、[AvatarPicker.tsx](../mobile/src/components/AvatarPicker.tsx)、[BotList.tsx](../mobile/src/components/BotList.tsx)、[ConfigScreen.tsx](../mobile/src/screens/ConfigScreen.tsx)、[CreateBotScreen.tsx](../mobile/src/screens/CreateBotScreen.tsx)。
-- Android 功能分支新增应用入口 [App.tsx](../mobile/App.tsx)、首页 [HomeScreen.tsx](../mobile/src/screens/HomeScreen.tsx)、聊天 [ChatScreen.tsx](../mobile/src/screens/ChatScreen.tsx) 与通用弹窗；Expo 配置、Metro 共享核心和依赖见 [app.json](../mobile/app.json)、[metro.config.js](../mobile/metro.config.js)、[package.json](../mobile/package.json)。
-- App 内业务层：[runtime.ts](../mobile/src/business/runtime.ts) 注入 `expo/fetch`/`expo-sqlite`/`expo-secure-store`/`expo-crypto`；[owner.ts](../mobile/src/business/owner.ts) 管理 revision、配置切换和订阅；[sqlite-cache.ts](../mobile/src/business/sqlite-cache.ts) 实现业务缓存；[useChatSession.ts](../mobile/src/chat/useChatSession.ts) 处理历史、增量、打断与前台重连。凭据只进系统安全存储，缓存不含 PAT。
-- 组件接收归一化数据和 owner 回调，保留原生 tokens/字体/圆角/头像/气泡/输入框尺寸；草稿清理与异步锁由受控动作结果驱动。布局/交互适配涉及安全区、键盘避让、触控/长按、旋转及字体缩放，不以桌面 DOM/CSS 尺寸覆盖 RN。
-- 共享核心的凭据接口改为可 `await`，Node 与移动适配共用 [cache-shape.mjs](../server/cache-shape.mjs) 的纯投影。2026-12-02 已在 Android 16 手机覆盖安装并核对启动闪退修复；可见界面交互和真实云未验，iOS 未单独验收。
-- 本机编译前必读 [Android 本机编译与排障经验](./plans/2026-11-29-android-ios.md#android-本机编译与排障经验2026-12-02)：工具链复用、Gradle/Maven 下载、Ninja 长路径、真实退出码、产物/签名保存及真机启动验证。源码测试覆盖见 [app-startup.test.tsx](../mobile/src/test/app-startup.test.tsx)。
-
 ## 9. 专项脚本、回归与代理定位（A7）
 
 ### 命令来源与前端专项脚本
 
-常规安装、test/build/start、mock 预览和运行依赖见 [AGENTS.md：命令与运行边界](../AGENTS.md#命令与运行边界)；reference/visual 命令见 [生成产物与视觉回归](#生成产物与视觉回归)，全局测试纪律见 [验证与定位问题](../AGENTS.md#rules)，前端定点命令见下方回归入口。桌面重建/打包与原生测试边界分别取用 [桌面端](./plans/2026-11-29-desktop.md)、[Android/iOS](./plans/2026-11-29-android-ios.md)。
+常规安装、test/build/start、mock 预览和运行依赖见 [AGENTS.md：命令与运行边界](../AGENTS.md#命令与运行边界)；reference/visual 命令见 [生成产物与视觉回归](#生成产物与视觉回归)，全局测试纪律见 [验证与定位问题](../AGENTS.md#rules)，前端定点命令见下方回归入口。
 
 [web/package.json](../web/package.json) 的前端专项边界脚本如下（仓库根目录执行）：
 
@@ -194,34 +175,33 @@ npm --prefix web test -- --run src/test/api.test.js
 - 配置/创建：[App.test.jsx](../web/src/test/App.test.jsx)、[bot-prompt.test.js](../web/src/test/bot-prompt.test.js)、[avatar.test.jsx](../web/src/test/avatar.test.jsx)；删除：[delete-bot.test.jsx](../web/src/test/delete-bot.test.jsx)。
 - 流与状态：[sse.test.js](../web/src/test/sse.test.js)、[chat-state.test.js](../web/src/test/chat-state.test.js)、[useChatSession.test.jsx](../web/src/test/useChatSession.test.jsx)、[cancel-chat.test.jsx](../web/src/test/cancel-chat.test.jsx)。
 - mock/生产隔离：[mock-boundary.test.mjs](../web/scripts/mock-boundary.test.mjs)；来源独立性与生成守卫：[reference.test.mjs](../web/scripts/reference.test.mjs)；视觉：[visual.test.jsx](../web/src/test/visual.test.jsx)、[components.spec.js](../web/visual/components.spec.js)、[playwright.config.js](../web/playwright.config.js)。
-- 桌面运行层：[desktop/test](../desktop/test/)，包内集成 [package.integration.mjs](../desktop/test/package.integration.mjs) 与 GUI 烟测 [startup.smoke.mjs](../desktop/test/startup.smoke.mjs) 分别由 manifest 的 `test:package`/`test:startup` 定位。
-- 移动业务与界面：[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[credentials.test.ts](../mobile/src/test/credentials.test.ts)、[chat-reducer.test.ts](../mobile/src/test/chat-reducer.test.ts)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[sha256.test.ts](../mobile/src/test/sha256.test.ts) 与 [ui.test.tsx](../mobile/src/test/ui.test.tsx)。
+- 桌面运行层与移动业务/界面回归分别见[桌面端](./desktop.md)、[移动端](./mobile.md)。
 - golden 路径及异常/IME/多行、删除未知结果、缓存告警和切 PAT 迟到响应分布在上述 App、创建/删除、hook/取消测试及视觉场景中。实际 Browser 核查定位控制台、请求路径/响应类型、消息 ID/顺序、草稿与状态；现有操作证据和未覆盖路径见第 10 节，预览操作纪律见 AGENTS。
 
 ### 本机代理与 Docker 实现
 
-**功能规则与部署验收：**[本地运行与 Docker](./plans/2026-11-29-local-docker.md)；运行命令、授权与用户数据保护取用 [AGENTS.md](../AGENTS.md)，不在这里复制完成清单。
+**功能规则与部署验收：**[本地运行与 Docker](./features/2026-11-29-local-docker.md)；运行命令、授权与用户数据保护取用 [AGENTS.md](../AGENTS.md)，不在这里复制完成清单。
 
 **前端实施定位：**[vite.config.js](../web/vite.config.js) 承接开发代理；[Dockerfile](../web/Dockerfile)、[nginx.conf](../web/nginx.conf) 与 [compose.yaml](../compose.yaml) 承接生产静态资源/代理。nginx 的路径/Host 处理、SSE 缓冲/缓存/gzip/读超时及 API 与 SPA fallback 分离在配置文件定位；DNS 延迟解析用于后端未启动时仍提供静态 UI。构建/运行是否已验证仅见日期证据，不据文件存在作结论。
 
 ## 10. 已有证据与未完成项（历史日期：2026-11-28）
 
-以下是当日实施记录的整理，**不是本文件编写时重新执行或确认通过**。源码、依赖及契约后续变化需重新验证，旧日期自动化结果不能充当 v6 凭据恢复生命周期或产品完整验收。
+以下是当日实施记录的整理，**不是本文件编写时重新执行或确认通过**。源码、依赖及契约后续变化需重新验证，旧日期自动化结果不能充当凭据恢复生命周期或产品完整验收的当前证据。
 
 | 范围 | 当日证据与可追溯入口 | 仍需完成/不可外推的边界 |
 |---|---|---|
-| A1–A6 Web 与生产构建 | 当日显式 Node 24.22.3 的 Web/后端合成验证、Web build 与真实 Vite mock 边界检查有通过记录。写缓存告警持有、EOF/瞬断/核对失败守卫、同 revision 配置重读保草稿/SSE/延迟列表等修复先失败后通过；见 [recovery-lifecycle-verification.json](../web/visual/artifacts/recovery-lifecycle-verification.json) 和相关测试 | 不代表真实云或 v6 全部验收；其它异常、IME 与所有平台安装运行未齐 |
+| A1–A6 Web 与生产构建 | 当日显式 Node 24.22.3 的 Web/后端合成验证、Web build 与真实 Vite mock 边界检查有通过记录。写缓存告警持有、EOF/瞬断/核对失败守卫、同 revision 配置重读保草稿/SSE/延迟列表等修复先失败后通过；见 [recovery-lifecycle-verification.json](../web/visual/artifacts/recovery-lifecycle-verification.json) 和相关测试 | 不代表真实云或全部验收；其它异常、IME 与所有平台安装运行未齐 |
 | Browser mock 操作 | 当日实际操作配置、兔子/橙色创建、手动开始 Session、两轮/多行聊天、slow-reply 打断后同 Session 继续、跨 Bot 切换及分页恢复，消息 ID/顺序核对；取消删除零 DELETE，当前/非当前/最后 Bot 精确归档且未追加 cancel；截图保留在 [artifacts](../web/visual/artifacts/) | Shift+Enter 未发送有观察，但 Browser SDK 未插入换行，不能认定该物理换行路径已通过；完全无字符打断仅自动回归覆盖，实际操作中 HTTP 生效前已有 delta，不能当作空气泡实测 |
 | V1 来源与适配边界 | 冻结 Git 对象的来源证明、来源/输出哈希、许可证以及独立 Source/Target 依赖/DOM/local-state/build/生产隔离守卫已有记录；见 [Web 来源](../web/visual/source.json)、[reference/source.json](../web/visual/reference/source.json)、[reference.test.mjs](../web/scripts/reference.test.mjs) | Source 是组件 fixture；消息限纯段落、输入框限 commonOnly，非完整 DS-Bot/DSH 应用，不能外推所有文案/状态与整页零差异 |
 | A7/V2 所选组件视觉 | Windows Chromium 150、856×793、DPR2、相同绝对位置下，头像网格、12 色板、单段助手气泡、idle commonOnly 输入框有逐 RGBA 零差异/PNG SHA 相同记录；见 [aligned-capture.json](../web/visual/artifacts/aligned-capture.json)、[shared-controls-capture.json](../web/visual/artifacts/shared-controls-capture.json) 及其不可变 Source 清单。创建窗/输入框修正前差异图仍保留 | 仅上述组件/状态与捕获环境成立，不代表整页、全部状态或原生平台。正式配置为 1280×800/DPR1，不能将这批图冒充其基线 |
 | 正式视觉回归环境 | [formal-browser-verification.json](../web/visual/artifacts/formal-browser-verification.json) 记录正式 Chromium 159/rev1255 下载至忽略的项目缓存；[playwright.config.js](../web/playwright.config.js) 保持 sandbox、零差异与 updateSnapshots:none | 沙箱启动仍以 0x80000003 退出，未生成正式基线；仅列出测试不算执行通过。未关沙箱、修改完整性或安装系统依赖以绕过限制 |
-| V2 桌面产物与 GUI | 运行层及包内 Node/后端无凭据启动/API 门禁有通过记录。最新当日产物为 [installable-229/QoderBot Setup 0.1.0.exe](../desktop/build/installable-229/QoderBot%20Setup%200.1.0.exe)，未发布、未安装；旧产物锁定后改用新输出目录，未删旧包或强杀未知进程 | GUI 旧烟测失败仍未恢复；只读诊断显示初始 Low 完整性与 CreateWindowStation 错误 5。未修改 Token/ACL/权限/沙箱或换权限环境绕过；普通用户 GUI、安装、签名、产品图标及 macOS/原生视觉均待验 |
 | A7 本机无凭据联调 | 隔离临时缓存的自有后端 4000 与非 mock Vite 5174，实际 Browser 密码框为空、无 mock 面板/ServiceWorker 控制；health/config 为 JSON 200，bots/SSE 为 401 PAT_REQUIRED，未发 PAT/云请求。见 [local-proxy-verification.json](../web/visual/artifacts/local-proxy-verification.json)、[local-backend-config.png](../web/visual/artifacts/local-backend-config.png)；自有服务已结束并释放端口 | 当时 5173 为自有 mock 占用，5174 来源写请求被既有 Origin 白名单拒绝；不代表 5174 认证写路径、真实云或原生联调通过，未更改白名单 |
-| V3 移动客户端 | 2026-12-01 Android 功能分支新增 Expo 入口、App 内业务层、原生适配与完整首版界面；127 项移动测试、类型检查与 Release APK 构建通过（debug keystore 签名，未安装），入口见 [App.tsx](../mobile/App.tsx)、[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx) | 本机已安装 JDK 17/Android SDK 并构建 Release APK（`mobile/build/android/QoderBot-0.1.0-release.apk`，SHA-256 `a310988e…`），但未安装到设备、未访问真实云；前台增量/取消、网络切换、后台与杀进程恢复、SecureStore/SQLite 真机生命周期、iOS 全部链路未验。APK 构建成功不替代原生验收 |
 | Docker、真实云与发布 | 文件和本地合成证据存在 | 当日无 Docker 命令/可用引擎，镜像与 Compose 未验证；真实云未授权/未测；安装包生成不等于签名、安装、GUI 或发布通过 |
+
+桌面产物与 GUI、移动客户端的历史证据分别见[桌面端](./desktop.md)、[移动端](./mobile.md)。
 
 ### 待补证据的定位
 
-- Browser 异常/IME、正式截图基线与桌面 GUI/安装仍按上表缺口补证，实施权限取用 [AGENTS.md](../AGENTS.md)。
-- 原生 App/transport 接入依赖、现授权范围及 Android/iOS 分别验收见 [移动功能文档](./plans/2026-11-29-android-ios.md)。
-- v6 恢复/凭据/缓存的重新验收取用 [启动恢复](./plans/2026-11-29-startup-recovery.md)、[PAT 配置](./plans/2026-11-29-pat-configuration.md)、[主动断开](./plans/2026-11-29-disconnect.md)、[缓存同步](./plans/2026-11-29-cache-sync.md) 与 [接口契约](./api-contract.md)；2026-11-28 的记录不自动升级为新契约通过。
+- Browser 异常/IME、正式截图基线仍按上表缺口补证，实施权限取用 [AGENTS.md](../AGENTS.md)。
+- 桌面 GUI/安装与原生平台缺口见[桌面端](./desktop.md)、[移动端](./mobile.md)。
+- 恢复/凭据/缓存的重新验收取用 [启动恢复](./features/2026-11-29-startup-recovery.md)、[PAT 配置](./features/2026-11-29-pat-configuration.md)、[主动断开](./features/2026-11-29-disconnect.md)、[缓存同步](./features/2026-11-29-cache-sync.md) 与 [接口契约](./api-contract.md)；2026-11-28 的记录不自动升级为新契约通过。

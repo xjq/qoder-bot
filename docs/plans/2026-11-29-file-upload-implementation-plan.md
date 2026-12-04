@@ -1,6 +1,6 @@
 # 文件上传功能实施计划
 
-日期：2026-11-29。本文是文件上传功能的实施计划（任务分解与检查点），需求与设计见 [2026-11-29-file-upload.md](2026-11-29-file-upload.md)。
+日期：2026-11-29。本文是文件上传功能的实施计划（任务分解与检查点），需求与设计见 [2026-11-29-file-upload.md](../features/2026-11-29-file-upload.md)。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,7 +10,7 @@
 
 **Tech Stack:** Node 24 内置 fetch/FormData/Blob/node:sqlite、express 5、busboy（新增，仅 server）、React 19、vitest 5、MSW 2、node:test。
 
-**Spec:** `docs/plans/2026-11-29-file-upload.md`（工作树内，含云端取证、设计决策、实测探针要求）
+**Spec:** `docs/features/2026-11-29-file-upload.md`（工作树内，含云端取证、设计决策、实测探针要求）
 
 ## Global Constraints
 
@@ -31,7 +31,7 @@
 
 **Files:**
 - Create: `scripts/probe-file-upload.mjs`（仓库根 scripts/，一次性取证脚本，保留供复核）
-- Modify: `docs/plans/2026-11-29-file-upload.md` §实测探针（回写结论）
+- Modify: `docs/features/2026-11-29-file-upload.md` §实测探针（回写结论）
 
 **Interfaces:**
 - Consumes: 用户提供的真实 PAT（仅经环境变量 `QODER_PROBE_PAT` 传入，脚本不打印、不落盘）
@@ -174,7 +174,7 @@ const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', tex
 
 在「SSE 聊天与重连」行后插入：
 ```
-| 文件上传 | 图片 base64 随消息、文本文件上传挂载、气泡渲染与缓存元数据 | [2026-11-29-file-upload.md](docs/plans/2026-11-29-file-upload.md) |
+| 文件上传 | 图片 base64 随消息、文本文件上传挂载、气泡渲染与缓存元数据 | [2026-11-29-file-upload.md](docs/features/2026-11-29-file-upload.md) |
 ```
 
 - [ ] **Step 3: 一致性检查**
@@ -1243,7 +1243,7 @@ Expected: 全 PASS，build 成功。
 ### Task 11: 全量验证与真实验收
 
 **Files:**
-- Modify: `docs/plans/2026-11-29-file-upload.md`（验收结果回写）
+- Modify: `docs/features/2026-11-29-file-upload.md`（验收结果回写）
 - Modify: `CHANGELOG.md`（仅当用户要求提交时）
 
 **Interfaces:**
