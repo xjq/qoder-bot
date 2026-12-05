@@ -151,6 +151,7 @@ qoder-bot/
 | 桌面端 | Windows/macOS 当前 BFF 链路、目标受限 IPC 与独立平台验收 | [2026-11-29-desktop.md](docs/features/2026-11-29-desktop.md) |
 | Android/iOS 移动端 | App 内业务层、原生适配、[本机编译与排障经验](docs/features/2026-11-29-android-ios.md#android-本机编译与排障经验2026-12-02)及两平台分别验收 | [2026-11-29-android-ios.md](docs/features/2026-11-29-android-ios.md) |
 | 本地运行与 Docker | 代理、SSE、server-only 缓存卷及部署验收 | [2026-11-29-local-docker.md](docs/features/2026-11-29-local-docker.md) |
+| Managed Deployment 能力证据 | Custom Tool 对话创建、cron 生命周期、归档删除、Run+Session 执行状态及实测限制；不代表产品已接入 | [2026-12-05-managed-deployment-capability.md](docs/features/2026-12-05-managed-deployment-capability.md) |
 
 ## 参考依据
 
