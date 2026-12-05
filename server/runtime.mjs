@@ -2,6 +2,7 @@ import { AppError, asAppError, errorEnvelope } from './errors.mjs';
 import { createConfigStore } from './config-store.mjs';
 import { createBotService } from './bot-service.mjs';
 import { createSessionService } from './session-service.mjs';
+import { createRoutineService } from './routine-service.mjs';
 import { ensureDefaultEnvironment } from './environment-service.mjs';
 import { syncMetadata, cloudPage } from './sync-service.mjs';
 import { validateObject, validateId, validatePage, validatePat, validateCursor } from './validation.mjs';
@@ -40,6 +41,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
   const configStore = createConfigStore(credentials, { randomUUID });
   const botService = createBotService();
   const sessionService = createSessionService({ botService, hashPrompt });
+  const routineService = createRoutineService({ botService });
   const environmentOwner = {};
   const configurationTasks = new Set(), subscriptions = new Set();
   let restoration, restorationError, configurationVersion = 0, manualCandidate, manualMethod, shutdownPromise, closed = false;
@@ -206,18 +208,32 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     },
     cancelSession: async (ctx, { sessionId }) => (await sessionService.cancelSession(ctx, sessionId)).data,
     ensureEnvironment: async ctx => { const environment = await ensureDefaultEnvironment(ctx); ctx.assertCurrent(); return { environment }; },
+    listRoutines: (ctx, { botId, page }) => routineService.listRoutines(ctx, botId, validatePage(page)),
+    getRoutine: (ctx, { botId, routineId }) => routineService.getRoutine(ctx, botId, routineId),
+    updateRoutine: async (ctx, { botId, routineId, ...fields }) => ({ routine: await routineService.updateRoutine(ctx, botId, routineId, fields) }),
+    pauseRoutine: async (ctx, { botId, routineId }) => ({ routine: await routineService.pauseRoutine(ctx, botId, routineId) }),
+    resumeRoutine: async (ctx, { botId, routineId }) => ({ routine: await routineService.resumeRoutine(ctx, botId, routineId) }),
+    archiveRoutine: (ctx, { botId, routineId }) => routineService.archiveRoutine(ctx, botId, routineId),
+    checkRoutine: (ctx, { botId, routineId, ...input }) => routineService.checkRoutine(ctx, botId, routineId, input),
+    checkRoutineCreate: (ctx, { botId, operationId, name }) => routineService.checkRoutineCreate(ctx, botId, operationId, name),
   };
   const fields = {
     listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId'],
     getBot: ['botId'], renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
     moveBot: ['botId', 'group'], checkBotGroup: ['botId', 'group'], archiveBot: ['botId'], findSession: ['botId'], startSession: ['botId'],
     getSession: ['sessionId'], getHistory: ['sessionId', 'page'], sendMessage: ['sessionId', 'text', 'images', 'files'], cancelSession: ['sessionId'], ensureEnvironment: [],
+    listRoutines: ['botId', 'page'], getRoutine: ['botId', 'routineId'],
+    updateRoutine: ['botId', 'routineId', 'content', 'cron', 'timezone'],
+    pauseRoutine: ['botId', 'routineId'], resumeRoutine: ['botId', 'routineId'], archiveRoutine: ['botId', 'routineId'],
+    checkRoutine: ['botId', 'routineId', 'operation', 'content', 'cron', 'timezone', 'baselineUpdatedAt'],
+    checkRoutineCreate: ['botId', 'operationId', 'name'],
   };
   const executeInContext = (method, input, context) => {
     if (typeof method !== 'string' || !Object.hasOwn(operations, method)) throw new AppError('INVALID_INPUT');
     validateObject(input, fields[method]);
     if (fields[method].includes('botId')) validateId(input.botId);
     if (fields[method].includes('sessionId')) validateId(input.sessionId);
+    if (fields[method].includes('routineId')) validateId(input.routineId);
     context.assertCurrent();
     return operations[method](context, input);
   };
@@ -253,7 +269,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     try {
       validateId(sessionId); validateCursor(cursor);
       if (typeof onEvent !== 'function' || onHeartbeat !== undefined && typeof onHeartbeat !== 'function') throw new AppError('INVALID_INPUT');
-      const task = runSessionStream(context.client, sessionId, cursor, { context, botService, sessionService, onEvent, onHeartbeat });
+      const task = runSessionStream(context.client, sessionId, cursor, { context, botService, sessionService, routineService, onEvent, onHeartbeat });
       subscriptions.add(task);
       try { await task; } finally { subscriptions.delete(task); }
     } catch (error) { throw await handleError(context, error); }
@@ -263,12 +279,12 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     if (!shutdownPromise) {
       closed = true; ++configurationVersion; restorationError = null;
       const cleared = configStore.clear(undefined, { forget: false });
-      sessionService.shutdown(); botService.shutdown();
+      sessionService.shutdown(); botService.shutdown(); routineService.shutdown();
       shutdownPromise = Promise.allSettled([cleared, ...configurationTasks, ...subscriptions]).then(() => undefined);
     }
     return shutdownPromise;
   };
   restoreSavedConfig();
   return { execute, getRevision: () => configStore.snapshot().revision, subscribe, shutdown,
-    configStore, botService, sessionService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
+    configStore, botService, sessionService, routineService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
 }

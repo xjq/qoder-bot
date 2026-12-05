@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_AGENT_MODEL } from '../bot-defaults.mjs';
 import { normalizeAgent, parseAvatarDescription, buildAgentBody, validateBotInput,
-  validateDefaultModel, SHAPES, COLORS } from '../bot-format.mjs';
+  validateDefaultModel, SHAPES, COLORS, ROUTINE_TOOL } from '../bot-format.mjs';
 
 const operationId = 'b936c5a0-5345-4a55-9d65-775466af1171';
 const draft = { name: ' abc ', system: 'TEST ONLY: name=abc',
@@ -13,13 +13,13 @@ test('creation maps the trimmed name, fixed model and compact avatar without ope
   assert.deepEqual(validateBotInput(draft), { ...draft, name: 'abc' });
   assert.deepEqual(buildAgentBody(draft), {
     name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 },
-    system: 'TEST ONLY: name=abc', description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }],
+    system: 'TEST ONLY: name=abc', description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL],
   });
   assert.deepEqual(DEFAULT_AGENT_MODEL, { id: 'auto', context_window: 1000000 });
   assert.ok(Object.isFrozen(DEFAULT_AGENT_MODEL));
   assert.deepEqual(buildAgentBody({ name: 'abc', system: 'TEST ONLY' }, DEFAULT_AGENT_MODEL), {
     name: 'qoderbot_abc', system: 'TEST ONLY', model: { id: 'auto', context_window: 1000000 },
-    description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }],
+    description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL],
   });
 });
 

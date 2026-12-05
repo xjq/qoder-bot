@@ -40,6 +40,20 @@ export interface HistoryPage {
 }
 export interface SendResult { userMessage: Message; session?: Session; status?: string }
 export interface BotState { bot: Bot; archived: boolean }
+export interface Routine {
+  id: string;
+  name: string;
+  content: string;
+  cron: string;
+  timezone: string;
+  enabled: boolean;
+  updatedAt: string | null;
+  upcomingRunsAt: string[];
+}
+export interface RoutinePage { items: Routine[]; nextPage: string | null; cache?: CacheInfo }
+export interface RoutineState { routine: Routine }
+export interface RoutineArchive { routineId: string; archived: true }
+export interface RoutineCheck { status: 'confirmed' | 'unknown'; routine: Routine | null }
 export interface StreamFrame {
   event: {
     type: string;
@@ -49,6 +63,8 @@ export interface StreamFrame {
     message?: Message;
     status?: string;
     archived?: boolean;
+    eventId?: string;
+    routine?: Routine | null;
     error?: ErrorPayload;
   };
   frameId: string | null;

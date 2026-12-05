@@ -5,6 +5,8 @@ const methods = [
   'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot',
   'findSession', 'startSession', 'getSession', 'getHistory', 'sendMessage',
   'cancelSession', 'ensureEnvironment', 'stageAttachment',
+  'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine',
+  'archiveRoutine', 'checkRoutine', 'checkRoutineCreate',
 ];
 const bridge = {};
 for (const method of methods) {

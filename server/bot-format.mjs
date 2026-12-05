@@ -8,6 +8,24 @@ export const COLORS = Object.freeze(['black', 'brown', 'red', 'orange', 'yellow'
   'cyan', 'blue', 'violet', 'magenta', 'gray', 'aurora']);
 const PREFIX = 'qoderbot_';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const ROUTINE_TOOL_NAME = 'create_deployment';
+// Managed agents cannot reason about schedules with a built-in tool: the client
+// executes this custom tool and returns user.custom_tool_result.
+export const ROUTINE_TOOL = Object.freeze({
+  type: 'custom', name: ROUTINE_TOOL_NAME,
+  description: 'Create a recurring scheduled task for this bot. Call only when the user explicitly asks to schedule a recurring task.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'Task name, at most 256 characters.' },
+      content: { type: 'string', description: 'The task prompt delivered to the bot on each run.' },
+      cron: { type: 'string', description: 'Standard 5-field cron expression.' },
+      timezone: { type: 'string', description: 'IANA timezone, for example Asia/Shanghai.' },
+    },
+    required: ['name', 'content', 'cron', 'timezone'],
+    additionalProperties: false,
+  },
+});
 const INPUT_FIELDS = new Set(['name', 'system', 'avatar', 'operationId']);
 const defaultAvatar = () => ({ shape: 'star', color: 'blue' });
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -117,7 +135,8 @@ export function buildAgentBody(input, modelConfig = DEFAULT_AGENT_MODEL) {
     throw new AppError('MODEL_UNAVAILABLE');
   }
   return { name: PREFIX + name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
-    system, description: JSON.stringify({ ...avatar, group: null }), tools: [{ type: 'agent_toolset_20260401' }] };
+    system, description: JSON.stringify({ ...avatar, group: null }),
+    tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL] };
 }
 
 export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL) {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { api, withApp, mockCloud, cloudSession, buildMultipart, textBody } from './helpers.mjs';
+import { ROUTINE_TOOL } from '../bot-format.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const connect = async origin => (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-pat' } })).data.revision;
@@ -127,6 +128,6 @@ test('新建 Bot 云 tools 为全内置工具集', async () => {
     const result = await api(origin, '/api/bots', { method: 'POST', revision, body: { name: 'tools-bot', system: 'TEST ONLY: name=tools-bot', avatar: { shape: 'star', color: 'blue' }, operationId: randomUUID() } });
     assert.equal(result.status, 201);
     const created = cloud.calls.find(call => call.method === 'POST' && call.path === '/agents');
-    assert.deepEqual(created.body.tools, [{ type: 'agent_toolset_20260401' }]);
+    assert.deepEqual(created.body.tools, [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL]);
   });
 });

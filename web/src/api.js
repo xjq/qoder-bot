@@ -8,6 +8,7 @@ const messages = {
   CLOUD_FORBIDDEN: '云端拒绝访问',
   BOT_NOT_FOUND: 'Bot 不存在',
   SESSION_NOT_FOUND: '会话不存在',
+  ROUTINE_NOT_FOUND: '定时任务不存在',
   DEFAULT_ENVIRONMENT_UNAVAILABLE: '默认环境不可用',
   SESSION_UNAVAILABLE: '会话不可用',
   SESSION_BUSY: '会话正在运行，请稍后再试',

@@ -5,8 +5,12 @@ const BODY_NETWORK_CODES = new Set(['UND_ERR_SOCKET', 'UND_ERR_BODY_TIMEOUT', 'E
 const unknownCode = (operation) => ({
   createAgent: 'CREATE_OUTCOME_UNKNOWN', createSession: 'CREATE_OUTCOME_UNKNOWN',
   createEnvironment: 'ENVIRONMENT_CREATE_UNKNOWN', sendMessage: 'SEND_OUTCOME_UNKNOWN',
+  sendCustomToolResult: 'SEND_OUTCOME_UNKNOWN',
   cancelSession: 'CANCEL_OUTCOME_UNKNOWN', archiveAgent: 'DELETE_OUTCOME_UNKNOWN',
   updateAgent: 'UPDATE_OUTCOME_UNKNOWN', updateSession: 'UPDATE_OUTCOME_UNKNOWN',
+  createDeployment: 'CREATE_OUTCOME_UNKNOWN', updateDeployment: 'UPDATE_OUTCOME_UNKNOWN',
+  pauseDeployment: 'UPDATE_OUTCOME_UNKNOWN', unpauseDeployment: 'UPDATE_OUTCOME_UNKNOWN',
+  archiveDeployment: 'DELETE_OUTCOME_UNKNOWN',
 })[operation];
 
 function segment(value) {
@@ -28,13 +32,17 @@ function httpError(response, operation, resource) {
   if (status === 401) return new AppError('PAT_INVALID');
   if (status === 403) return new AppError('CLOUD_FORBIDDEN');
   if (status === 404) return new AppError(resource === 'agent' ? 'BOT_NOT_FOUND'
-    : resource === 'session' ? 'SESSION_NOT_FOUND' : resource === 'file' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
+    : resource === 'session' ? 'SESSION_NOT_FOUND' : resource === 'deployment' ? 'ROUTINE_NOT_FOUND'
+      : resource === 'file' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
   if (status === 429) return new AppError('CLOUD_RATE_LIMIT', { retryAfter: response.headers?.get('retry-after') });
   if (status === 400) return new AppError('INVALID_INPUT');
   if (status === 409) return new AppError(operation === 'sendMessage' ? 'SESSION_BUSY'
     : operation === 'updateAgent' ? 'BOT_UPDATE_CONFLICT'
-      : operation === 'archiveAgent' ? 'BOT_BUSY' : resource === 'session' ? 'SESSION_UNAVAILABLE'
-      : resource === 'environment' ? 'DEFAULT_ENVIRONMENT_UNAVAILABLE' : 'CLOUD_ERROR');
+      : operation === 'archiveAgent' ? 'BOT_BUSY'
+        : ['updateDeployment', 'pauseDeployment', 'unpauseDeployment'].includes(operation) ? 'UPDATE_OUTCOME_UNKNOWN'
+          : operation === 'archiveDeployment' ? 'DELETE_OUTCOME_UNKNOWN'
+            : resource === 'session' ? 'SESSION_UNAVAILABLE'
+              : resource === 'environment' ? 'DEFAULT_ENVIRONMENT_UNAVAILABLE' : 'CLOUD_ERROR');
   if (status >= 500 && status <= 599) {
     const unknown = unknownCode(operation);
     return unknown ? new AppError(unknown) : new AppError('CLOUD_ERROR', { retryable: true });
@@ -145,6 +153,25 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       operation: 'sendMessage', resource: 'session', method: 'POST', input: { events: [{ type: 'user.message', content }] } }),
     cancelSession: async (sessionId) => request('/sessions/' + segment(sessionId) + '/cancel',
       { operation: 'cancelSession', resource: 'session', method: 'POST' }),
+    sendCustomToolResult: async (sessionId, customToolUseId, text) => request('/sessions/' + segment(sessionId) + '/events', {
+      operation: 'sendCustomToolResult', resource: 'session', method: 'POST',
+      input: { events: [{ type: 'user.custom_tool_result', custom_tool_use_id: customToolUseId, content: [{ type: 'text', text }] }] },
+    }),
+    listDeployments: async (agentId, page, { includeArchived = false } = {}) => {
+      if (typeof agentId !== 'string' || !agentId) throw new AppError('INVALID_INPUT');
+      return request('/deployments' + pagination(page, { agent_id: agentId, include_archived: String(includeArchived === true) }),
+        { resource: 'deployment' });
+    },
+    createDeployment: (input) => request('/deployments', { operation: 'createDeployment', resource: 'deployment', method: 'POST', input }),
+    getDeployment: async (id) => request('/deployments/' + segment(id), { resource: 'deployment' }),
+    updateDeployment: (id, fields) => request('/deployments/' + segment(id),
+      { operation: 'updateDeployment', resource: 'deployment', method: 'POST', input: fields }),
+    pauseDeployment: (id) => request('/deployments/' + segment(id) + '/pause',
+      { operation: 'pauseDeployment', resource: 'deployment', method: 'POST' }),
+    unpauseDeployment: (id) => request('/deployments/' + segment(id) + '/unpause',
+      { operation: 'unpauseDeployment', resource: 'deployment', method: 'POST' }),
+    archiveDeployment: (id) => request('/deployments/' + segment(id) + '/archive',
+      { operation: 'archiveDeployment', resource: 'deployment', method: 'POST' }),
     openStream: async (sessionId, cursor) => request('/sessions/' + segment(sessionId) + '/events/stream?'
       + new URLSearchParams({ 'event_deltas[]': 'agent.message' }),
       { resource: 'session', stream: true, cursor }),
