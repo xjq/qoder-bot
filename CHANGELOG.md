@@ -27,8 +27,8 @@
 - 请求体带仓库上下文 11 个字段：event、repository、base_branch、head_branch、pr_number、pr_title、pr_url、merge_commit_sha、head_sha、merged_by、merged_at。
 - 安全：事件字段一律经 env 传入并由 `jq -n --arg` 构造 JSON，run 块内零 `${{ }}` 插值，避免 PR 标题/分支名造成脚本注入与 JSON 撕裂；secret 只走 env，不开 `set -x`，响应体落临时文件后打印。
 - 失败语义：secret 缺失即 `::error::` 退出；`curl --retry 3 --retry-delay 5`（不加 `--retry-all-errors`，401/403 属配置错误不重试），非 2xx 打印响应体并 `::error::` 退出使该 workflow 变红；PR 此时已合并，不阻塞合并。
-- 验证：`npx js-yaml` 解析工作流 YAML 通过；提取 run 脚本 `bash -n` 通过；用本地 jq/curl stub（不发真实网络请求）跑三种场景——缺失 secret 退出 1、恶意标题 `$(touch …)"; echo INJECTED` 配 HTTP 200 退出 0 且无注入产物且 stdout 未泄露 token、HTTP 500 退出 1；核对 payload 为合法 JSON、恶意标题原样保留、pr_number 为数字，curl 方法/鉴权头/Content-Type/URL/重试参数均符合预期。
-- 未验证：本机无 jq，payload 由 stub 依 filter 键值映射生成，字面量 `event` 字段未被 stub 模拟，真实 jq 输出未实跑；`QODERWAKE_API` 尚未在仓库 Settings 配置，接口真实响应、鉴权是否被接受、端到端触发均未验证，需一次真实合入 master 的 PR 才能确认。
+- 验证：`npx js-yaml` 解析工作流 YAML 通过；提取 run 脚本 `bash -n` 通过；用本地 jq/curl stub（不发真实网络请求）跑三种场景——缺失 secret 退出 1、恶意标题 `$(touch …)"; echo INJECTED` 配 HTTP 200 退出 0 且无注入产物且 stdout 未泄露 token、HTTP 500 退出 1；核对 payload 为合法 JSON、恶意标题原样保留、pr_number 为数字，curl 方法/鉴权头/Content-Type/URL/重试参数均符合预期。推送后 `gh api repos/xjq/qoder-bot/actions/workflows` 确认 GitHub 已识别 `QoderWake Automation` 为 `active`；`gh secret list` 确认 `QODERWAKE_API` 已存在（值不可读，未核对内容是否为有效凭证）。
+- 未验证：本机无 jq，payload 由 stub 依 filter 键值映射生成，字面量 `event` 字段未被 stub 模拟，真实 jq 输出未实跑；接口真实响应、鉴权是否被接受、端到端触发均未验证，需一次真实合入 master 的 PR 才能确认。
 - 已知边界：`pull_request` 事件对来自 fork 的 PR 不传递 secrets，此类 PR 合并会因 secret 缺失报错；URL 中的 `atk_` 标识随公开仓库可见，接口仍由 Bearer 鉴权把关。
 - 本次用户明确要求按 CI 配置维护直接提交并推送 origin/master，未走 worktree/Issue/PR 四阶段。
 
