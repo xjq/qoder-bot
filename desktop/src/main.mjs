@@ -20,7 +20,7 @@ let closing;
 async function createWindow() {
   window = new BrowserWindow({
     title: 'QoderBot', width: 1080, height: 760, minWidth: 508, minHeight: 480,
-    backgroundColor: '#fcfcfc', show: false,
+    backgroundColor: '#fcfcfc', show: false, icon: join(here, '../assets/icon.png'),
     webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, partition: 'qoderbot-ui', spellcheck: false },
   });
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));

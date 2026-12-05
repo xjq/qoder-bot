@@ -27,6 +27,7 @@
     "directories": { "output": "dist-pack" },
     "files": [
       { "from": "src", "to": "desktop/src", "filter": ["**/*"] },
+      { "from": "assets", "to": "desktop/assets", "filter": ["**/*"] },
       { "from": "build/business/server", "to": "server", "filter": ["**/*.mjs"] },
       "package.json"
     ],
@@ -35,8 +36,8 @@
       { "from": "build/frontend", "to": "frontend" },
       { "from": "build/manifest.json", "to": "manifest.json" }
     ],
-    "win": { "target": "nsis" },
+    "win": { "target": "nsis", "icon": "assets/icon.png" },
     "nsis": { "oneClick": false, "perMachine": false, "allowElevation": false },
-    "mac": { "target": "zip", "category": "public.app-category.productivity" }
+    "mac": { "target": "zip", "category": "public.app-category.productivity", "icon": "assets/icon.icns" }
   }
 }

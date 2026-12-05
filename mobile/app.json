@@ -6,6 +6,7 @@
     "orientation": "portrait",
     "scheme": "qoderbot",
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
     "assetBundlePatterns": ["**/*"],
     "android": {
       "package": "com.qoderbot.mobile"
