@@ -3,7 +3,7 @@ import { AppError } from '../errors.mjs';
 import { readPageParameter } from '../security.mjs';
 import { validateObject } from '../validation.mjs';
 
-export function createSessionsRouter({ business, botService, sessionService }) {
+export function createSessionsRouter({ business, botService, sessionService, routineService }) {
   const router = Router();
   router.get('/:sessionId', business, async (req, res) => {
     res.json(await sessionService.getSessionState(req.context, req.params.sessionId));
@@ -28,7 +28,7 @@ export function createSessionsRouter({ business, botService, sessionService }) {
     const { proxySessionStream } = await import('../sse.mjs');
     req.context.assertCurrent();
     return proxySessionStream(req, res, req.context.client, req.params.sessionId, cursor,
-      { context: req.context, botService, sessionService });
+      { context: req.context, botService, sessionService, routineService });
   });
   return router;
 }

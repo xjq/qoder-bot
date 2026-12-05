@@ -5,7 +5,7 @@
 本文只维护跨端共享业务核心的实现细节、源码与回归定位及注明日期的验收证据，不另定义功能目标、行为或验收要求：
 
 - 产品总览、全局约束与运行纪律见[开发指引](../AGENTS.md)；具体功能以各节链接的 `docs/features/2026-11-29-*.md` 为唯一来源。
-- 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v10](./api-contract.md)，该契约只覆盖服务器版 BFF；桌面 IPC 与移动 App 内业务层不走 HTTP，各端适配见[服务器版](./server.md)、[桌面端](./desktop.md)、[移动端](./mobile.md)。
+- 请求、响应、错误码与事件格式只见[HTTP/SSE 契约 v11](./api-contract.md)，该契约只覆盖服务器版 BFF；桌面 IPC 与移动 App 内业务层不走 HTTP，各端适配见[服务器版](./server.md)、[桌面端](./desktop.md)、[移动端](./mobile.md)。
 - 2026-12-01 Windows 功能分支已抽取[共用业务核心](./features/2026-11-30-multi-platform-architecture.md)：纯业务模块仍位于 `server/`，由 BFF 与桌面 IPC 分别注入网络、缓存、凭据及密码学能力；保留 HTTP/SSE、服务器明文凭据和 Docker 构建上下文。桌面 GUI/真实云未验收，移动 App 内业务层尚未实现。
 - 核心通过可注入的模拟上游独立验证；本文的源码说明、示例及回归索引不代表已执行或通过验收。
 
@@ -24,6 +24,7 @@
 | [bot-service.mjs](../server/bot-service.mjs) | Bot 创建/列表/状态/归档、按 PAT 缓存标识与 botId 的共享操作守卫、Session 预占及本地流登记。 |
 | [environment-service.mjs](../server/environment-service.mjs) | `ensureDefaultEnvironment` 分页查找并准备默认云环境，同 PAT 并发合并。 |
 | [session-service.mjs](../server/session-service.mjs) | `findSession`、`startSession`、`getHistory`、`getSessionState`、`sendMessage`、`cancelSession`；上下文作为参数传递，旧会话不迁移环境。 |
+| [routine-service.mjs](../server/routine-service.mjs) | Managed Deployment 定时任务：Custom Tool 结构化创建、未归档列表/详情、内容/cron/时区修改、暂停/恢复、归档核对、本地在途防重与未知结果只读核对；不承诺云端幂等、Deployment 乐观锁或物理删除。 |
 | [stream.mjs](../server/stream.mjs) | 纯业务 SSE 解析、归一化、历史补齐和有界循环；桌面 runtime 复用同一循环，不伪造 req/res。HTTP 写入、背压、握手与连接清理见[服务器版](./server.md)。 |
 | [cache-shape.mjs](../server/cache-shape.mjs) | 业务缓存的纯投影，Node 与移动适配共用；凭据接口可 `await`。 |
 

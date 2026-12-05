@@ -9,6 +9,11 @@ const BUSINESS = Object.freeze({
   findSession: ['botId'], startSession: ['botId'], getSession: ['sessionId'],
   getHistory: ['sessionId', 'page'], sendMessage: ['sessionId', 'text'],
   cancelSession: ['sessionId'], ensureEnvironment: [],
+  listRoutines: ['botId', 'page'], getRoutine: ['botId', 'routineId'],
+  updateRoutine: ['botId', 'routineId', 'content', 'cron', 'timezone'],
+  pauseRoutine: ['botId', 'routineId'], resumeRoutine: ['botId', 'routineId'], archiveRoutine: ['botId', 'routineId'],
+  checkRoutine: ['botId', 'routineId', 'operation', 'content', 'cron', 'timezone', 'baselineUpdatedAt'],
+  checkRoutineCreate: ['botId', 'operationId', 'name'],
 });
 const CONFIG = new Set(['getConfig', 'configure', 'disconnect']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -43,9 +48,10 @@ function inputFor(method, input) {
   object(input, BUSINESS[method]);
   for (const key of BUSINESS[method]) {
     const value = input[key];
-    if (['botId', 'sessionId'].includes(key)) id(value);
-    else if (['pat', 'name', 'system', 'text'].includes(key)) text(value);
-    else if (key === 'operationId') uuid(value);
+    if (['botId', 'sessionId', 'routineId'].includes(key)) id(value);
+    else if (['pat', 'name', 'system', 'text', 'content', 'cron', 'timezone', 'operation', 'baselineUpdatedAt'].includes(key)) {
+      if (value !== undefined) text(value);
+    } else if (key === 'operationId') { if (method === 'checkRoutineCreate') { if (value !== undefined) text(value); } else uuid(value); }
     else if (key === 'page') cursor(value);
     else if (key === 'avatar') { object(value, ['shape', 'color']); text(value.shape); text(value.color); }
     else if (key === 'group' && value !== null) { object(value, ['id', 'name']); uuid(value.id); text(value.name); }
@@ -98,6 +104,7 @@ function normalizedFrame(value, sessionId) {
     'message.delta': ['type', 'sessionId', 'messageId', 'text'],
     'message.complete': ['type', 'sessionId', 'message'],
     'session.status': ['type', 'sessionId', 'status', 'archived'],
+    'routine.result': ['type', 'sessionId', 'eventId', 'status', 'routine', 'error'],
     error: ['type', 'sessionId', 'error'],
   };
   if (!event || !Object.hasOwn(fields, event.type)) invalid();
@@ -121,6 +128,23 @@ function normalizedFrame(value, sessionId) {
     if (message.createdAt !== null) text(message.createdAt);
   }
   if (event.type === 'session.status' && (!['idle', 'running', 'canceling', 'unavailable'].includes(event.status) || typeof event.archived !== 'boolean')) invalid();
+  if (event.type === 'routine.result') {
+    text(event.eventId); cursor(event.eventId);
+    if (!['created', 'failed', 'unknown'].includes(event.status)) invalid();
+    if (event.routine !== null) {
+      const routine = object(event.routine, ['id', 'name', 'content', 'cron', 'timezone', 'enabled', 'updatedAt', 'upcomingRunsAt']);
+      for (const key of ['id', 'name', 'content', 'cron', 'timezone']) text(routine[key]);
+      id(routine.id);
+      if (typeof routine.enabled !== 'boolean') invalid();
+      if (routine.updatedAt !== null) text(routine.updatedAt);
+      if (!Array.isArray(routine.upcomingRunsAt) || routine.upcomingRunsAt.some(value => typeof value !== 'string')) invalid();
+    }
+    if (event.error !== null) {
+      const error = object(event.error, ['code', 'message', 'retryable']);
+      text(error.code); text(error.message);
+      if (typeof error.retryable !== 'boolean') invalid();
+    }
+  }
   let frame = { event, frameId: value.frameId ?? null };
   if (event.type === 'error') {
     const error = object(event.error, ['code', 'message', 'retryable']);

@@ -118,12 +118,27 @@ export function cloudSession(id = 'sess_demo', botId = 'agent_demo', overrides =
   };
 }
 
+export function cloudDeployment(id = 'dep_demo', botId = 'agent_demo', overrides = {}) {
+  const { text = 'TEST ONLY routine content', ...rest } = overrides;
+  return {
+    id, type: 'deployment', name: 'TEST ONLY routine', description: null,
+    agent: { id: botId, type: 'agent', version: 1 }, environment_id: 'env_default',
+    schedule: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC', upcoming_runs_at: ['2030-01-01T00:00:00Z'] },
+    initial_events: [{ type: 'user.message', content: [{ type: 'text', text }] }],
+    resources: [], vault_ids: [], metadata: {}, environment_variables: '',
+    status: 'active', paused_reason: null, archived_at: null,
+    created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+    ...rest,
+  };
+}
+
 export function mockCloud() {
   const state = {
     agents: [cloudAgent()], sessions: [cloudSession()], events: new Map([['sess_demo', []]]),
     environments: [{ id: 'env_default', type: 'environment', name: 'qoder-bot-env', config: { type: 'cloud' }, archived_at: null, created_at: '2026-01-01T00:00:00Z' }],
     models: [{ id: 'auto', type: 'model', display_name: 'Auto', is_enabled: true, max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] }],
     calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0, metadataSequence: 0,
+    deployments: [], deploymentSequence: 0,
     files: new Map(), fileSeq: 0, resourceSeq: 0,
   };
   const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
@@ -193,11 +208,12 @@ export function mockCloud() {
       if (method === 'GET' && !agentMatch[2]) return json(agent);
       if (method === 'POST' && !agentMatch[2]) {
         if (agent.archived_at || body?.version !== agent.version) return error(409);
-        if (Object.keys(body).some(key => !['description', 'name', 'system', 'version'].includes(key))
+        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'version'].includes(key))
           || Object.hasOwn(body, 'description') && (typeof body.description !== 'string' || [...body.description].length > 2048)
           || Object.hasOwn(body, 'name') && (typeof body.name !== 'string' || !body.name || [...body.name].length > 256)
-          || Object.hasOwn(body, 'system') && (typeof body.system !== 'string' || [...body.system].length > 100000)) return error(400);
-        for (const key of ['description', 'name', 'system']) if (Object.hasOwn(body, key)) agent[key] = body[key];
+          || Object.hasOwn(body, 'system') && (typeof body.system !== 'string' || [...body.system].length > 100000)
+          || Object.hasOwn(body, 'tools') && !Array.isArray(body.tools)) return error(400);
+        for (const key of ['description', 'name', 'system', 'tools']) if (Object.hasOwn(body, key)) agent[key] = body[key];
         agent.version++;
         return json(agent);
       }
@@ -241,10 +257,14 @@ export function mockCloud() {
         return page(events, url);
       }
       if (suffix === '/events' && method === 'POST') {
-        if (session.status !== 'idle') return error(409);
+        const type = body.events?.[0]?.type;
+        if (session.status !== 'idle' && type !== 'user.custom_tool_result') return error(409);
         const event = { ...body.events[0], id: `evt_user_${++state.eventSequence}`, processed_at: '2026-01-03T00:00:00Z' };
-        emit(id, event); session.status = 'running';
-        emit(id, { id: `evt_running_${++state.eventSequence}`, type: 'session.status_running' });
+        emit(id, event);
+        if (type === 'user.message') {
+          session.status = 'running';
+          emit(id, { id: `evt_running_${++state.eventSequence}`, type: 'session.status_running' });
+        }
         return json({ data: [event] });
       }
       if (suffix === '/events/stream' && method === 'GET') {
@@ -279,6 +299,74 @@ export function mockCloud() {
         });
         return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
       }
+    }
+    if (path === '/deployments' && method === 'GET') {
+      const agentId = url.searchParams.get('agent_id');
+      const includeArchived = url.searchParams.get('include_archived') === 'true';
+      const items = state.deployments.filter(dep => {
+        const owner = typeof dep.agent === 'string' ? dep.agent : dep.agent?.id;
+        return (!agentId || owner === agentId) && (includeArchived || !dep.archived_at);
+      }).slice().reverse();
+      return page(items, url);
+    }
+    if (path === '/deployments' && method === 'POST') {
+      const agentId = typeof body?.agent === 'string' ? body.agent : body?.agent?.id;
+      if (!body || typeof body.name !== 'string' || !body.name || !agentId || !body.environment_id
+        || !Array.isArray(body.initial_events)) return error(400);
+      if (Object.values(body.metadata ?? {}).some(value => typeof value !== 'string' || [...value].length > 512)) return error(400);
+      const sequence = ++state.deploymentSequence;
+      const deployment = cloudDeployment(`dep_${sequence}`, agentId, {
+        ...body, agent: typeof body.agent === 'object' ? body.agent : { id: agentId, type: 'agent', version: 1 },
+        created_at: `2026-03-01T00:00:${String(sequence).padStart(2, '0')}Z`,
+        updated_at: `2026-03-01T00:00:${String(sequence).padStart(2, '0')}Z`,
+      });
+      if (deployment.schedule) {
+        deployment.schedule = { ...deployment.schedule, type: 'cron', upcoming_runs_at: ['2030-01-01T00:00:00Z'] };
+      }
+      state.deployments.push(deployment);
+      return json(deployment);
+    }
+    const deploymentMatch = path.match(/^\/deployments\/([^/]+)(\/pause|\/unpause|\/archive)?$/);
+    if (deploymentMatch) {
+      const deployment = state.deployments.find(item => item.id === decodeURIComponent(deploymentMatch[1]));
+      if (!deployment) return error(404);
+      const suffix = deploymentMatch[2] ?? '';
+      const touch = () => { deployment.updated_at = `2026-03-02T00:00:${String(++state.deploymentSequence % 60).padStart(2, '0')}Z`; };
+      if (method === 'GET' && !suffix) return json(deployment);
+      if (method === 'POST' && !suffix) {
+        const allowed = ['name', 'description', 'agent', 'environment_id', 'schedule', 'initial_events', 'resources', 'vault_ids', 'metadata', 'environment_variables'];
+        if (Object.keys(body ?? {}).some(key => !allowed.includes(key))) return error(400);
+        if (body.schedule && (body.schedule.type !== 'cron' || typeof body.schedule.expression !== 'string' || typeof body.schedule.timezone !== 'string')) return error(400);
+        for (const key of allowed) if (Object.hasOwn(body, key)) deployment[key] = body[key];
+        if (body.schedule) deployment.schedule = { ...body.schedule, type: 'cron', upcoming_runs_at: ['2031-01-01T00:00:00Z'] };
+        if (body.metadata) {
+          const entries = Object.entries(body.metadata).filter(([, value]) => value !== null);
+          deployment.metadata = { ...deployment.metadata, ...Object.fromEntries(entries) };
+        }
+        touch();
+        return json(deployment);
+      }
+      if (suffix === '/pause' && method === 'POST') {
+        if (deployment.status === 'paused') return error(409);
+        deployment.status = 'paused'; deployment.paused_reason = { type: 'manual' }; touch();
+        return json(deployment);
+      }
+      if (suffix === '/unpause' && method === 'POST') {
+        if (deployment.status === 'active') return error(409);
+        deployment.status = 'active'; deployment.paused_reason = null;
+        deployment.schedule = { ...deployment.schedule, upcoming_runs_at: ['2032-01-01T00:00:00Z'] };
+        touch();
+        return json(deployment);
+      }
+      if (suffix === '/archive' && method === 'POST') {
+        if (deployment.archived_at) return error(409);
+        deployment.archived_at = '2026-03-03T00:00:00Z';
+        deployment.name = `${deployment.name}_archived_${++state.deploymentSequence}`;
+        deployment.schedule = { ...deployment.schedule, upcoming_runs_at: [] };
+        touch();
+        return json(deployment);
+      }
+      return error(404);
     }
     if (path === '/files' && method === 'POST') {
       const form = init.body;

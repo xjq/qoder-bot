@@ -6,7 +6,17 @@
 
 ## 未提交
 
-暂无。
+### 2026-12-05 — C018 Managed Deployment 定时任务共享核心（Refs #7）
+
+- 新增纯核心 `server/routine-service.mjs`：Managed Custom Tool `create_deployment` 结构化创建、当前 Bot 未归档任务列表/详情投影、内容/cron/时区修改、暂停/恢复、归档删除、本地在途防重与未知结果只读核对；所有写操作读回云端确认，不自动重放。
+- `server/qca-client.mjs` 增加 deployment 列表/详情/创建/更新/暂停/恢复/归档与 `user.custom_tool_result` 回传，404 映射 `ROUTINE_NOT_FOUND`，写操作 5xx/409 归入既有 unknown 码。
+- 新建 Bot 的 Agent tools 增加 `create_deployment` Custom Tool；`stream.mjs` 识别完整 `agent.custom_tool_use` 并执行创建、回传工具结果、发出 `routine.result` 帧。存量 Bot 不迁移工具。
+- `runtime.mjs` 增加 `listRoutines`/`getRoutine`/`updateRoutine`/`pauseRoutine`/`resumeRoutine`/`archiveRoutine`/`checkRoutine`/`checkRoutineCreate` 白名单；BFF 新增 `/api/bots/:botId/routines*` 路由；契约升级 v11。
+- 缓存页支持 Routine 投影；确认写后禁止 stale 页复活旧字段，归档后本地抑制该 ID。
+- 桌面 IPC/preload 增加同名受限方法并校验 `routine.result`；移动 `types.ts` 增加 Routine 投影与帧类型；各端补独立 fixture。
+- 验证：`npm --prefix server test` 463 通过；Web `test -- --run` 421 通过且 build 通过；桌面 120 通过且 build 通过；移动 132 通过且 `typecheck` 通过；其中新增 12 个 server routine 用例覆盖黄金路径、本地防重、修改/开关不补跑、归档判定、明确失败、未知回执核对、Bot 归属与 stale 缓存抑制。
+- 未验证：真实云创建/执行/归档与费用未在本项授权内；Hermes/JSC `Intl` 时区校验未上真机；五端 UI 与原生验收由 C141–C145/U141–U145 承担；存量 Bot 增补工具不在本项范围。
+- 实现与文档明确：无云端创建幂等/exactly-once、无 Deployment 乐观锁、归档非物理删除。
 
 ## 已提交
 

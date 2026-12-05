@@ -11,6 +11,7 @@ const faults = {
   FORBIDDEN_ORIGIN: [403, '请求来源不允许', false],
   BOT_NOT_FOUND: [404, 'Bot 不存在', false],
   SESSION_NOT_FOUND: [404, '会话不存在', false],
+  ROUTINE_NOT_FOUND: [404, '定时任务不存在', false],
   CONFIG_CHANGED: [409, '配置已变化，请重新核对配置', false],
   DEFAULT_ENVIRONMENT_UNAVAILABLE: [409, '默认环境不可用', false],
   SESSION_UNAVAILABLE: [409, '会话不可用', false],

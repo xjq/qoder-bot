@@ -120,7 +120,7 @@ function normalizeRawFrame(raw, sessionId) {
 }
 
 export async function runSessionStream(client, sessionId, cursor,
-  { context, botService, sessionService, onEvent, onHeartbeat = () => {}, onOpen = () => {}, onInterrupt = () => {} }) {
+  { context, botService, sessionService, routineService, onEvent, onHeartbeat = () => {}, onOpen = () => {}, onInterrupt = () => {} }) {
   let reader, upstreamBody, releaseStream, timer, stopReason, finished = false;
   const discardBody = body => { try { Promise.resolve(body?.cancel()).catch(() => {}); } catch { /* Closed upstream. */ } };
   let buffering = false, pumpDone = true, bufferedBytes = 0, warning = false;
@@ -300,6 +300,33 @@ export async function runSessionStream(client, sessionId, cursor,
     const decoder = new TextDecoder('utf-8', { fatal: true });
     let frames = [];
     const parser = createSseParser(frame => frames.push(frame));
+    // A custom tool call pauses the cloud turn until the client returns its result;
+    // only the registered scheduling tool is executed, everything else stays a cursor.
+    const answerRoutineTool = async (raw, id) => {
+      let outcome;
+      try {
+        const routine = await routineService.createFromToolCall(ctx, session.botId, { id, name: raw.name, input: raw.input });
+        outcome = { status: 'created', routine, error: null };
+      } catch (error) {
+        check();
+        const safe = asAppError(error);
+        if (['CONFIG_CHANGED', 'PAT_INVALID', 'PAT_REQUIRED', 'BOT_ARCHIVED'].includes(safe.code)) throw safe;
+        const unknown = ['CREATE_OUTCOME_UNKNOWN', 'UPDATE_OUTCOME_UNKNOWN', 'DELETE_OUTCOME_UNKNOWN', 'SEND_OUTCOME_UNKNOWN'].includes(safe.code);
+        outcome = { status: unknown ? 'unknown' : 'failed', routine: null, error: errorEnvelope(safe).error };
+      }
+      const text = outcome.status === 'created'
+        ? `已创建定时任务 ${outcome.routine.id}：${outcome.routine.cron} ${outcome.routine.timezone}。`
+        : outcome.status === 'failed' ? `定时任务创建失败：${outcome.error.code}。`
+          : '定时任务创建结果待确认，请核对当前 Bot 的任务列表，不要自动重试。';
+      try { await ctx.client.sendCustomToolResult(sessionId, id, text); check(); }
+      catch (error) {
+        check();
+        const safe = asAppError(error);
+        if (['CONFIG_CHANGED', 'PAT_INVALID', 'PAT_REQUIRED', 'BOT_ARCHIVED'].includes(safe.code)) throw safe;
+        outcome = { status: 'unknown', routine: outcome.routine, error: errorEnvelope(new AppError('SEND_OUTCOME_UNKNOWN')).error };
+      }
+      return { type: 'routine.result', sessionId, eventId: id, status: outcome.status, routine: outcome.routine, error: outcome.error };
+    };
     const processChunk = async chunk => {
       if (chunk.byteLength > BUFFER_LIMIT) throw cloudError();
       parser.push(decoder.decode(chunk, { stream: true }));
@@ -307,6 +334,14 @@ export async function runSessionStream(client, sessionId, cursor,
       frames = [];
       for (const frame of currentFrames) {
         const raw = parseCloudFrame(frame);
+        if (raw.type === 'agent.custom_tool_use' && routineService && typeof raw.name === 'string'
+          && raw.name === routineService.toolName) {
+          const customToolId = eventId(raw.id);
+          if (!completeIds.has(customToolId)) {
+            await processFrame({ event: await answerRoutineTool(raw, customToolId), frameId: customToolId });
+          }
+          continue;
+        }
         const normalized = normalizeRawFrame(raw, sessionId);
         if (raw.type === 'event_start' && raw.event.type !== 'agent.message'
           && !completeIds.has(raw.event.id) && !hiddenIds.has(raw.event.id)) {

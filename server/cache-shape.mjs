@@ -67,6 +67,16 @@ function projectPageMessage(value) {
   nullableString(value.createdAt);
   return projectMessage(value);
 }
+function projectPageRoutine(value) {
+  if (!object(value) || typeof value.name !== 'string' || typeof value.content !== 'string'
+    || typeof value.cron !== 'string' || typeof value.timezone !== 'string'
+    || !Array.isArray(value.upcomingRunsAt) || value.upcomingRunsAt.some(entry => typeof entry !== 'string')) {
+    throw new AppError('CACHE_ERROR');
+  }
+  return { id: string(value.id), name: value.name, content: value.content, cron: value.cron,
+    timezone: value.timezone, enabled: boolean(value.enabled), updatedAt: nullableString(value.updatedAt),
+    upcomingRunsAt: [...value.upcomingRunsAt] };
+}
 function projectItems(value) {
   if (!Array.isArray(value)) throw new AppError('CACHE_ERROR');
   return Array.from(value, (item) => {
@@ -74,6 +84,7 @@ function projectItems(value) {
     if (Object.hasOwn(item, 'sessionId') && Object.hasOwn(item, 'role')) return projectPageMessage(item);
     if (Object.hasOwn(item, 'botId') && Object.hasOwn(item, 'environmentId')) return projectPageSession(item);
     if (Object.hasOwn(item, 'avatar')) return projectPageBot(item);
+    if (Object.hasOwn(item, 'cron') && Object.hasOwn(item, 'timezone')) return projectPageRoutine(item);
     throw new AppError('CACHE_ERROR');
   });
 }

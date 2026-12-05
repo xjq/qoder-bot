@@ -4,7 +4,8 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 
 const origin = 'http://127.0.0.1:8088';
-const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'sendMessage', 'cancelSession', 'ensureEnvironment'];
+const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'sendMessage', 'cancelSession', 'ensureEnvironment',
+  'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate'];
 const pause = () => new Promise(resolve => setImmediate(resolve));
 function windowFixture() {
   const window = new EventEmitter();
@@ -529,4 +530,42 @@ test('staged bytes never cross windows and window disposal drops them', async t 
   f.setWindow(other);
   assert.equal((await f.business('sendMessage', { sessionId: 'session', text: 'plain' }, { requestId })).ok, true);
   assert.deepEqual(f.calls.at(-1).input, { sessionId: 'session', text: 'plain' });
+});
+
+test('routine business methods pass through the shared runtime with bounded input validation', async t => {
+  const f = await setup(t);
+  assert.equal((await f.business('listRoutines', { botId: 'agent_demo' })).ok, true);
+  assert.equal(f.calls.at(-1).method, 'listRoutines');
+  assert.equal((await f.business('updateRoutine', { botId: 'agent_demo', routineId: 'dep_demo', content: '任务' })).ok, true);
+  assert.equal((await f.business('pauseRoutine', { botId: 'agent_demo', routineId: 'dep_demo' })).ok, true);
+  assert.equal((await f.business('resumeRoutine', { botId: 'agent_demo', routineId: 'dep_demo' })).ok, true);
+  assert.equal((await f.business('archiveRoutine', { botId: 'agent_demo', routineId: 'dep_demo' })).ok, true);
+  assert.equal((await f.business('checkRoutine', { botId: 'agent_demo', routineId: 'dep_demo', operation: 'update', baselineUpdatedAt: '2026-01-01T00:00:00Z', content: '任务' })).ok, true);
+  // The custom-tool event ID is opaque, not a UUID.
+  assert.equal((await f.business('checkRoutineCreate', { botId: 'agent_demo', operationId: 'evt_tool_1' })).ok, true);
+  rejected(await f.business('getRoutine', { botId: 'agent_demo', routineId: 'bad id' }));
+  rejected(await f.business('getRoutine', { botId: 'agent_demo', routineId: 'dep_demo', extra: 'x' }));
+  rejected(await f.business('listRoutines', { botId: 'agent_demo', page: 'bad\npage' }));
+});
+
+test('routine.result stream frames pass through only normalized routine fields', async t => {
+  const f = await setup(t); const subscriptionId = randomUUID();
+  await f.subscribe(undefined, { subscriptionId }); await pause();
+  const s = f.subscriptions[0];
+  const routine = { id: 'dep_demo', name: '任务', content: '内容', cron: '0 9 * * *', timezone: 'UTC',
+    enabled: true, updatedAt: '2026-05-01T00:00:00Z', upcomingRunsAt: ['2030-01-01T00:00:00Z'] };
+  const pending = s.onEvent({ event: { type: 'routine.result', sessionId: 'session-one', eventId: 'evt_tool',
+    status: 'created', routine, error: null }, frameId: 'evt_tool' });
+  await pause();
+  const payload = f.window.webContents.sent.at(-1).payload;
+  assert.equal(payload.kind, 'frame');
+  assert.deepEqual(payload.frame.event, { type: 'routine.result', sessionId: 'session-one', eventId: 'evt_tool',
+    status: 'created', routine, error: null });
+  assert.equal(payload.frame.frameId, 'evt_tool');
+  assert.equal((await f.invoke('acknowledge', { subscriptionId, sequence: payload.sequence })).ok, true);
+  await pending;
+  const sent = f.window.webContents.sent.length;
+  await assert.rejects(s.onEvent({ event: { type: 'routine.result', sessionId: 'session-one', eventId: 'evt_tool',
+    status: 'created', routine: { ...routine, pat: 'private' }, error: null }, frameId: 'evt_tool' }));
+  assert.equal(f.window.webContents.sent.slice(sent).some(entry => entry.payload.kind === 'frame'), false);
 });

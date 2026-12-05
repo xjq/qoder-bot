@@ -6,6 +6,7 @@ const DEFINITIONS = Object.freeze({
   CLOUD_FORBIDDEN: [403, '没有访问云端资源的权限'],
   BOT_NOT_FOUND: [404, 'Bot 不存在或不可访问'],
   SESSION_NOT_FOUND: [404, '会话不存在或不可访问'],
+  ROUTINE_NOT_FOUND: [404, '定时任务不存在或不可访问'],
   DEFAULT_ENVIRONMENT_UNAVAILABLE: [409, '默认环境不可用，请核对云端状态'],
   SESSION_UNAVAILABLE: [409, '会话当前不可用'],
   SESSION_BUSY: [409, '会话正在处理任务，请等待或先打断'],

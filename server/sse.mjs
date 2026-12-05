@@ -27,13 +27,13 @@ export function writeSse(res, event, frameId = null) {
   return writeRaw(res, `${frameId === null ? '' : `id: ${frameId}\n`}event: qoderbot\ndata: ${JSON.stringify(event)}\n\n`);
 }
 
-export async function proxySessionStream(req, res, client, sessionId, cursor, { context, botService, sessionService }) {
+export async function proxySessionStream(req, res, client, sessionId, cursor, { context, botService, sessionService, routineService }) {
   let disconnected = false;
   const onClose = () => { disconnected = true; context.controller.abort(); };
   res.once('close', onClose);
   try {
     await runSessionStream(client, sessionId, cursor, {
-      context, botService, sessionService,
+      context, botService, sessionService, routineService,
       onOpen() { res.status(200); res.set('Content-Type', 'text/event-stream'); res.set('Cache-Control', 'no-store'); },
       onEvent: ({ event, frameId }) => writeSse(res, event, frameId),
       onHeartbeat: () => writeRaw(res, ': heartbeat\n\n'),

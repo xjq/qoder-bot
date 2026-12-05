@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { api, withApp, withServer, mockCloud, deferred , textBody } from './helpers.mjs';
 import { createApp } from '../app.mjs';
 import { createSseParser } from '../stream.mjs';
+import { ROUTINE_TOOL } from '../bot-format.mjs';
 
 const input = () => ({ name: ' abc ', system: 'TEST ONLY: name=abc', avatar: { shape: 'star', color: 'blue' }, operationId: randomUUID() });
 const connect = async origin => (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-pat' } })).data.revision;
@@ -43,7 +44,7 @@ test('creating Bot uses fixed model and starts one welcome Session without files
     assert.equal(result.status, 201);
     assert.deepEqual(result.data.bot, { id: 'agent_2', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null, welcomeEnabled: true });
     const call = cloud.calls.find(call => call.path === '/agents' && call.method === 'POST');
-    assert.deepEqual(call.body, { name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 }, system: body.system, description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }], metadata: { qoderbot_welcome_v1: 'enabled' } });
+    assert.deepEqual(call.body, { name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 }, system: body.system, description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL], metadata: { qoderbot_welcome_v1: 'enabled' } });
     assert.equal(call.headers.get('idempotency-key'), body.operationId);
     assert.equal(result.data.session.botId, result.data.bot.id);
     assert.equal(result.data.session.environmentId, 'env_default');
