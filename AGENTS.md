@@ -47,7 +47,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 3. **拉代码建分支**：在独立 git worktree 中基于最新默认分支创建专属功能分支（`git fetch` 后 `git worktree add <路径> -b <分支> origin/master`），或用 `gh issue develop <编号> --base master --name <分支> --checkout` 创建并原生关联分支；不在 `master` 或其他功能工作区直接开发。
 4. **按设计实现**：只实现该 Issue 设计评论确定的范围，不顺带扩展；共享逻辑在共享核心实现一次，接口变化同步唯一契约与各端独立 fixture。设计与现状冲突或有缺口时回到 Issue 讨论，不擅自改设计。
 5. **完成自测**：按[命令与运行边界](#命令与运行边界)运行受影响模块的测试与构建，覆盖设计评论中的独立验证项；失败先修复，未通过不提交，无法运行的验证如实标注未验证。
-6. **提交并推送**：每次 commit 前同步更新根 [CHANGELOG.md](CHANGELOG.md)，提交信息关联 Issue 编号，然后推送该分支到远端。
+6. **提交并推送**：提交信息关联 Issue 编号，然后推送该分支到远端；项目不维护变更日志，提交不写 CHANGELOG。
 7. **建 PR 并关联 Issue**：用 `gh pr create --base master --title … --body …` 创建 PR，正文用 `Refs #<编号>` 关联，不用 `Closes`/`Fixes`，避免合并时自动关闭 Issue。
 8. **状态改为 In review**：同样用 `setIssueStatus` 把该 Issue 的原生状态设为 `In review` 并读回确认。状态只在 Issue 上流转；PR 不单独标记（API 未暴露 PR 状态），评审状态以 GitHub 评审栏为准。
 9. 提交、推送、建 PR 与 Issue 状态流转由本阶段授权；合入 `master` 需用户明确批准，本阶段不合并、不发布、不关闭 Issue。
@@ -87,7 +87,6 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 ```text
 qoder-bot/
 ├── AGENTS.md               项目总览、rules、命令与功能索引
-├── CHANGELOG.md            每次提交的变更与验证记录
 ├── compose.yaml            本地 Docker 联调配置
 ├── docs/
 │   ├── api-contract.md     唯一 HTTP/SSE 接口契约（服务器版 BFF）

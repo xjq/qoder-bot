@@ -52,4 +52,4 @@
 ### 待补证据的定位
 
 - 桌面 GUI/安装、签名与 macOS 平台缺口按上表补证，实施权限取用 [AGENTS.md](../AGENTS.md)。
-- Windows 客户端手动打包工作流与 Android 工作流的 CI 状态见根 [CHANGELOG.md](../CHANGELOG.md)，工作流产物不替代本机安装与 GUI 验收。
+- Windows 客户端手动打包工作流与 Android 工作流的 CI 状态见仓库 GitHub Actions 中对应工作流（`.github/workflows/windows-package.yml`、`android-package.yml`）的运行记录，工作流产物不替代本机安装与 GUI 验收。

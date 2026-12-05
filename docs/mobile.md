@@ -48,4 +48,4 @@
 ### 待补证据的定位
 
 - 原生 App/transport 接入依赖、现授权范围及 Android/iOS 分别验收见 [移动功能文档](./features/2026-11-29-android-ios.md)。
-- Android 手动打包工作流的 CI 状态见根 [CHANGELOG.md](../CHANGELOG.md)，CI 产物与真机安装不替代完整交互与真实云验收。
+- Android 手动打包工作流的 CI 状态见仓库 GitHub Actions 中 `.github/workflows/android-package.yml` 的运行记录，CI 产物与真机安装不替代完整交互与真实云验收。

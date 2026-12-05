@@ -26,7 +26,7 @@
 - 正式历史：[桌面功能 L28–36](../../features/2026-11-29-desktop.md#L28-L36)已有目录包/NSIS、GUI 与系统保护证据，不能外推签名完成。
 - 配置：[desktop/package.json L15–40](../../../desktop/package.json#L15-L40)已有 dist、NSIS 目标与禁止发布参数。
 - CI：[windows-package.yml L3–46](../../../.github/workflows/windows-package.yml#L3-L46)已有手动打包及 exe artifact，不需再建同类流程。
-- 历史定位：[CHANGELOG L155–159](../../../CHANGELOG.md#L155-L159)记录已产出未签名 NSIS；本次未重跑或核对远端状态。
+- 历史定位：原根 CHANGELOG L155–159（文件已于 2026-12-05 删除，可用 `git show 517cb6f:CHANGELOG.md` 查看）记录已产出未签名 NSIS；本次未重跑或核对远端状态。
 
 ## 前置依赖与冲突
 

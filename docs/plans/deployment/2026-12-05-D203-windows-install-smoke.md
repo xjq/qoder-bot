@@ -26,7 +26,7 @@
 - 历史区别：[桌面功能 L31–36](../../features/2026-11-29-desktop.md#L31-L36)已有 NSIS 与 GUI 探测，不能证明当前安装通过。
 - 代码：[main.mjs L12–32](../../../desktop/src/main.mjs#L12-L32)支持 QODERBOT_DATA_DIR 且保留安全窗口；[runtime.mjs L11–16](../../../desktop/src/runtime.mjs#L11-L16)注入受保护凭据。
 - 打包：[desktop/package.json L38–40](../../../desktop/package.json#L38-L40)已有用户级 NSIS；[Windows 工作流 L39–46](../../../.github/workflows/windows-package.yml#L39-L46)已有手动产包。
-- 较新历史：[CHANGELOG L121–132](../../../CHANGELOG.md#L121-L132)已补 attachments 包内闭包/启动，用户侧新包安装仍待验，不重做附件实现。
+- 较新历史：原根 CHANGELOG L121–132（文件已于 2026-12-05 删除，可用 `git show 517cb6f:CHANGELOG.md` 查看）已补 attachments 包内闭包/启动，用户侧新包安装仍待验，不重做附件实现。
 
 ## 前置依赖与冲突
 
