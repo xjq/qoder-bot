@@ -35,6 +35,11 @@ function operationFor(url, method, body) {
     if (method === 'DELETE') return ['disconnect', body ?? {}];
   }
   if (parts[0] === 'environment' && parts[1] === 'default' && parts.length === 2 && method === 'POST') return ['ensureEnvironment', body ?? {}];
+  if (parts[0] === 'desktop' && parts[1] === 'update') {
+    if (parts.length === 2 && method === 'GET') return ['getUpdateState', {}];
+    if (parts.length === 3 && parts[2] === 'check' && method === 'POST') return ['checkForUpdates', body ?? {}];
+    if (parts.length === 3 && parts[2] === 'install' && method === 'POST') return ['installUpdate', body ?? {}];
+  }
   if (parts[0] === 'bots') {
     if (parts.length === 1 && method === 'GET') return ['listBots', page];
     if (parts.length === 1 && method === 'POST') return ['createBot', body ?? {}];

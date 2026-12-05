@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session } from 'electron';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createFrontendServer } from './http.mjs';
 import { createDesktopRuntime } from './runtime.mjs';
 import { installBusinessIpc } from './ipc.mjs';
+import { createUpdateManager } from './updates.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const workspace = dirname(dirname(here));
@@ -13,6 +14,7 @@ if (process.env.QODERBOT_DATA_DIR) app.setPath('userData', resolve(process.env.Q
 let business;
 let frontend;
 let ipc;
+let updates;
 let window;
 let quitting = false;
 let closing;
@@ -34,6 +36,7 @@ async function createWindow() {
 
 function closeResources() {
   closing ??= (async () => {
+    updates?.dispose();
     await ipc?.close();
     await business?.shutdown();
     await frontend?.close();
@@ -60,8 +63,20 @@ else {
     if (quitting) { await business.shutdown(); return; }
     frontend = await createFrontendServer({ root: join(resources, 'frontend'), port: 8080 });
     if (quitting) { await business.shutdown(); await frontend.close(); return; }
-    ipc = installBusinessIpc({ ipcMain, runtime: business, getWindow: () => window, origin: frontend.url });
+    // Windows-only updater (D204); a missing module degrades to an explicit error state, never a startup failure.
+    let autoUpdater = null;
+    if (process.platform === 'win32') {
+      try { ({ autoUpdater } = await import('electron-updater')); } catch { autoUpdater = null; }
+    }
+    updates = createUpdateManager({
+      updater: autoUpdater, session: session.defaultSession,
+      showDialog: options => (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options)).then(result => result.response),
+      env: process.env, isPackaged: app.isPackaged, platform: process.platform, currentVersion: app.getVersion(),
+    });
+    ipc = installBusinessIpc({ ipcMain, runtime: business, updates, getWindow: () => window, origin: frontend.url });
     await createWindow();
+    // One startup check, async and non-blocking; failures land in the update state only.
+    void updates.check().catch(() => {});
   }).catch(async error => {
     if (!quitting) dialog.showErrorBox('QoderBot 启动失败', error?.code === 'CACHE_ERROR'
       ? 'Windows 凭据保护或本地缓存不可用。不会降级为明文保存。'
