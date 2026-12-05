@@ -1,0 +1,76 @@
+name: QoderWake Automation
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  invoke:
+    name: Invoke QoderWake automation on master merge
+    if: github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Invoke automation
+        env:
+          QODERWAKE_API: ${{ secrets.QODERWAKE_API }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          MERGE_COMMIT_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGED_BY: ${{ github.event.pull_request.merged_by.login }}
+          MERGED_AT: ${{ github.event.pull_request.merged_at }}
+        # PR 标题、分支名与用户名均经 env 传入并由 jq --arg 转义，避免脚本注入与 JSON 撕裂
+        run: |
+          set -euo pipefail
+          if [ -z "$QODERWAKE_API" ]; then
+            echo "::error::Secret QODERWAKE_API is not set"
+            exit 1
+          fi
+          payload=$(jq -n \
+            --arg repository "$REPOSITORY" \
+            --arg base_branch "$BASE_BRANCH" \
+            --arg head_branch "$HEAD_BRANCH" \
+            --arg pr_number "$PR_NUMBER" \
+            --arg pr_title "$PR_TITLE" \
+            --arg pr_url "$PR_URL" \
+            --arg merge_commit_sha "$MERGE_COMMIT_SHA" \
+            --arg head_sha "$HEAD_SHA" \
+            --arg merged_by "$MERGED_BY" \
+            --arg merged_at "$MERGED_AT" \
+            '{
+              event: "pull_request.merged",
+              repository: $repository,
+              base_branch: $base_branch,
+              head_branch: $head_branch,
+              pr_number: ($pr_number | tonumber),
+              pr_title: $pr_title,
+              pr_url: $pr_url,
+              merge_commit_sha: $merge_commit_sha,
+              head_sha: $head_sha,
+              merged_by: $merged_by,
+              merged_at: $merged_at
+            }')
+          # 不加 --retry-all-errors：401/403 属配置错误，重试无意义
+          http_code=$(curl --silent --show-error --max-time 60 \
+            --retry 3 --retry-delay 5 \
+            --output /tmp/qoderwake-response.json --write-out '%{http_code}' \
+            --request POST \
+            --header "Authorization: Bearer $QODERWAKE_API" \
+            --header 'Content-Type: application/json' \
+            --data "$payload" \
+            'https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_SOHWLGFI7X5N6AEDC2FEYQIP6CDAUAW5')
+          echo "HTTP $http_code"
+          cat /tmp/qoderwake-response.json
+          echo
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::QoderWake automation invoke failed with HTTP $http_code"
+            exit 1
+          fi
