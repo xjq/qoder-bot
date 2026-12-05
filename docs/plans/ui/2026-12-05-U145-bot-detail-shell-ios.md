@@ -34,7 +34,7 @@
 
 ## 前置依赖与冲突
 
-- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；必须先完成并批准 [C018 Managed Deployment 定时任务共享核心](../core/2026-12-05-C018-routine-lifecycle-core.md)，统一任务归属、字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；iOS 不用本地后台服务补位。
+- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；共享核心已由 [C018 Managed Deployment 定时任务共享核心（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md) 交付，统一任务归属、字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；iOS 不用本地后台服务补位。
 - 复用 [U144 Android](2026-12-05-U144-bot-detail-shell-android.md)一次实现的共享 RN UI/owner；本片不重复开发共用组件或业务逻辑，但须独立完成 iOS 原生导航、平台条件和真实环境验收。
 - [C145 对话创建](../core/2026-12-05-C145-routine-create-ios.md)仅作为已有任务来源衔接；对应端创建须遵守“仅对话直接创建”，本片不继承或复制确认卡、独立创建表单或详情新建入口。
 - A145 是可选组合能力，不阻塞 C018 的最近状态和管理验收；[HTTP 契约](../../api-contract.md)只覆盖服务器 BFF，不冒充移动 App 内业务接口。

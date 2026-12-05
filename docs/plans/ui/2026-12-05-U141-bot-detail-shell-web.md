@@ -34,7 +34,7 @@
 
 ## 前置依赖与冲突
 
-- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；必须先完成并批准 [C018 Managed Deployment 定时任务共享核心](../core/2026-12-05-C018-routine-lifecycle-core.md)，统一任务归属、列表／详情字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；本片不另造生命周期规则。
+- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；共享核心已由 [C018 Managed Deployment 定时任务共享核心（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md) 交付，统一任务归属、列表／详情字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；本片不另造生命周期规则。
 - Web 按现有 BFF 链路调用 C018，新增 HTTP 格式只引用并同步[唯一接口契约](../../api-contract.md)及独立 fixture，不在组件内解析原始云对象或自造端点、字段、错误码。
 - [C141 对话创建](../core/2026-12-05-C141-routine-create-web.md)仅作为已有任务的来源衔接；其对应端创建范围须遵守“仅对话直接创建”，本片不继承或复制确认卡、独立创建表单或任何详情新建入口。
 - A141 是可选的详情组合能力，不阻塞 C018 已提供的最近状态和生命周期管理；执行记录缺失时保持未知，不用聊天 idle 或本地时间推断。

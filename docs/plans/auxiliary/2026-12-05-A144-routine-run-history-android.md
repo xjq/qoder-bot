@@ -35,7 +35,7 @@ Managed Deployment Run 的云来源语义已验证；已有安装/启动记录�
 ## 前置依赖与冲突
 
 - 来源依赖[Managed Deployment 能力记录](../../features/2026-12-05-managed-deployment-capability.md)；按其中已验证的字段、分页、事件推导与归档后可读语义实现，不另造来源模型。
-- 任务创建、生命周期和详情管理归 [core/C018](../core/2026-12-05-C018-routine-lifecycle-core.md)与 [ui/U144](../ui/2026-12-05-U144-bot-detail-shell-android.md)；本项不重复管理逻辑，缺已有任务来源时不创建测试任务。
+- 任务创建、生命周期和详情管理归 [core/C018（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md)与 [ui/U144](../ui/2026-12-05-U144-bot-detail-shell-android.md)；本项不重复管理逻辑，缺已有任务来源时不创建测试任务。
 - 辅助页面扩展需另批开发，不继承旧 Android 授权或扩后台权限。
 - 原生操作、真实目标日志读取分别批准，敏感输出范围明确且不读旧缓存。
 

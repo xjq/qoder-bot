@@ -33,9 +33,9 @@
 ## 前置依赖与冲突
 
 - [Managed Deployment 能力记录](../../features/2026-12-05-managed-deployment-capability.md)已完成真实云取证：Managed 对话能力来自 Custom Tool，客户端执行 Deployment API，客户端退出后周期任务仍由云执行；该记录是能力证据，不是本端额外实施前置。
-- 核心实施前置仅为 [C018 共享实现](2026-12-05-C018-routine-lifecycle-core.md)：Agent 通过 Custom Tool 发起结构化创建调用，Windows 受信任业务层执行 QCA Managed Deployment API；C018 统一实现调用接收、本地在途防重与关联、未知结果只读核对及身份隔离，自然语言理解与追问由 Managed Agent 承担，桌面 renderer/owner 不复制这些规则。
+- 核心实施前置仅为 [C018 共享实现（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md)：Agent 通过 Custom Tool 发起结构化创建调用，Windows 受信任业务层执行 QCA Managed Deployment API；C018 统一实现调用接收、本地在途防重与关联、未知结果只读核对及身份隔离，自然语言理解与追问由 Managed Agent 承担，桌面 renderer/owner 不复制这些规则。
 - QCA Managed Deployment 创建不接收 `operationId` 或 `Idempotency-Key`；客户端操作 ID 只用于本地在途防重和回执关联，Custom Tool 事件 ID 可存 metadata 作关联，二者都不构成云端幂等。结果未知可只读查询，但不能保证 exactly-once，不得盲重试。
-- C018 未落实即阻塞本端实施；Forward 来源或本地计时器不能放行，不顺带新增保活、系统调度或后台权限。
+- C018 已落实并合入 master（见归档记录），本端实施不再受其阻塞；Forward 来源或本地计时器不能放行，不顺带新增保活、系统调度或后台权限。
 - 同时复用 C141 已实现的共用 renderer 对话交互；本片只新增桌面通用受限 IPC 与 owner 适配，供 C143 复用。获批后通过固定 IPC 消费共享创建语义与独立 Windows fixture；[HTTP 唯一契约](../../api-contract.md#L1-L11)仅作共享语义参考，不把 IPC 伪装为 BFF 或复制字段表。
 - 本片不授权开发、安装、真实创建或执行费用；真实云、Windows 设备、任务和周期另批，[项目指引](../../../AGENTS.md)继续适用。
 

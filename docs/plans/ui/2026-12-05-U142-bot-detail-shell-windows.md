@@ -34,7 +34,7 @@
 
 ## 前置依赖与冲突
 
-- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；必须先完成并批准 [C018 Managed Deployment 定时任务共享核心](../core/2026-12-05-C018-routine-lifecycle-core.md)，统一任务归属、字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；桌面不另造调度或本地补跑服务。
+- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；共享核心已由 [C018 Managed Deployment 定时任务共享核心（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md) 交付，统一任务归属、字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；桌面不另造调度或本地补跑服务。
 - 复用 [U141 Web](2026-12-05-U141-bot-detail-shell-web.md)交付的共享 renderer 详情组件；本片作为桌面首端只承担通用 IPC 与 owner 业务适配的一次实现，[U143 macOS](2026-12-05-U143-bot-detail-shell-macos.md)复用，不重复开发共享逻辑；窗口生命周期和原生验收仍分别完成。
 - 新增或扩展的任务 IPC 必须同步 preload 公开方法、主进程白名单、owner／参数／结果校验与脱敏，以及打包内共享核心和业务运行时产物；只开放列名的受限方法，不增加任意 invoke 通道、Node／文件／SQLite 直访或原始云对象透传。
 - [C142 对话创建](../core/2026-12-05-C142-routine-create-windows.md)仅作为已有任务来源衔接；对应端创建须遵守“仅对话直接创建”，本片不继承或复制确认卡、独立创建表单或详情新建入口。

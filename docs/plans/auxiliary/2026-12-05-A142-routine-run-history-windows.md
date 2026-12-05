@@ -35,7 +35,7 @@ Managed Deployment Run 的云来源语义已验证；已有桌面聊天不能替
 ## 前置依赖与冲突
 
 - 来源依赖[Managed Deployment 能力记录](../../features/2026-12-05-managed-deployment-capability.md)；按其中已验证的字段、分页、事件推导与归档后可读语义实现，不另造来源模型。
-- 任务创建、生命周期和详情管理归 [core/C018](../core/2026-12-05-C018-routine-lifecycle-core.md)与 [ui/U142](../ui/2026-12-05-U142-bot-detail-shell-windows.md)；本项仅提供执行记录，不能为测试创建或运行任务。
+- 任务创建、生命周期和详情管理归 [core/C018（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md)与 [ui/U142](../ui/2026-12-05-U142-bot-detail-shell-windows.md)；本项仅提供执行记录，不能为测试创建或运行任务。
 - 新 IPC 开发另批，保留来源/字段与公开数据裁剪，不透传原始日志。
 - Windows GUI 与真实目标日志只读访问另批，不使用既有凭据或真实缓存。
 

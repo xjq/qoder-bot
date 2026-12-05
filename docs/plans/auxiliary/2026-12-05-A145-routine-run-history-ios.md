@@ -35,7 +35,7 @@ Managed Deployment Run 的云来源语义已验证；共享源码不能替代本
 ## 前置依赖与冲突
 
 - 来源依赖[Managed Deployment 能力记录](../../features/2026-12-05-managed-deployment-capability.md)；按其中已验证的字段、分页、事件推导与归档后可读语义实现，不另造来源模型。
-- 任务创建、生命周期和详情管理归 [core/C018](../core/2026-12-05-C018-routine-lifecycle-core.md)与 [ui/U145](../ui/2026-12-05-U145-bot-detail-shell-ios.md)；本项只读执行记录，不设计调度或创建测试任务。
+- 任务创建、生命周期和详情管理归 [core/C018（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md)与 [ui/U145](../ui/2026-12-05-U145-bot-detail-shell-ios.md)；本项只读执行记录，不设计调度或创建测试任务。
 - iOS 独立运行条件先批准；本辅助扩展不包含平台部署或签名配置。
 - 开发、设备/签名与真实日志读取分别批准，不读现有安全存储或缓存。
 

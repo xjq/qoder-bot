@@ -34,7 +34,7 @@
 
 ## 前置依赖与冲突
 
-- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；必须先完成并批准 [C018 Managed Deployment 定时任务共享核心](../core/2026-12-05-C018-routine-lifecycle-core.md)，统一任务归属、字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；macOS 不用本地后台服务补位。
+- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；共享核心已由 [C018 Managed Deployment 定时任务共享核心（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md) 交付，统一任务归属、字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；macOS 不用本地后台服务补位。
 - 复用 U141 的共享 renderer 与 [U142 Windows](2026-12-05-U142-bot-detail-shell-windows.md)一次实现的通用 IPC/owner；本片不重复开发共用组件或业务逻辑，但不得以 Web 或 Windows 结果替代 macOS 验收。
 - 与 U142 同步同一套 preload 公开方法、主进程白名单、owner／参数／结果校验和脱敏，以及 macOS 打包内共享核心和业务运行时产物；不开放任意 invoke、Node／文件／SQLite 直访或原始云对象透传。
 - [C143 对话创建](../core/2026-12-05-C143-routine-create-macos.md)仅作为已有任务来源衔接；对应端创建须遵守“仅对话直接创建”，本片不继承或复制确认卡、独立创建表单或详情新建入口。

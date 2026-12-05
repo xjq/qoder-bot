@@ -33,9 +33,9 @@
 ## 前置依赖与冲突
 
 - [Managed Deployment 能力记录](../../features/2026-12-05-managed-deployment-capability.md)已完成真实云取证：Managed 对话能力来自 Custom Tool，客户端执行 Deployment API，客户端退出后周期任务仍由云执行；该记录是能力证据，不是本端额外实施前置。
-- 核心实施前置仅为 [C018 共享实现](2026-12-05-C018-routine-lifecycle-core.md)：Agent 通过 Custom Tool 发起结构化创建调用，Android App 内业务层执行 QCA Managed Deployment API；C018 统一实现调用接收、本地在途防重与关联、未知结果只读核对及身份隔离，自然语言理解与追问由 Managed Agent 承担，移动 RN UI/owner 不复制这些规则。
+- 核心实施前置仅为 [C018 共享实现（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md)：Agent 通过 Custom Tool 发起结构化创建调用，Android App 内业务层执行 QCA Managed Deployment API；C018 统一实现调用接收、本地在途防重与关联、未知结果只读核对及身份隔离，自然语言理解与追问由 Managed Agent 承担，移动 RN UI/owner 不复制这些规则。
 - QCA Managed Deployment 创建不接收 `operationId` 或 `Idempotency-Key`；客户端操作 ID 只用于本地在途防重和回执关联，Custom Tool 事件 ID 可存 metadata 作关联，二者都不构成云端幂等。结果未知可只读查询，但不能保证 exactly-once，不得盲重试。
-- C018 未落实即阻塞本端实施；Forward 或本地定时来源不能放行，不新增保活服务、后台权限或调度替代物。
+- C018 已落实并合入 master（见归档记录），本端实施不再受其阻塞；Forward 或本地定时来源不能放行，不新增保活服务、后台权限或调度替代物。
 - 获批后经 App 内 owner/业务层直连已证云能力并消费共享语义，使用独立 Android fixture；移动共用 RN UI/owner 只在本片实现一次，C145 复用。不经过 Web BFF 或电脑中转，[HTTP 唯一契约](../../api-contract.md#L1-L11)不作为 App 内传输协议或字段副本。
 - 本候选不授权开发、安装或真实任务费用；真实云、Android 设备、任务、周期及时区另批，[项目指引](../../../AGENTS.md)继续适用。
 

@@ -33,9 +33,9 @@
 ## 前置依赖与冲突
 
 - [Managed Deployment 能力记录](../../features/2026-12-05-managed-deployment-capability.md)已完成真实云取证：Managed 对话能力来自 Custom Tool，客户端执行 Deployment API，客户端退出后周期任务仍由云执行；该记录是能力证据，不是本端额外实施前置。
-- 核心实施前置仅为 [C018 共享实现](2026-12-05-C018-routine-lifecycle-core.md)：Agent 通过 Custom Tool 发起结构化创建调用，macOS 受信任业务层执行 QCA Managed Deployment API；C018 统一实现调用接收、本地在途防重与关联、未知结果只读核对及身份隔离，自然语言理解与追问由 Managed Agent 承担，桌面 renderer/owner 不复制这些规则。
+- 核心实施前置仅为 [C018 共享实现（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md)：Agent 通过 Custom Tool 发起结构化创建调用，macOS 受信任业务层执行 QCA Managed Deployment API；C018 统一实现调用接收、本地在途防重与关联、未知结果只读核对及身份隔离，自然语言理解与追问由 Managed Agent 承担，桌面 renderer/owner 不复制这些规则。
 - QCA Managed Deployment 创建不接收 `operationId` 或 `Idempotency-Key`；客户端操作 ID 只用于本地在途防重和回执关联，Custom Tool 事件 ID 可存 metadata 作关联，二者都不构成云端幂等。结果未知可只读查询，但不能保证 exactly-once，不得盲重试。
-- C018 未落实即阻塞本端实施；同时按既有复用关系使用 C141 交付的共用 renderer，以及 [C142 Windows 创建](2026-12-05-C142-routine-create-windows.md)交付的桌面通用受限 IPC 与 owner 适配，本片复用而不重复实现。仅有 Forward 能力或本地定时方案不能放行，不另造调度链路。
+- C018 已落实并合入 master（见归档记录），本端实施不再受其阻塞；同时按既有复用关系使用 C141 交付的共用 renderer，以及 [C142 Windows 创建](2026-12-05-C142-routine-create-windows.md)交付的桌面通用受限 IPC 与 owner 适配，本片复用而不重复实现。仅有 Forward 能力或本地定时方案不能放行，不另造调度链路。
 - 获批后经既有桌面受限 IPC 消费共享创建语义与独立 macOS fixture；[唯一 HTTP 契约](../../api-contract.md#L1-L11)只作共享语义参考，不维护 IPC 字段副本或回退 BFF。
 - 本候选不是开发、macOS 构建/签名/安装或费用批准；真实云、macOS 设备、周期、时区和任务另批，[项目指引](../../../AGENTS.md)不变。
 

@@ -34,7 +34,7 @@
 
 ## 前置依赖与冲突
 
-- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；必须先完成并批准 [C018 Managed Deployment 定时任务共享核心](../core/2026-12-05-C018-routine-lifecycle-core.md)，统一任务归属、字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；App 不另建本地调度或补跑机制。
+- 以 [QCA Deployment 管理能力记录](../../features/2026-12-05-managed-deployment-capability.md) 的实测语义为准；共享核心已由 [C018 Managed Deployment 定时任务共享核心（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md) 交付，统一任务归属、字段、同客户端同任务写入串行、保存后 updated_at／目标字段只读回读、跨端并发限制、启停、删除即归档及不可逆、未知结果只读核对和重新开启不补跑语义；App 不另建本地调度或补跑机制。
 - 本片承担 Android/iOS 共享 React Native 详情 UI 与 App 内 owner 业务适配的一次实现，[U145 iOS](2026-12-05-U145-bot-detail-shell-ios.md)复用；共享核心只实现一次，原生导航、生命周期和平台验收分别完成。
 - [C144 对话创建](../core/2026-12-05-C144-routine-create-android.md)仅作为已有任务来源衔接；对应端创建须遵守“仅对话直接创建”，本片不继承或复制确认卡、独立创建表单或详情新建入口。
 - A144 是可选组合能力，不阻塞 C018 的最近状态和管理验收；[HTTP 契约](../../api-contract.md)只覆盖服务器 BFF，不冒充移动 App 内业务接口。

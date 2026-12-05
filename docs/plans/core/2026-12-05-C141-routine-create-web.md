@@ -32,9 +32,9 @@
 ## 前置依赖与冲突
 
 - [Managed Deployment 能力记录](../../features/2026-12-05-managed-deployment-capability.md)已完成真实云取证：Managed 对话能力来自 Custom Tool，客户端执行 Deployment API，客户端退出后周期任务仍由云执行；该记录是能力证据，不是本端额外实施前置。
-- 核心实施前置仅为 [C018 共享实现](2026-12-05-C018-routine-lifecycle-core.md)：Agent 通过 Custom Tool 发起结构化创建调用，Web 经 BFF 执行 QCA Managed Deployment API；C018 统一实现调用接收、本地在途防重与关联、未知结果只读核对及身份隔离，自然语言理解与追问由 Managed Agent 承担，本片不复制 owner 或业务规则。
+- 核心实施前置仅为 [C018 共享实现（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md)：Agent 通过 Custom Tool 发起结构化创建调用，Web 经 BFF 执行 QCA Managed Deployment API；C018 统一实现调用接收、本地在途防重与关联、未知结果只读核对及身份隔离，自然语言理解与追问由 Managed Agent 承担，本片不复制 owner 或业务规则。
 - QCA Managed Deployment 创建不接收 `operationId` 或 `Idempotency-Key`；客户端操作 ID 只用于本地在途防重和回执关联，Custom Tool 事件 ID 可存 metadata 作关联，二者都不构成云端幂等。结果未知可只读查询，但不能保证 exactly-once，不得盲重试。
-- C018 未落实即阻塞本端实施；只有 Forward 调度或本地定时器时不能放行，不替代身份或常驻架构。
+- C018 已落实并合入 master（见归档记录），本端实施不再受其阻塞；只有 Forward 调度或本地定时器时不能放行，不替代身份或常驻架构。
 - 本端只经 Web BFF 消费共享创建语义；后续 HTTP 格式只引用并同步 [唯一契约](../../api-contract.md#L1-L11)及独立 fixture，不自造端点、字段或错误码。
 - 本候选不是开发或任务执行批准；真实云、目标任务、周期、时区及费用另批，权限与数据按 [项目指引](../../../AGENTS.md)执行。
 

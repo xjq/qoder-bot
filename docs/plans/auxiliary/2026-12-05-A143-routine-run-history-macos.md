@@ -35,7 +35,7 @@ Managed Deployment Run 的云来源语义已验证；Windows 运行或组件证�
 ## 前置依赖与冲突
 
 - 来源依赖[Managed Deployment 能力记录](../../features/2026-12-05-managed-deployment-capability.md)；按其中已验证的字段、分页、事件推导与归档后可读语义实现，不另造来源模型。
-- 任务创建、生命周期和详情管理归 [core/C018](../core/2026-12-05-C018-routine-lifecycle-core.md)与 [ui/U143](../ui/2026-12-05-U143-bot-detail-shell-macos.md)；本项仅提供执行记录，不创建任务或重复设计调度。
+- 任务创建、生命周期和详情管理归 [core/C018（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md)与 [ui/U143](../ui/2026-12-05-U143-bot-detail-shell-macos.md)；本项仅提供执行记录，不创建任务或重复设计调度。
 - 新 IPC 需另批；macOS 运行/签名条件须明确，不发明打包命令。
 - 真实只读任务日志读取另批，明确输出范围，不读旧 userData 或现有 PAT。
 

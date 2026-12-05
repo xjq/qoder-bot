@@ -35,7 +35,7 @@ Managed Deployment Run 的云来源语义已验证；本项组合 Run、Session 
 ## 前置依赖与冲突
 
 - 来源依赖[Managed Deployment 能力记录](../../features/2026-12-05-managed-deployment-capability.md)；按其中已验证的字段、分页、事件推导与归档后可读语义实现，不另造来源模型。
-- 任务创建、生命周期和详情管理归 [core/C018](../core/2026-12-05-C018-routine-lifecycle-core.md)与 [ui/U141](../ui/2026-12-05-U141-bot-detail-shell-web.md)；本项只提供执行记录，不复写管理操作，无已有任务来源时不为验证新建任务。
+- 任务创建、生命周期和详情管理归 [core/C018（已完成归档）](../../features/2026-12-05-routine-lifecycle-core.md)与 [ui/U141](../ui/2026-12-05-U141-bot-detail-shell-web.md)；本项只提供执行记录，不复写管理操作，无已有任务来源时不为验证新建任务。
 - 新 BFF 格式按[唯一契约:1–7](../../api-contract.md#L1-L7)同步，不猜端点、字段或状态码。
 - 开发与真实日志读取另批，明确任务、输出敏感范围；不执行收费任务。
 
