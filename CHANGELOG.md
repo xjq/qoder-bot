@@ -20,6 +20,17 @@
 
 ## 已提交
 
+### 2026-12-05 — QoderWake 工作流增加手动触发，取最新合入 master 的 PR
+
+- 经用户明确要求，`.github/workflows/qoderwake-invoke.yml` 增加 `workflow_dispatch`（无输入参数）；job 条件改为 `github.event_name == 'workflow_dispatch' || (merged == true && base.ref == 'master')`，原 PR 合并触发行为不变。
+- 权限增加 `pull-requests: read`；拆为两步：Resolve PR context 写出 context 与 payload 两个临时 JSON，Invoke automation 改用 `curl --data @payload`。仍不 checkout。
+- 手动触发路径：`gh pr list --state merged --base master --limit 50 --json …`（`GH_TOKEN` 用 GITHUB_TOKEN、`GH_REPO` 用 github.repository），再用 `jq 'sort_by(.mergedAt) | last'` 显式取合并时间最新的一条，不依赖 gh 返回顺序；映射为与真实合并完全一致的 11 字段 payload，`event` 仍为 `pull_request.merged`。无已合并 PR 时 `::error::` 退出 1。
+- 两条路径共用同一 payload 组装出口（`jq '{event: …} + .'`），避免 schema 分叉；`github.event_name` 也经 env 传入，两个 run 块内保持零 `${{ }}` 插值。
+- 验证：`npx js-yaml` 解析通过，on/permissions/if/两步结构核对无误；两个 run 块 `bash -n` 通过、`${{ }}` 插值均为 0；用本地 jq 子集/gh/curl stub（不发真实网络请求）跑六场景全部符合预期——PR 路径恶意标题配 200 退出 0、无注入产物、token 未进日志；dispatch 乱序三条 PR 正确选中 mergedAt 最新的 #9 且 11 字段逐字段一致、标题逐字保留；dispatch 空列表退出 1 报 No merged PR；缺 secret 退出 1；HTTP 500 退出 1。curl 方法/鉴权头/Content-Type/URL/`--data @` 文件与 gh 的 `--state merged --base master` 参数均核对通过。
+- 未验证：本机无真实 jq，payload 由 jq 子集 stub 生成（已自检 length、`-n --arg` 转义、`sort_by|last`、对象合并四种形态），真实 jq 输出未实跑；gh 与 curl 均为 stub，未发真实 GitHub/automation 请求；未执行任何真实 `workflow_dispatch`，因该操作会真实调用 automation 并可能产生费用或下游动作，需用户明确授权；端到端触发与接口是否接受该鉴权仍未验证。
+- 已知边界不变：fork PR 的 `pull_request` 事件不传 secrets；URL 中 `atk_` 标识随公开仓库可见。手动触发在任何分支上 dispatch 都取 master 的最新已合并 PR。
+- 本次用户明确要求按 CI 配置维护直接提交并推送 origin/master。
+
 ### 2026-12-05 — 新增 master PR 合并触发 QoderWake automation 的 GitHub Action
 
 - 经用户明确要求，新增 `.github/workflows/qoderwake-invoke.yml`：`on: pull_request: types: [closed]`，job 条件 `merged == true && base.ref == 'master'`，仅 PR 真正合入 master 时触发；关闭未合并或合入其它分支的 PR 不触发。
