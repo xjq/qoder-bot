@@ -88,7 +88,7 @@ describe('可信头像的真实原生 SVG 渲染', () => {
     const p = palette(dark);
     render(<ThemeContext.Provider value={{ dark, p }}><MessageList messages={[{ id: 'm', sessionId: 's', role: 'assistant', text: '主题文字', createdAt: '2026-11-28T00:00:00Z' }]} nextPage={null} onLoadOlder={() => {}} /></ThemeContext.Provider>);
     expect(screen.getByText('主题文字')).toHaveStyle({ color: dark ? '#f2f2f2' : '#141414', fontSize: 16, lineHeight: 24 });
-    expect(screen.getByTestId('bubble-m')).toHaveStyle({ backgroundColor: dark ? '#262626' : '#eeeeee', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 9 });
+    expect(screen.getByTestId('bubble-m')).toHaveStyle({ backgroundColor: dark ? '#262626' : '#EAF6EE', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 });
   });
 });
 
@@ -249,7 +249,7 @@ describe('Composer 由消费者决定发送结果', () => {
   test.each([0, 34])('安全区与触控布局 bottom=%s', bottom => {
     render(boundary(<Composer {...base} />, bottom));
     expect(screen.getByTestId('composer-safe-area')).toHaveStyle({ marginBottom: bottom || 10 });
-    expect(screen.getByTestId('composer-card')).toHaveStyle({ borderRadius: 18, marginHorizontal: 12, paddingHorizontal: 7.5, paddingVertical: 7.5 });
+    expect(screen.getByTestId('composer-card')).toHaveStyle({ borderRadius: 12, marginHorizontal: 12, paddingHorizontal: 7.5, paddingVertical: 7.5 });
     expect(screen.getByRole('button', { name: '发送' })).toHaveStyle({ width: 36, height: 36, borderRadius: 18 });
     expect(screen.getByRole('button', { name: '发送' })).toHaveProp('hitSlop', 6);
   });
@@ -286,9 +286,9 @@ describe('Composer 由消费者决定发送结果', () => {
     fireEvent.press(screen.getByRole('button', { name: '发送' }));
     expect(onSend).toHaveBeenCalledWith('文');
   });
-  test('单行输入保留原生 22 圆角', () => {
+  test('单行输入收敛为 12 卡片圆角', () => {
     render(boundary(<Composer {...base} draft="正文" />));
-    expect(screen.getByTestId('composer-card')).toHaveStyle({ borderRadius: 22 });
+    expect(screen.getByTestId('composer-card')).toHaveStyle({ borderRadius: 12 });
   });
   test('未知发送拒绝不清草稿、不泄露异常内容', async () => {
     render(boundary(<Composer {...base} onSend={async () => { throw new Error('secret-pat'); }} />));
@@ -306,7 +306,7 @@ describe('纯文本消息与只读 Bot 核对', () => {
     const older = jest.fn();
     render(<MessageList messages={messages} nextPage="opaque:cursor" onLoadOlder={older} />);
     expect(screen.getByText(text)).toHaveProp('selectable', true);
-    expect(screen.getByTestId('bubble-opaque:m')).toHaveStyle({ alignSelf: 'flex-end', paddingHorizontal: 14, paddingVertical: 9 });
+    expect(screen.getByTestId('bubble-opaque:m')).toHaveStyle({ alignSelf: 'flex-end', paddingHorizontal: 12, paddingVertical: 8 });
     fireEvent.press(screen.getByRole('button', { name: '加载更早消息' }));
     expect(older).toHaveBeenCalledWith('opaque:cursor');
   });

@@ -21,6 +21,7 @@ export function CreateBotScreen({ onCreate, onClose, canCreate, busy, error }: C
   const [avatar, setAvatar] = useState<Avatar>({ ...DEFAULT_AVATAR });
   const [locked, setLocked] = useState(false);
   const [unknown, setUnknown] = useState(false);
+  const [focused, setFocused] = useState(false);
   const submitted = useRef<{ name: string; avatar: Avatar; error: string | null; inFlight: boolean; acknowledged: boolean; sawBusy: boolean } | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -61,7 +62,8 @@ export function CreateBotScreen({ onCreate, onClose, canCreate, busy, error }: C
       <View style={styles.header}><Text style={[type.headerTitle, { color: p.ink }]}>创建 Bot</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={onClose} style={styles.close}><Text style={[type.rowName, { color: p.ink2 }]}>关闭</Text></Pressable></View>
       <TextInput accessibilityLabel="Bot 名字" value={name} onChangeText={setName} editable={!busy} placeholder="Bot 名字" placeholderTextColor={p.ink3}
-        style={[styles.input, { color: p.ink, backgroundColor: p.card, borderColor: p.line2 }]} />
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        style={[styles.input, { color: p.ink, backgroundColor: p.card, borderColor: focused ? p.accentText : p.line2 }]} />
       <View pointerEvents={busy ? 'none' : 'auto'} accessibilityElementsHidden={busy} importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}>
         <AvatarPicker value={avatar} onChange={value => { if (!busy) setAvatar(value); }} /></View>
       {oversized ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>Bot 名字须为 1–100 个字符</Text> : null}

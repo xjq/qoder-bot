@@ -17,6 +17,20 @@ const accentInk = (accent: string) =>
   (luminance(accent) + 0.05) ** 2 > 1.05 * (luminance(DARK_INK) + 0.05) ? DARK_INK : '#ffffff'
 const rgba = (hex: string, alpha: number) =>
   `rgba(${[1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16)).join(',')},${alpha})`
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+const scaleHex = (hex: string, factor: number) =>
+  `#${[1, 3, 5].map(index => Math.round(parseInt(hex.slice(index, index + 2), 16) * factor).toString(16).padStart(2, '0')).join('')}`
+// Accent as foreground text/links: in light mode darken until it reads on the
+// background (>=4.5:1); in dark mode the accent itself already contrasts.
+const readableAccent = (accent: string, bg: string, dark: boolean) => {
+  if (dark) return accent
+  let value = accent
+  for (let step = 0; step < 60 && contrast(value, bg) < 4.5; step++) value = scaleHex(value, 0.95)
+  return value
+}
 
 const inks = INKS as Record<string, string[]>
 
@@ -32,7 +46,7 @@ export interface Palette {
   bubble: string; sidebar: string; main: string; card: string
   line: string; line2: string; lineWeak: string
   hover: string; active: string
-  accent: string; accentInk: string
+  accent: string; accentInk: string; accentText: string; accentLine: string
   user: string; userInk: string
   tagBg: string; tagInk: string
   knob: string
@@ -48,9 +62,10 @@ export function palette(dark: boolean, themeId?: string, accent?: string): Palet
     ink: mode.text, ink2: rgba(mode.text, 0.6), ink3: rgba(mode.text, 0.36),
     bubble: mode.bubble, sidebar: mode.sidebar, main: mode.bg, card: mode.card,
     line: rgba(mode.text, 0.08), line2: rgba(mode.text, 0.15), lineWeak: rgba(mode.text, 0.1),
-    hover: dark ? 'rgba(160,160,160,.12)' : 'rgba(119,119,119,.09)',
-    active: dark ? 'rgba(160,160,160,.2)' : 'rgba(119,119,119,.17)',
+    hover: rgba(use, dark ? 0.16 : 0.1),
+    active: rgba(use, dark ? 0.24 : 0.18),
     accent: use, accentInk: accentInk(use),
+    accentText: readableAccent(use, mode.bg, dark), accentLine: rgba(use, 0.45),
     user: mode.user, userInk: mode.userText,
     tagBg: rgba(mode.text, dark ? 0.09 : 0.06), tagInk: rgba(mode.text, 0.58),
     knob: '#ffffff',
@@ -86,7 +101,7 @@ export const type = {
   caption: { fontSize: 12, lineHeight: 16, fontWeight: '400' as const },
 }
 
-export const radius = { tag: 4, item: 6, input: 8, row: 10, card: 12, option: 12, dialog: 16, bubble: 18, composer: 22, composerLong: 18, pill: 999 }
+export const radius = { tag: 4, item: 6, input: 8, row: 10, card: 12, option: 12, dialog: 16, bubble: 12, composer: 12, composerLong: 12, pill: 999 }
 
 // Shadow levels 0-4 from the standard, mapped to iOS shadow + subtle Android elevation.
 export const shadow = (level: 0 | 1 | 2 | 3 | 4, color = '#000') => {

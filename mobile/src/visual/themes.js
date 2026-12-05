@@ -2,8 +2,8 @@
 export const THEMES = {
   deepseek: {
     label: 'DeepSeek',
-    light: { bg: '#fcfcfc', sidebar: '#f7f7f7', bubble: '#eeeeee', card: '#ffffff', text: '#141414', user: '#070707', userText: '#fcfcfc', accent: '#4d6bfe' },
-    dark: { bg: '#141414', sidebar: '#1b1b1b', bubble: '#262626', card: '#1f1f1f', text: '#f2f2f2', user: '#f2f2f2', userText: '#141414', accent: '#5b7bff' },
+    light: { bg: '#fcfcfc', sidebar: '#F1FAF3', bubble: '#EAF6EE', card: '#ffffff', text: '#141414', user: '#070707', userText: '#fcfcfc', accent: '#8EE5A1' },
+    dark: { bg: '#141414', sidebar: '#1b1b1b', bubble: '#262626', card: '#1f1f1f', text: '#f2f2f2', user: '#f2f2f2', userText: '#141414', accent: '#8EE5A1' },
   },
   mono: {
     label: 'Mono',

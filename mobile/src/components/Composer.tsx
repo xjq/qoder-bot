@@ -24,6 +24,7 @@ export function Composer({ draft, onDraft, onSend, onCancel, ready, busy, cancel
   const [cancelUnknown, setCancelUnknown] = useState(false);
   const [locked, setLocked] = useState(false);
   const [stopLocked, setStopLocked] = useState(false);
+  const [focused, setFocused] = useState(false);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; sent.current = null; stopped.current = null; };
@@ -78,9 +79,10 @@ export function Composer({ draft, onDraft, onSend, onCancel, ready, busy, cancel
       {unknown ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger, textAlign: 'center', marginBottom: 4 }]}>发送结果未知，请核对记录后重试</Text> : null}
       {cancelUnknown ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger, textAlign: 'center', marginBottom: 4 }]}>打断结果待确认，请核对记录</Text> : null}
       {canceling || (stopLocked && !cancelUnknown) ? <Text style={[type.small, { color: p.ink2, textAlign: 'center', marginBottom: 4 }]}>正在打断</Text> : null}
-      <View testID="composer-card" style={[styles.card, { backgroundColor: p.card, borderRadius: multi ? radius.composerLong : radius.composer, borderColor: p.line2 }]}>
+      <View testID="composer-card" style={[styles.card, { backgroundColor: p.card, borderRadius: multi ? radius.composerLong : radius.composer, borderColor: focused ? p.accentText : p.accentLine }]}>
         <View style={styles.line}>
           <TextInput accessibilityLabel="消息" value={draft} onChangeText={value => { setUnknown(false); onDraft(value); }}
+            onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
             placeholder="输入消息" placeholderTextColor={p.ink3} multiline style={[styles.input, { color: p.ink }]} />
           {busy || canceling ? <Pressable accessibilityRole="button" accessibilityLabel="取消生成" accessibilityState={{ disabled: !canCancel }} disabled={!canCancel}
             onPress={cancel} hitSlop={6} style={[styles.send, { backgroundColor: p.accent, opacity: canCancel ? 1 : 0.35 }]}><StopIcon size={14} /></Pressable>

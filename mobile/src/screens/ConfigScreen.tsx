@@ -17,6 +17,7 @@ export function ConfigScreen({ onConnect, configured, onDisconnect, busy, error 
   const [pat, setPat] = useState('');
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
   const locked = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -55,7 +56,8 @@ export function ConfigScreen({ onConnect, configured, onDisconnect, busy, error 
       <TextInput accessibilityLabel="PAT" value={pat} onChangeText={value => { setPat(value); setFailure(null); }} secureTextEntry
         autoCapitalize="none" autoCorrect={false} autoComplete="off" textContentType="none" importantForAutofill="no"
         editable={!working} placeholder="输入 PAT" placeholderTextColor={p.ink3}
-        style={[styles.input, { color: p.ink, backgroundColor: p.card, borderColor: p.line2 }]} />
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        style={[styles.input, { color: p.ink, backgroundColor: p.card, borderColor: focused ? p.accentText : p.line2 }]} />
       <Pressable accessibilityRole="button" accessibilityLabel={configured ? '更新连接' : '验证并连接'} disabled={working || pat.trim() === ''} accessibilityState={{ disabled: working || pat.trim() === '' }}
         onPress={() => void connect()} style={[styles.button, { backgroundColor: p.accent, borderColor: p.accent, opacity: working || pat.trim() === '' ? 0.35 : 1 }]}>
         <Text style={[type.rowName, { color: p.accentInk }]}>{working ? '验证中…' : configured ? '更新连接' : '验证并连接'}</Text></Pressable>

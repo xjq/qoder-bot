@@ -99,7 +99,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.main }}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 8), borderColor: p.line }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回 Bot 列表" onPress={onBack} style={styles.back}>
-          <Text style={[type.rowName, { color: p.accent }]}>返回</Text>
+          <Text style={[type.rowName, { color: p.accentText }]}>返回</Text>
         </Pressable>
         <View style={styles.title}>
           <BotMark bot={bot} dark={dark} size={28} />
@@ -129,7 +129,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
                 <Text style={[type.rowName, { color: p.accentInk }]}>{starting ? '正在开始…' : '开始会话'}</Text>
               </Pressable>
               {cache?.stale ? <Pressable accessibilityRole="button" accessibilityLabel="重新读取" onPress={() => void load()}>
-                <Text style={[type.small, { color: p.accent }]}>重新读取</Text>
+                <Text style={[type.small, { color: p.accentText }]}>重新读取</Text>
               </Pressable> : null}
             </>
           )}
@@ -186,7 +186,7 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
         </Text>
         {state.error && state.connection !== 'ready' ? (
           <Pressable accessibilityRole="button" accessibilityLabel="同步历史与状态" onPress={chat.resync}>
-            <Text style={[type.caption, { color: p.accent }]}>同步历史与状态</Text>
+            <Text style={[type.caption, { color: p.accentText }]}>同步历史与状态</Text>
           </Pressable>
         ) : null}
       </View>

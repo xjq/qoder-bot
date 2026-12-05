@@ -260,7 +260,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
         <Text style={[type.largeTitle, { color: p.ink }]}>QoderBot</Text>
         <View style={styles.headerActions}>
           <Pressable accessibilityRole="button" accessibilityLabel="刷新 Bot 列表" onPress={() => refresh()} style={styles.headerButton}>
-            <Text style={[type.small, { color: p.accent }]}>刷新</Text>
+            <Text style={[type.small, { color: p.accentText }]}>刷新</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="连接设置" onPress={onOpenConfig} style={styles.headerButton}>
             <Text style={[type.small, { color: p.ink2 }]}>设置</Text>
@@ -280,7 +280,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
       ) : null}
       <Pressable accessibilityRole="button" accessibilityLabel="创建 Bot" onPress={() => { setCreateError(null); setShowCreate(true); }}
         style={[styles.create, { backgroundColor: p.card, borderColor: p.line2 }]}>
-        <Text style={[type.rowName, { color: p.accent }]}>＋ 创建 Bot</Text>
+        <Text style={[type.rowName, { color: p.accentText }]}>＋ 创建 Bot</Text>
       </Pressable>
     </View>
   );
@@ -295,8 +295,8 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           keyExtractor={item => item.id}
           stickySectionHeadersEnabled={false}
           ListHeaderComponent={header}
-          refreshControl={<RefreshControl refreshing={loading && bots.length === 0} onRefresh={() => refresh()} tintColor={p.ink2} />}
-          ListEmptyComponent={loading ? <ActivityIndicator style={{ marginTop: 32 }} color={p.ink2} />
+          refreshControl={<RefreshControl refreshing={loading && bots.length === 0} onRefresh={() => refresh()} tintColor={p.accentText} />}
+          ListEmptyComponent={loading ? <ActivityIndicator style={{ marginTop: 32 }} color={p.accentText} />
             : <Text style={[type.small, { color: p.ink3, textAlign: 'center', marginTop: 32 }]}>暂无 Bot</Text>}
           renderSectionHeader={({ section }) => <Text style={[type.caption, { color: p.ink3, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 }]}>{section.title}</Text>}
           renderItem={({ item }) => {
@@ -319,7 +319,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           }}
           onEndReachedThreshold={0.4}
           onEndReached={() => { if (!loading && nextPage) void load(nextPage, true); }}
-          ListFooterComponent={loading && bots.length > 0 ? <ActivityIndicator style={{ margin: 16 }} color={p.ink2} /> : undefined}
+          ListFooterComponent={loading && bots.length > 0 ? <ActivityIndicator style={{ margin: 16 }} color={p.accentText} /> : undefined}
         />
       )}
 
@@ -368,7 +368,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           ))}
           <Pressable accessibilityRole="button" accessibilityLabel="创建新分组" disabled={moveBusy} onPress={() => setGroupPrompt(true)}
             style={[styles.choice, { borderColor: p.line2, opacity: moveBusy ? 0.4 : 1 }]}>
-            <Text style={[type.rowName, { color: p.accent }]}>创建新分组…</Text>
+            <Text style={[type.rowName, { color: p.accentText }]}>创建新分组…</Text>
           </Pressable>
           {nextPage ? (
             <Pressable accessibilityRole="button" accessibilityLabel="加载更多分组" disabled={moveBusy || loading}
@@ -409,7 +409,7 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerActions: { flexDirection: 'row', gap: 4 },
   headerButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  create: { minHeight: 48, borderRadius: radius.row, borderWidth: 0.5, alignItems: 'center', justifyContent: 'center' },
+  create: { minHeight: 48, borderRadius: radius.card, borderWidth: 0.5, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.row, marginHorizontal: 8, marginVertical: 2 },
   select: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8 },
   more: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },

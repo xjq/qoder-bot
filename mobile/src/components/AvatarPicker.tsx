@@ -14,13 +14,13 @@ export function AvatarPicker({ value, onChange }: AvatarPickerProps) {
     <Text style={[type.small, { color: p.ink2 }]}>头像</Text>
     <View style={styles.grid}>{PICKER_SHAPES.map((shape: string) => <View key={shape} style={styles.cell}>
       <Pressable accessibilityRole="button" accessibilityLabel={`头像 ${shape}`} accessibilityState={{ selected: look.shape === shape }}
-        onPress={() => onChange({ ...look, shape })} style={[styles.option, { borderColor: look.shape === shape ? p.accent : 'transparent', backgroundColor: look.shape === shape ? p.active : p.card }]}>
+        onPress={() => onChange({ ...look, shape })} style={[styles.option, { borderColor: look.shape === shape ? p.accentText : 'transparent', backgroundColor: look.shape === shape ? p.active : p.card }]}>
         <Mark look={{ shape, color: look.color }} dark={dark} size={36} />
       </Pressable></View>)}</View>
     <Text style={[type.small, { color: p.ink2 }]}>颜色</Text>
     <View style={styles.grid}>{CHARACTER_COLORS.map((color: string) => <Pressable key={color} accessibilityRole="button" accessibilityLabel={`颜色 ${color}`}
       accessibilityState={{ selected: look.color === color }} onPress={() => onChange({ ...look, color })}
-      style={[styles.swatch, { borderColor: look.color === color ? p.accent : 'transparent' }]}>
+      style={[styles.swatch, { borderColor: look.color === color ? p.accentText : 'transparent' }]}>
       {color === 'aurora' ? <Mark look={{ shape: 'star', color }} dark={dark} size={28} /> : <View style={[styles.paint, { backgroundColor: inks[color][dark ? 1 : 0] }]} />}
     </Pressable>)}</View>
   </View>;

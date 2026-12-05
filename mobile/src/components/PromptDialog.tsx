@@ -19,6 +19,7 @@ export interface PromptDialogProps {
 export function PromptDialog({ visible, title, placeholder, initialValue = '', confirmLabel, busy, error, onConfirm, onCancel, extraActions = [] }: PromptDialogProps) {
   const { p } = useTheme();
   const [value, setValue] = useState(initialValue);
+  const [focused, setFocused] = useState(false);
   useEffect(() => { if (visible) setValue(initialValue); }, [visible, initialValue]);
   const trimmed = value.trim();
   return (
@@ -31,7 +32,8 @@ export function PromptDialog({ visible, title, placeholder, initialValue = '', c
       ]}>
       <TextInput accessibilityLabel={title} value={value} onChangeText={setValue} editable={!busy}
         placeholder={placeholder} placeholderTextColor={p.ink3} autoCapitalize="none" autoCorrect={false}
-        style={[styles.input, type.rowName, { color: p.ink, backgroundColor: p.main, borderColor: p.line2 }]} />
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        style={[styles.input, type.rowName, { color: p.ink, backgroundColor: p.main, borderColor: focused ? p.accentText : p.line2 }]} />
     </Dialog>
   );
 }

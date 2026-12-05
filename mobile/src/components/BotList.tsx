@@ -17,7 +17,7 @@ export function BotList({ bots, selectedId, onSelect, onCreate, onDelete, blocke
   const blocked = new Set(blockedIds);
   return <FlatList data={bots} keyExtractor={bot => bot.id} style={{ backgroundColor: p.sidebar }}
     ListHeaderComponent={<Pressable accessibilityRole="button" accessibilityLabel="创建 Bot" onPress={onCreate} style={styles.create}>
-      <PlusIcon color={p.accent} /><Text style={[type.rowName, { color: p.accent }]}>创建 Bot</Text></Pressable>}
+      <PlusIcon color={p.accentText} /><Text style={[type.rowName, { color: p.accentText }]}>创建 Bot</Text></Pressable>}
     ListEmptyComponent={<Text style={[type.small, { padding: 16, color: p.ink3 }]}>暂无 Bot</Text>}
     renderItem={({ item }) => {
       const readOnly = blocked.has(item.id);
