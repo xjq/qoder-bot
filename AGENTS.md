@@ -14,19 +14,54 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 ## rules
 
-- **需求与范围**：以本文件和 `docs/` 正式文档为依据，原交接文档与两份根级实施计划不再使用。按功能索引选读，不全量加载，不顺带扩展另一端或业务范围；政策与实现冲突时报告，不擅自改设计。本文件只维护总览、全局规则与索引，完整功能规则保留在对应文档。
-- **接口唯一来源**：[api-contract.md](docs/api-contract.md) 是 HTTP/SSE 契约唯一文档来源；改变请求、响应、错误码或事件格式时同步该契约、调用端与各端独立 fixture。其它文档引用而不维护副本，不用兼容分支掩盖不一致。
-- **功能文档**：`docs/features/` 文档使用 `YYYY-MM-DD-功能名.md` 日期前缀，正文开头注明日期；目标、行为、验收及实现定位按对应文档执行，不在根指引重复维护。已完成功能的实施计划（任务分解与检查点）也归档在 `docs/features/` 并在开头标注实施状态，不作为功能规则来源。
-- **运行时与依赖**：使用 Node.js 24 且至少 24.15，先确认 `node --version`，不修改系统运行时绕过检查；移动依赖不支持 Node 25，桌面打包要求主版本 24。各模块独立维护依赖与锁文件，只安装任务涉及模块，不假定根级 workspace 或统一脚本。
-- **前后端隔离**：Web 与当前桌面 UI 只访问既定 BFF，不直接调用 QCA、导入后端模块或读取 SQLite。目标桌面 UI 经受限 IPC、移动 UI 经 App 内业务入口访问受信任业务层，由该层访问 QCA、缓存和凭据，具体边界见跨平台架构文档；UI 仍不读取已保存 PAT 或直接操作 SQLite。消息按纯文本展示，头像只接受形状/颜色白名单，不执行云端 description 中的 HTML、SVG、CSS 或 URL；客户端独立运行不能由服务器版、电脑配对或 Relay 替代。
-- **凭据安全**：服务器版及当前独立 BFF 保留已批准的明文 PAT 存储，具体保存与删除按[凭据持久化](docs/features/2026-11-29-credential-storage.md)执行；客户端目标采用系统保护存储，适配与迁移按跨平台架构文档，不能据此自动读取/迁移用户数据或改变服务器策略。浏览器不存储或回填 PAT，响应、日志、Git、镜像不得泄露凭据。明文不是加密，系统保护也不保证备份安全擦除；调试不得记录 PAT、Authorization、请求正文或原始云异常。
-- **缓存与配置隔离**：缓存、恢复与断开按功能文档执行，不擅自改存储配置或安全权限，不以缓存确认云写成功或任务停止；配置切换必须隔离旧请求与回调，不能污染新凭据、数据库或视图。
-- **新功能隔离**：每个新功能开始开发前必须创建独立 Git worktree 和专属功能分支，在该 worktree 内实现与验证；不直接在 `master` 或其它功能工作区开发，不覆盖既有未提交改动。创建 worktree 不授权自动提交、合并或清理用户分支与工作区。
-- **合并批准**：开发与验证完成后提供变更说明和验证结果供用户审批；只有用户明确批准该功能合并后才能合入 `master`。批准开发或提交不等于批准合并，未经批准保持分支独立；合并批准也不自动授权推送或发布。
-- **提交与日志**：仅在用户明确要求时提交、推送或发布。每次 commit（含纯文档、功能分支及合并 commit）提交前同步更新根 [CHANGELOG.md](CHANGELOG.md)，记录实际日期、主题、主要变更与验证结果，并随同提交；新记录倒序排列，未运行/未验证如实注明，未提交区不冒充已提交或已发布。历史可附已知哈希，当次用日期和主题标识，不猜自身哈希，不为回填哈希追加提交或 amend。
-- **验证纪律**：按“失败测试 → 确认失败 → 最小实现 → 确认通过”推进，再运行受影响模块完整验证，不用测试数量代替需求覆盖。UI 修改须启动预览并实际操作，检查控制台与网络；单元测试、截图或安装包不能替代实际平台验收，Web 证据不能替代原生证据。设计目标、清单及历史记录不代表当前通过；缺少环境或授权时明确未验证，不降低三端完成标准。
-- **参考资产**：`DS-Bot/` 是独立参考仓库，不在其中开发或修改，不带入其 DSH、用户数据、配对或 Relay 链路。复用须保留适用 LICENSE/NOTICE、来源哈希和改动归属，不混入参考工作区未提交内容。
-- **生成产物**：不手改生成文件或打包副本，应修改源文件并重新生成；不更新目标截图掩盖还原差异。来源清单、生成命令和视觉细节见[Web 前端](docs/web.md#生成产物与视觉回归)；问题定位与证据入口见[服务器版](docs/server.md#定点验证与问题定位)、[Web 前端](docs/web.md#回归入口与证据定位)。修改上游调用时核对当前文档及本地测试，参考链接不代表本次重新验证云行为。
+### 规划
+
+[docs/plans/](docs/plans/) 是未来功能规划入口，不替代 `docs/features/` 的现行功能文档或唯一接口契约。
+
+| 分类 | 目录 | Issue 标签 |
+|---|---|---|
+| 核心功能 | [core](docs/plans/core/) | `core` |
+| 辅助功能 | [auxiliary](docs/plans/auxiliary/) | `auxiliary` |
+| 界面美化 | [ui](docs/plans/ui/) | `ui` |
+| 部署 | [deployment](docs/plans/deployment/) | `deployment` |
+
+1. **候选规划**：每个最小功能点一个带日期与稳定编号的文件；按共享业务、服务器 Web、Windows、macOS、Android、iOS 明确适用范围和依赖，不重复开发共享逻辑。逐项与现有正式文档、契约、代码及测试交叉核验，记录单一目标、不做范围、现状证据、冲突、独立验证及完成判定，区分新增、补齐、能力取证和仅待验收。
+2. **人工评审与 Issue**：评审确认范围、依赖、规则冲突及验收标准后，将该 plan 发布为 GitHub Issue，并同时打上与目录一致的分类标签（`gh issue create --label <分类标签>`）；在 plan 中记录对应 Issue 编号或链接，保留可追溯编号。未评审计划不直接发布；创建 Issue 仍须明确授权，评审或 Issue 发布不自动授权开发、提交、合并、推送或产品发布。
+3. **测试与归档**：该功能点约定的适用测试和验收完成后，先在 `docs/features/` 加入对应日期记录，保留原规划编号、Issue 关联、实际交付范围、行为与边界、实现定位，以及测试日期、环境、命令和结果。测试失败或必要验收未完成时保留 plan，不冒充完成；模拟、构建或其它端证据不能替代目标端验收。
+4. **移除已完成计划**：确认 features 记录完整后，从 `docs/plans/` 删除对应 plan，同步本文件索引及所有依赖引用，使链接指向 features 中的记录；不保留两份现行计划。归档如实注明合并、发布和剩余范围状态，测试完成或归档不等于已合并、已发布，也不授权自动关闭 Issue。
+
+### 设计
+
+1. **读取开放 Issue**：用 `gh issue list --state open` 取当前仓库的开放 Issue，逐条处理；不凭记忆、计划或历史记录代替 Issue 原文。
+2. **核对是否已实现**：按 Issue 描述逐项对照正式文档（`docs/features/`、唯一接口契约和各端开发说明）与对应源码、测试，记录可复核的路径和行号证据。证据不足以判定时按未实现处理并写明缺口，不凭印象标记重复。
+3. **已实现则标记重复**：把该 Issue 置为原生 `Duplicate` 状态并关联被重复的 Issue（`gh issue close <编号> --reason duplicate --duplicate-of <被重复 Issue 编号或 URL>`，等价于 `setIssueStatus` 传 `duplicateIssueId`），在评论中写明已实现的证据。重复状态必须指向被重复的 Issue；没有可指向对象或结论有争议时先回报，不擅自关闭，也不用标签代替原生状态。
+4. **未实现则完成设计**：按项目现行约束（共享核心与各端分层、唯一接口契约、既有功能规则）给出设计方案，写在该 Issue 的评论里，至少包含单一目标、范围与不做、现状证据、跨端与契约影响、待确认项和独立验证方式。
+5. **状态改为 Todo**：设计完成后把该 Issue 的 GitHub 原生状态设为 `Todo`：先读 `repository.planningStatuses` 取得当次 `Todo` 的 `id`，再用 `setIssueStatus(input:{issueId,statusId})` 设置，并读回 `issue.status.name` 确认。状态只用原生状态流转，不使用 Project，也不用标签代替状态；状态 ID 不写死。
+6. 本阶段只产出 Issue 评论与原生状态（`Duplicate` 或 `Todo`），不改仓库代码与正式文档，也不授权实施、提交、合并、推送或发布。
+
+### 实施
+
+1. **拉取待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `Todo` 的 Issue，逐条处理；不凭记忆或标签判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回设计阶段，不直接实现。
+2. **状态改为 In progress**：读当次 `planningStatuses` 取得 `In progress` 的 `id`，用 `setIssueStatus` 设置并读回 `status.name` 确认；不写死状态 ID，也不沿用旧值。
+3. **拉代码建分支**：在独立 git worktree 中基于最新默认分支创建专属功能分支（`git fetch` 后 `git worktree add <路径> -b <分支> origin/master`），或用 `gh issue develop <编号> --base master --name <分支> --checkout` 创建并原生关联分支；不在 `master` 或其他功能工作区直接开发。
+4. **按设计实现**：只实现该 Issue 设计评论确定的范围，不顺带扩展；共享逻辑在共享核心实现一次，接口变化同步唯一契约与各端独立 fixture。设计与现状冲突或有缺口时回到 Issue 讨论，不擅自改设计。
+5. **完成自测**：按[命令与运行边界](#命令与运行边界)运行受影响模块的测试与构建，覆盖设计评论中的独立验证项；失败先修复，未通过不提交，无法运行的验证如实标注未验证。
+6. **提交并推送**：每次 commit 前同步更新根 [CHANGELOG.md](CHANGELOG.md)，提交信息关联 Issue 编号，然后推送该分支到远端。
+7. **建 PR 并关联 Issue**：用 `gh pr create --base master --title … --body …` 创建 PR，正文用 `Refs #<编号>` 关联，不用 `Closes`/`Fixes`，避免合并时自动关闭 Issue。
+8. **状态改为 In review**：同样用 `setIssueStatus` 把该 Issue 的原生状态设为 `In review` 并读回确认。状态只在 Issue 上流转；PR 不单独标记（API 未暴露 PR 状态），评审状态以 GitHub 评审栏为准。
+9. 提交、推送、建 PR 与 Issue 状态流转由本阶段授权；合入 `master` 需用户明确批准，本阶段不合并、不发布、不关闭 Issue。
+
+### 测试
+
+1. **拉取待验收项**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `In review` 的 Issue，并取其关联 PR（分支由 `gh issue develop --list <编号>` 关联，或 PR 正文用 `Refs #<编号>` 关联）；Issue 与 PR 对不上时先回报，不猜测。
+2. **按设计验收**：逐条对照该 Issue 设计评论中的验收项与范围，在 PR 分支代码上验证；实现与设计不一致时先回报，不擅自改设计或扩大验收范围。
+3. **真实环境跑通**：按 Issue 涉及端分别在真实环境验证——服务器 Web 在实际浏览器操作并检查控制台与网络，Windows/macOS 在真实桌面窗口，Android/iOS 在真机或对应模拟器；缺环境或授权时如实标注未验证。单元测试、截图、构建产物或另一端证据不能替代目标端验收。
+4. **生成测试报告**：跑通后写测试报告并作为评论发到该 Issue（`gh issue comment <编号> --body-file <报告>`），包含验收项逐条结果、实际命令、环境与日期、未验证项；前端测试要截图留证，并在报告中写明截图的本地路径与取得方式。
+5. **截图不入库**：截图只保存在本地，不提交到代码库、不上传到评论、不外发第三方图床，也不使用未公开接口；需要时由人工查看或自行上传。
+6. **保留人工核验环境**：同时保留可供人工核验的环境或产物（Web 预览地址、桌面安装包、移动构建产物等），在报告中写明访问方式、所需授权与保留期限；部署到公网或生产需另行授权，不擅自部署。
+7. **人工确认通过**：用户明确确认可以合入主分支后，执行 `gh pr merge` 合入 `master`（合并策略由用户指定），PR 随合并关闭，再用 `setIssueStatus` 把该 Issue 原生状态设为 `Done` 并读回确认；该确认即合并授权，本阶段不自行决定合并。
+8. **人工不通过**：执行 `gh pr close` 关闭该 PR，把用户意见原文评论到 PR（`gh pr comment`），并用 `setIssueStatus` 把 Issue 原生状态退回 `Backlog`，等待重新设计；不删除分支、不改写用户意见。
+9. 无论通过与否，都在 Issue 记录人工结论；归档仍按规划阶段的“测试与归档”执行（先写 features 记录再移除 plan），本阶段不直接删除 plan、不发布。
 
 ## 命令与运行边界
 
@@ -55,12 +90,14 @@ qoder-bot/
 ├── compose.yaml            本地 Docker 联调配置
 ├── docs/
 │   ├── api-contract.md     唯一 HTTP/SSE 接口契约（服务器版 BFF）
+│   ├── qca-ref.md          QCA 与相关技术的公开参考依据
 │   ├── core.md             跨端共享业务核心实现与回归定位
 │   ├── server.md           服务器版 BFF 入口、凭据、部署与回归定位
 │   ├── web.md              Web 前端实现与历史验收证据
 │   ├── desktop.md          桌面端壳、IPC 与运行时
 │   ├── mobile.md           移动端 App 内业务层与原生适配
-│   └── features/           带日期前缀的功能需求、验收文档与已完成的实施计划
+│   ├── features/           带日期前缀的功能需求、验收文档与已完成的实施计划
+│   └── plans/              未来候选功能：core、auxiliary、ui、deployment
 ├── server/                 Node 本地 BFF、QCA 接入与 SQLite 存储
 │   ├── app.mjs             服务装配、配置恢复与请求上下文
 │   ├── server.mjs          监听与退出入口
@@ -117,12 +154,4 @@ qoder-bot/
 
 ## 参考依据
 
-以下为设计采用的公开资料入口，不代表本次重新验证云服务行为。
-
-- [QCA 认证](https://docs.qoder.com/zh/cloud-agents/api/conventions/authentication)
-- [Agent 创建](https://docs.qoder.com/cloud-agents/api/agents/create)、[模型目录](https://docs.qoder.com/cloud-agents/api/models/list)、[Agent 归档](https://docs.qoder.com/cloud-agents/api/agents/archive)
-- [分页](https://docs.qoder.com/zh/cloud-agents/api/conventions/pagination)、[Session 创建](https://docs.qoder.com/cloud-agents/api/sessions/create)、[历史事件](https://docs.qoder.com/zh/cloud-agents/api/sessions/events/list)
-- [SSE](https://docs.qoder.com/cloud-agents/api/sessions/events/stream)、[首次连接行为变更](https://docs.qoder.com/cloud-agents/sse-initial-connection-behavior-change)
-- [环境创建](https://docs.qoder.com/cloud-agents/api/environments/create)、[环境列表](https://docs.qoder.com/cloud-agents/api/environments/list)、[取消会话](https://docs.qoder.com/cloud-agents/api/sessions/cancel)
-- [Vite 代理](https://vite.dev/config/server-options.html#server-proxy)、[React effect cleanup](https://react.dev/reference/react/useEffect)、[Fetch 流](https://developer.mozilla.org/en-US/docs/Web/API/ReadableStreamDefaultReader/read)
-- [Express 错误处理](https://expressjs.com/en/guide/error-handling/)、[Express 5 迁移](https://expressjs.com/en/guide/migrating-5/)
+QCA 与相关技术的公开资料入口统一见 [qca-ref.md](docs/qca-ref.md)，引用不代表本次重新验证云服务行为。
