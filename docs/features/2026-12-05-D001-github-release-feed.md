@@ -3,7 +3,7 @@
 原规划编号：D001（docs/plans/deployment/2026-12-05-D001-github-release-feed.md，交付合入后按规划规则移除）。
 Issue：[#9](https://github.com/xjq/qoder-bot/issues/9)（两段式流水线）、[#22](https://github.com/xjq/qoder-bot/issues/22)（改为推送 tag 自动发布，移除人工审批门禁），均已关闭。
 PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实现，merge commit `fbff5ec`，2026-12-06T07:41:46Z，实施提交 `cb3421c`）；[#23](https://github.com/xjq/qoder-bot/pull/23)（tag 触发自动发布，merge commit `dde0d40`，2026-12-06T08:40:37Z，实施提交 `b5824c1`）。
-发布状态：用户批准 0.1.0 正式发布（2026-12-06）；真实 tag 验证结果见「测试与验收记录」。
+发布状态：用户批准 0.1.0 正式发布（2026-12-06）；[Release v0.1.0](https://github.com/xjq/qoder-bot/releases/tag/v0.1.0) 已发布并验证（见「测试与验收记录」）。
 
 ## 实际交付范围
 
@@ -26,7 +26,7 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 ## 实现定位
 
 - `.github/workflows/release.yml`：触发与格式门禁（:10-33）、版本一致性校验（:49-58）、构建与产物自检（:59-92）、publish 二次自检与发布（:107-138）、资产读回核对（:139-155）、Android 预留段（:157-161）。
-- `desktop/package.json`：build.publish 配置；`pack`/`dist` 脚本 `--publish never`。
+- `desktop/package.json`：build.publish 配置；`build.win.artifactName = QoderBot-Setup-${version}.${ext}`（URL 安全名，保证安装包/blockmap 与 `latest.yml` path 一致）；`pack`/`dist` 脚本 `--publish never`。
 - `desktop/test/release-config.test.mjs`：结构回归（publish 配置与 --publish never、push tags 触发、无 environment、`github.ref_name`、prerelease 推导、大小写敏感门禁、版本/sha512 自检与发布命令）。
 
 ## 测试与验收记录
@@ -35,7 +35,12 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 
 **PR #23 开发自测（2026-12-06，Linux）**：`npm --prefix desktop ci` + `test` **124 通过 / 0 失败**；定向 `release-config.test.mjs` 4/4；YAML 解析 + 结构断言（触发器/无 environment/权限最小化）通过；从 YAML 提取真实正则与 bash 推导片段做边界矩阵：12 格式案例 + 4 推导案例全过（含 `v0.1.x`、`-alpha.1`、大写后缀、缺 `.N` 等拒绝案例）。未验证（如实标注）：真实推 tag 的 4 项独立验证、pwsh 原生执行（以 Python re 等价验证）、actionlint（以 YAML 解析替代）。
 
-**真实 tag 验证（2026-12-06，v0.1.0 正式发布，用户批准）**：见下方补记。
+**真实 tag 验证（2026-12-06，v0.1.0 正式发布，用户批准）**：
+
+- 首次推送 v0.1.0（master `7a712e5`，run 47645791873）：build 在「latest.yml path ↔ 安装包文件名」一致性校验失败——electron-builder 默认 artifactName 含空格（`QoderBot Setup 0.1.0.exe`），`latest.yml` path 为 URL 安全名（`QoderBot-Setup-0.1.0.exe`）。门禁按设计拒发，未产生任何公开 Release。
+- 缺陷修复（master `d99caec`）：`desktop/package.json` 显式 `build.win.artifactName = QoderBot-Setup-${version}.${ext}`，使安装包、blockmap 与更新清单 path 一致（electron-updater GitHub feed 下载契约）；`release-config.test.mjs` 新增 artifactName URL 安全回归断言。验证：定向 4/4、`npm --prefix desktop ci` + `test` **124/124 通过**（Linux，Node v26.3.0，2026-12-06）。
+- 删除后重推 v0.1.0（run 47646125509）：build 1m53s + publish 16s 全绿；tag 格式/版本一致性/latest.yml sha512 自检、上传前二次自检、资产读回核对全部通过。
+- 发布结果核对：[Release v0.1.0](https://github.com/xjq/qoder-bot/releases/tag/v0.1.0) 正式版（非 draft/prerelease），资产 3 项：`QoderBot-Setup-0.1.0.exe`（约 121.9MB）、`.exe.blockmap`、`latest.yml`；`latest.yml` version=0.1.0、path 与资产名一致；`releases/latest` 返回 v0.1.0（prerelease=false）；exe 匿名下载 HTTP 200；Release 正文为用户向 changelog（读回与批准稿一致）。
 
 ## 未验证面与剩余范围
 
