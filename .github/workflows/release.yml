@@ -1,30 +1,21 @@
 name: Release
 
-# D001 两段式发布流水线（Issue #9）：
+# D001 两段式发布流水线（Issue #9；Issue #22 改为推送 tag 自动发布）：
+#   推送 v* tag 自动触发 build → publish，无人工审批门禁；
 #   build job 只构建并上传 workflow artifact，不接触任何 Release API；
-#   publish job 经 GitHub Environment `release-approval`（required reviewers）人工批准后
-#   才创建/挂载 GitHub Release 资产。无批准不产生任何公开 Release。
-# 前置：仓库管理员需在 Settings → Environments 创建 `release-approval` 并配置 required reviewers。
-# tag 规范 vX.Y.Z，须为已存在 tag，且与 desktop/package.json version 一致（build job 强制校验）。
+#   publish job 在 build 通过后自动创建/挂载 GitHub Release 资产。
+# tag 规范 vX.Y.Z 或 vX.Y.Z-rc.N / -beta.N（后缀推导为 prerelease），
+# 须与 desktop/package.json version 完全一致（build job 强制校验）。
 
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing release tag (vX.Y.Z)
-        required: true
-        type: string
-      prerelease:
-        description: Mark the release as prerelease
-        required: false
-        default: false
-        type: boolean
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.tag }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -36,14 +27,14 @@ jobs:
       - name: Validate tag format
         shell: pwsh
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ github.ref_name }}
         run: |
-          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') {
-            throw "tag must match vX.Y.Z, got: $env:TAG"
+          if ($env:TAG -cnotmatch '^v\d+\.\d+\.\d+(-rc\.\d+|-beta\.\d+)?$') {
+            throw "tag must match vX.Y.Z (optionally -rc.N or -beta.N), got: $env:TAG"
           }
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ github.ref_name }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -58,7 +49,7 @@ jobs:
       - name: Verify tag version matches desktop package version
         shell: pwsh
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ github.ref_name }}
         run: |
           $version = $env:TAG.Substring(1)
           $pkg = Get-Content desktop/package.json -Raw | ConvertFrom-Json
@@ -70,7 +61,7 @@ jobs:
       - name: Verify latest.yml against installer hash
         shell: pwsh
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ github.ref_name }}
         run: |
           $version = $env:TAG.Substring(1)
           $dist = 'desktop/dist-pack'
@@ -93,7 +84,7 @@ jobs:
       - name: Upload release assets as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: release-assets-${{ inputs.tag }}
+          name: release-assets-${{ github.ref_name }}
           path: |
             desktop/dist-pack/*.exe
             desktop/dist-pack/*.exe.blockmap
@@ -101,23 +92,22 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish GitHub Release (manual approval required)
+    name: Publish GitHub Release (auto on tag push)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: build
-    environment: release-approval
     permissions:
       contents: write
     steps:
       - name: Download release assets
         uses: actions/download-artifact@v4
         with:
-          name: release-assets-${{ inputs.tag }}
+          name: release-assets-${{ github.ref_name }}
           path: release-assets
       - name: Re-verify assets before upload
         shell: bash
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           cd release-assets
@@ -133,14 +123,15 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag }}
-          PRERELEASE: ${{ inputs.prerelease }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           cd release-assets
+          prerelease=false
+          case "$TAG" in *-rc.*|*-beta.*) prerelease=true ;; esac
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG")
-            if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+            if [ "$prerelease" = "true" ]; then args+=(--prerelease); fi
             gh "${args[@]}"
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
@@ -149,7 +140,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           cd release-assets
