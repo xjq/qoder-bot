@@ -48,19 +48,19 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 4. **按设计实现**：只实现该 Issue 设计评论确定的范围，不顺带扩展；共享逻辑在共享核心实现一次，接口变化同步唯一契约与各端独立 fixture。设计与现状冲突或有缺口时回到 Issue 讨论，不擅自改设计。
 5. **完成自测**：按[命令与运行边界](#命令与运行边界)运行受影响模块的测试与构建，覆盖设计评论中的独立验证项；失败先修复，未通过不提交，无法运行的验证如实标注未验证。
 6. **提交并推送**：提交信息关联 Issue 编号，然后推送该分支到远端；项目不维护变更日志，提交不写 CHANGELOG。
-7. **建 PR 并关联 Issue**：用 `gh pr create --base master --title … --body …` 创建 PR，正文用 `Refs #<编号>` 关联，不用 `Closes`/`Fixes`，避免合并时自动关闭 Issue。
+7. **建 PR 并关联 Issue**：用 `gh pr create --base master --title … --body …` 创建 PR，正文必须写 `Closes #<编号>`，使 PR 与 Issue 原生关联，并在 PR 合入默认分支时由 GitHub 自动关闭该 Issue；不用 `Refs`，也不手动关闭 Issue。
 8. **状态改为 In review**：同样用 `setIssueStatus` 把该 Issue 的原生状态设为 `In review` 并读回确认。状态只在 Issue 上流转；PR 不单独标记（API 未暴露 PR 状态），评审状态以 GitHub 评审栏为准。
-9. 提交、推送、建 PR 与 Issue 状态流转由本阶段授权；合入 `master` 需用户明确批准，本阶段不合并、不发布、不关闭 Issue。
+9. 提交、推送、建 PR 与 Issue 状态流转由本阶段授权；合入 `master` 需用户明确批准，本阶段不合并、不发布，也不手动关闭 Issue（合并后由 PR 正文的 `Closes #<编号>` 自动关闭）。
 
 ### 测试
 
-1. **拉取待验收项**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `In review` 的 Issue，并取其关联 PR（分支由 `gh issue develop --list <编号>` 关联，或 PR 正文用 `Refs #<编号>` 关联）；Issue 与 PR 对不上时先回报，不猜测。
+1. **拉取待验收项**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `In review` 的 Issue，并取其关联 PR（分支由 `gh issue develop --list <编号>` 关联，或 PR 正文用 `Closes #<编号>` 关联）；Issue 与 PR 对不上时先回报，不猜测。
 2. **按设计验收**：逐条对照该 Issue 设计评论中的验收项与范围，在 PR 分支代码上验证；实现与设计不一致时先回报，不擅自改设计或扩大验收范围。
 3. **真实环境跑通**：按 Issue 涉及端分别在真实环境验证——服务器 Web 在实际浏览器操作并检查控制台与网络，Windows/macOS 在真实桌面窗口，Android/iOS 在真机或对应模拟器；缺环境或授权时如实标注未验证。单元测试、截图、构建产物或另一端证据不能替代目标端验收。
 4. **生成测试报告**：跑通后写测试报告并作为评论发到该 Issue（`gh issue comment <编号> --body-file <报告>`），包含验收项逐条结果、实际命令、环境与日期、未验证项；前端测试要截图留证，并在报告中写明截图的本地路径与取得方式。
 5. **截图不入库**：截图只保存在本地，不提交到代码库、不上传到评论、不外发第三方图床，也不使用未公开接口；需要时由人工查看或自行上传。
 6. **保留人工核验环境**：同时保留可供人工核验的环境或产物（Web 预览地址、桌面安装包、移动构建产物等），在报告中写明访问方式、所需授权与保留期限；部署到公网或生产需另行授权，不擅自部署。
-7. **人工确认通过**：用户明确确认可以合入主分支后，执行 `gh pr merge` 合入 `master`（合并策略由用户指定），PR 随合并关闭，再用 `setIssueStatus` 把该 Issue 原生状态设为 `Done` 并读回确认；该确认即合并授权，本阶段不自行决定合并。
+7. **人工确认通过**：用户明确确认可以合入主分支后，执行 `gh pr merge` 合入 `master`（合并策略由用户指定），PR 随合并关闭，Issue 由 PR 正文的 `Closes #<编号>` 自动关闭；随后仍用 `setIssueStatus` 把该 Issue 原生状态设为 `Done` 并读回确认（原生规划状态与 Issue 关闭状态相互独立）；该确认即合并授权，本阶段不自行决定合并。
 8. **人工不通过**：执行 `gh pr close` 关闭该 PR，把用户意见原文评论到 PR（`gh pr comment`），并用 `setIssueStatus` 把 Issue 原生状态退回 `Backlog`，等待重新设计；不删除分支、不改写用户意见。
 9. 无论通过与否，都在 Issue 记录人工结论；归档仍按规划阶段的“测试与归档”执行（先写 features 记录再移除 plan），本阶段不直接删除 plan、不发布。
 
