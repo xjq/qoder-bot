@@ -1,20 +1,26 @@
 import { AppError } from '../../server/errors.mjs';
 
 // Trust anchor (reviewed 2026-12-05): pinned GitHub repo + HTTPS + latest.yml sha512.
-// Redirect targets stay inside the approved GitHub asset hosts; anything else fails closed.
-const REQUEST_HOSTS = new Set(['github.com', 'api.github.com', 'objects.githubusercontent.com']);
-const REDIRECT_HOSTS = new Set(['api.github.com', 'objects.githubusercontent.com']);
+// github.com navigation redirects (releases/latest → releases/tag) and the release-assets
+// delivery host belong to the pinned-repo flow; anything else fails closed.
+const REQUEST_HOSTS = new Set(['github.com', 'api.github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
+const REDIRECT_HOSTS = new Set(['github.com', 'api.github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 const UPDATE_METHODS = new Set(['getUpdateState', 'checkForUpdates', 'installUpdate']);
 
 function hostOf(value) {
-  try { return new URL(value).hostname; } catch { return ''; }
+  // URL.hostname keeps IPv6 brackets ([::1]); strip them so loopback matching is uniform.
+  try { return new URL(value).hostname.replace(/^\[|\]$/g, ''); } catch { return ''; }
 }
 
 // Only a sanitized code leaves the main process; raw messages may carry signed URLs or paths.
 function errorCodeFor(error, phase) {
-  const text = String(error?.message ?? error ?? '');
-  if (/sha512|checksum/i.test(text)) return 'UPDATE_CHECKSUM_MISMATCH';
-  if (/latest\.yml|yaml|update info|parse/i.test(text)) return 'UPDATE_FEED_INVALID';
+  if (error?.code === 'ERR_CHECKSUM_MISMATCH') return 'UPDATE_CHECKSUM_MISMATCH';
+  if (error?.code === 'ERR_UPDATER_INVALID_RELEASE_FEED' || error?.code === 'ERR_UPDATER_LATEST_VERSION_NOT_FOUND') return 'UPDATE_FEED_INVALID';
+  // Feed errors embed the full release notes XML (which may mention sha512); classify on the first line only.
+  const firstLine = String(error?.message ?? error ?? '').split('\n')[0];
+  if (/sha512|checksum/i.test(firstLine)) return 'UPDATE_CHECKSUM_MISMATCH';
+  if (/latest\.yml|yaml|update info|parse/i.test(firstLine)) return 'UPDATE_FEED_INVALID';
   if (phase === 'downloading' || phase === 'available') return 'UPDATE_DOWNLOAD_FAILED';
   return 'UPDATE_CHECK_FAILED';
 }
@@ -27,6 +33,10 @@ export function createUpdateManager({ updater = null, session = null, showDialog
   let asking = false;
   let feedInvalid = false;
   const bound = [];
+  // Per-instance runtime copies: a valid dev loopback feed exempts only its own host here,
+  // never the shared constants and never in packaged builds.
+  const requestHosts = new Set(REQUEST_HOSTS);
+  const redirectHosts = new Set(REDIRECT_HOSTS);
 
   function setState(patch) {
     state = { ...state, ...patch };
@@ -48,10 +58,14 @@ export function createUpdateManager({ updater = null, session = null, showDialog
     if (!isPackaged && typeof env.QODERBOT_UPDATE_FEED === 'string' && env.QODERBOT_UPDATE_FEED) {
       let url = null;
       try { url = new URL(env.QODERBOT_UPDATE_FEED); } catch { /* handled below */ }
-      if (url && ['http:', 'https:'].includes(url.protocol)) {
+      const feedHost = url ? hostOf(url.href) : '';
+      // Loopback-only (R3): a remote dev feed would widen the trust anchor, so reject it up front.
+      if (url && ['http:', 'https:'].includes(url.protocol) && LOOPBACK_HOSTS.has(feedHost)) {
         // Unpackaged checks are skipped unless forced (isUpdaterActive = isPackaged || forceDevUpdateConfig).
         updater.forceDevUpdateConfig = true;
         updater.setFeedURL({ provider: 'generic', url: url.href });
+        requestHosts.add(feedHost);
+        redirectHosts.add(feedHost);
       }
       else feedInvalid = true;
     }
@@ -76,10 +90,10 @@ export function createUpdateManager({ updater = null, session = null, showDialog
   }
   if (session?.webRequest) {
     session.webRequest.onBeforeRequest((details, callback) => {
-      callback({ cancel: blocked || !REQUEST_HOSTS.has(hostOf(details?.url)) });
+      callback({ cancel: blocked || !requestHosts.has(hostOf(details?.url)) });
     });
     session.webRequest.onBeforeRedirect(details => {
-      if (disposed || REDIRECT_HOSTS.has(hostOf(details?.redirectURL))) return;
+      if (disposed || redirectHosts.has(hostOf(details?.redirectURL))) return;
       blocked = true;
       fail('UPDATE_REDIRECT_BLOCKED');
     });
@@ -119,7 +133,11 @@ export function createUpdateManager({ updater = null, session = null, showDialog
       // An inactive updater resolves null without emitting events; surface it instead of hanging in checking.
       const result = await updater.checkForUpdates();
       if (result == null && state.state === 'checking') fail('UPDATE_UNAVAILABLE');
-    } catch (error) { fail(errorCodeFor(error, 'checking')); }
+    } catch (error) {
+      // Same sticky rule as the error listener: a guard block must never be relabeled by the rejection.
+      if (blocked || state.errorCode === 'UPDATE_REDIRECT_BLOCKED') fail('UPDATE_REDIRECT_BLOCKED');
+      else fail(errorCodeFor(error, 'checking'));
+    }
     return getState();
   }
   function getState() {

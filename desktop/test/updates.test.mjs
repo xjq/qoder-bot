@@ -222,3 +222,127 @@ test('execute only accepts the three fixed update methods', async t => {
   assert.throws(() => f.manager.execute('quitAndInstall'), { code: 'INVALID_INPUT' });
   assert.equal(f.manager.execute('getUpdateState').state, 'idle');
 });
+
+test('github.com same-domain navigation redirects and the release-assets delivery host pass the guard', async t => {
+  const f = setup(t);
+  const checking = f.manager.check();
+  // allowPrerelease=false: releases/latest 302s to the same-domain releases/tag page.
+  f.session.listeners.redirect({ redirectURL: 'https://github.com/xjq/qoder-bot/releases/tag/v0.2.0' });
+  assert.equal(f.manager.getState().state, 'checking');
+  assert.deepEqual(await requestThrough(f.session, 'https://github.com/xjq/qoder-bot/releases/latest'), { cancel: false });
+  // GitHub serves latest.yml/blockmap/exe through the release-assets delivery host.
+  f.session.listeners.redirect({ redirectURL: 'https://release-assets.githubusercontent.com/asset/latest.yml' });
+  assert.equal(f.manager.getState().state, 'checking');
+  assert.deepEqual(await requestThrough(f.session, 'https://release-assets.githubusercontent.com/asset/latest.yml'), { cancel: false });
+  assert.deepEqual(await requestThrough(f.session, 'https://github.com/xjq/qoder-bot/releases/download/v0.2.0/latest.yml'), { cancel: false });
+  await checking;
+});
+
+test('lookalike and unknown hosts still fail closed after whitelist widening', async t => {
+  const f = setup(t);
+  await f.manager.check();
+  for (const url of [
+    'https://release-assets.githubusercontent.com.evil.example/asset',
+    'https://evilgithub.com/xjq/qoder-bot/releases/latest',
+    'https://objects.githubusercontent.com.evil.example/asset',
+    'https://github.com.evil.example/xjq/qoder-bot/releases/tag/v0.2.0',
+  ]) {
+    assert.deepEqual(await requestThrough(f.session, url), { cancel: true }, url);
+  }
+  f.session.listeners.redirect({ redirectURL: 'https://github.com.evil.example/tag' });
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_REDIRECT_BLOCKED');
+  assert.deepEqual(await requestThrough(f.session, 'https://github.com/xjq/qoder-bot/releases/latest'), { cancel: true });
+});
+
+test('feed parse errors embedding release notes XML with sha512 text are not misclassified as checksum mismatch', async t => {
+  const f = setup(t);
+  await f.manager.check();
+  const xml = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><content>发布说明：sha512 双重校验 SYNTHETIC_NOTES</content></entry></feed>';
+  const error = new Error(`Cannot parse releases feed: Error: request blocked,\nXML:\n${xml}`);
+  error.code = 'ERR_UPDATER_INVALID_RELEASE_FEED';
+  f.updater.emit('error', error);
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_FEED_INVALID');
+  assert.equal(JSON.stringify(f.manager.getState()).includes('SYNTHETIC'), false);
+});
+
+test('structured updater error codes take precedence over opaque message text', async t => {
+  const f = setup(t);
+  await f.manager.check();
+  const checksum = new Error('SYNTHETIC_OPAQUE_DETAIL');
+  checksum.code = 'ERR_CHECKSUM_MISMATCH';
+  f.updater.emit('error', checksum);
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_CHECKSUM_MISMATCH');
+  assert.equal(JSON.stringify(f.manager.getState()).includes('SYNTHETIC'), false);
+  await f.manager.check();
+  const noRelease = new Error('Unable to find latest version on GitHub (SYNTHETIC_URL), please ensure a production release exists');
+  noRelease.code = 'ERR_UPDATER_LATEST_VERSION_NOT_FOUND';
+  f.updater.emit('error', noRelease);
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_FEED_INVALID');
+});
+
+test('text fallback matches only the first line and keeps phase rules for downloads', async t => {
+  const f = setup(t);
+  await f.manager.check();
+  f.updater.emit('error', new Error('net::ERR_BLOCKED_BY_CLIENT\nXML:\n<content>sha512 双重校验</content>'));
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_CHECK_FAILED');
+  await f.manager.check();
+  f.updater.emit('error', new Error('Cannot parse update info file latest.yml: SYNTHETIC_DETAIL\nXML:\n<content>sha512</content>'));
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_FEED_INVALID');
+  await f.manager.check();
+  f.updater.emit('update-available', { version: '0.2.0' });
+  f.updater.emit('download-progress', { percent: 10 });
+  f.updater.emit('error', new Error('aborted SYNTHETIC_SOCKET_DETAIL'));
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_DOWNLOAD_FAILED');
+});
+
+test('check() catch preserves the redirect-blocked sticky signal instead of overwriting it', async t => {
+  const f = setup(t);
+  let rejectCheck;
+  f.updater.checkForUpdates = () => { f.updater.calls.push('check'); return new Promise((_, reject) => { rejectCheck = reject; }); };
+  const checking = f.manager.check();
+  f.session.listeners.redirect({ redirectURL: 'https://evil.example/asset' });
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_REDIRECT_BLOCKED');
+  rejectCheck(new Error('aborted SYNTHETIC_DETAIL'));
+  const state = await checking;
+  assert.equal(state.errorCode, 'UPDATE_REDIRECT_BLOCKED');
+  assert.equal(JSON.stringify(state).includes('SYNTHETIC'), false);
+  const again = f.manager.check();
+  f.session.listeners.redirect({ redirectURL: 'https://evil.example/asset' });
+  rejectCheck(new Error('sha512 checksum mismatch SYNTHETIC_DETAIL'));
+  assert.equal((await again).errorCode, 'UPDATE_REDIRECT_BLOCKED');
+});
+
+test('dev loopback feed hosts are exempted at runtime for unpackaged builds only', async t => {
+  for (const host of ['127.0.0.1:9000', 'localhost:9000', '[::1]:9000']) {
+    const f = setup(t, { env: { QODERBOT_UPDATE_FEED: `http://${host}/feed` }, isPackaged: false });
+    assert.deepEqual(f.updater.feed, { provider: 'generic', url: `http://${host}/feed` });
+    assert.deepEqual(await requestThrough(f.session, `http://${host}/feed/latest.yml`), { cancel: false }, host);
+    f.session.listeners.redirect({ redirectURL: `http://${host}/feed/app.exe` });
+    assert.equal(f.manager.getState().errorCode, null);
+    // Only the feed host is exempt: a 302 to an outside host still fails closed.
+    f.session.listeners.redirect({ redirectURL: 'https://evil.example/asset' });
+    assert.equal(f.manager.getState().errorCode, 'UPDATE_REDIRECT_BLOCKED');
+    assert.deepEqual(await requestThrough(f.session, `http://${host}/feed/latest.yml`), { cancel: true }, host);
+    f.manager.dispose();
+  }
+});
+
+test('non-loopback dev feed overrides are rejected before any request and grant no exemption', async t => {
+  for (const feed of ['http://192.168.1.5:9000/feed', 'https://updates.example.com/feed']) {
+    const f = setup(t, { env: { QODERBOT_UPDATE_FEED: feed }, isPackaged: false });
+    assert.equal(f.updater.feed, undefined, feed);
+    assert.equal(f.updater.forceDevUpdateConfig, undefined, feed);
+    const state = await f.manager.check();
+    assert.equal(state.errorCode, 'UPDATE_FEED_INVALID', feed);
+    assert.deepEqual(f.updater.calls, [], feed);
+    assert.deepEqual(await requestThrough(f.session, `${feed}/latest.yml`), { cancel: true }, feed);
+    f.manager.dispose();
+  }
+});
+
+test('packaged builds never exempt loopback hosts even with a dev feed env', async t => {
+  const f = setup(t, { env: { QODERBOT_UPDATE_FEED: 'http://127.0.0.1:9000/feed' }, isPackaged: true });
+  assert.equal(f.updater.feed, undefined);
+  assert.deepEqual(await requestThrough(f.session, 'http://127.0.0.1:9000/feed/latest.yml'), { cancel: true });
+  assert.deepEqual(await requestThrough(f.session, 'https://github.com/xjq/qoder-bot/releases/latest'), { cancel: false });
+});
