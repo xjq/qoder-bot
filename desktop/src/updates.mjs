@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AppError } from '../../server/errors.mjs';
 
 // Trust anchor (reviewed 2026-12-05): pinned GitHub repo + HTTPS + latest.yml sha512.
@@ -17,6 +20,8 @@ function hostOf(value) {
 function errorCodeFor(error, phase) {
   if (error?.code === 'ERR_CHECKSUM_MISMATCH') return 'UPDATE_CHECKSUM_MISMATCH';
   if (error?.code === 'ERR_UPDATER_INVALID_RELEASE_FEED' || error?.code === 'ERR_UPDATER_LATEST_VERSION_NOT_FOUND') return 'UPDATE_FEED_INVALID';
+  // A missing on-disk update config is a feed availability failure, not a download failure.
+  if (error?.code === 'ENOENT') return 'UPDATE_FEED_INVALID';
   // Feed errors embed the full release notes XML (which may mention sha512); classify on the first line only.
   const firstLine = String(error?.message ?? error ?? '').split('\n')[0];
   if (/sha512|checksum/i.test(firstLine)) return 'UPDATE_CHECKSUM_MISMATCH';
@@ -32,6 +37,7 @@ export function createUpdateManager({ updater = null, session = null, showDialog
   let disposed = false;
   let asking = false;
   let feedInvalid = false;
+  let devConfigDir = null;
   const bound = [];
   // Per-instance runtime copies: a valid dev loopback feed exempts only its own host here,
   // never the shared constants and never in packaged builds.
@@ -61,11 +67,23 @@ export function createUpdateManager({ updater = null, session = null, showDialog
       const feedHost = url ? hostOf(url.href) : '';
       // Loopback-only (R3): a remote dev feed would widen the trust anchor, so reject it up front.
       if (url && ['http:', 'https:'].includes(url.protocol) && LOOPBACK_HOSTS.has(feedHost)) {
-        // Unpackaged checks are skipped unless forced (isUpdaterActive = isPackaged || forceDevUpdateConfig).
-        updater.forceDevUpdateConfig = true;
-        updater.setFeedURL({ provider: 'generic', url: url.href });
-        requestHosts.add(feedHost);
-        redirectHosts.add(feedHost);
+        try {
+          // D7: the download phase reads configOnDisk from disk (AppUpdater.js:545→482), which
+          // setFeedURL never populates; provide a dev-only fixture outside the source tree.
+          devConfigDir = mkdtempSync(join(tmpdir(), 'qoderbot-update-dev-'));
+          const configPath = join(devConfigDir, 'dev-app-update.yml');
+          writeFileSync(configPath, `provider: generic\nurl: ${JSON.stringify(url.href)}\nupdaterCacheDirName: qoderbot-dev-updater\n`, 'utf8');
+          // The public setter resets clientPromise, so it must run before setFeedURL.
+          updater.updateConfigPath = configPath;
+          // Unpackaged checks are skipped unless forced (isUpdaterActive = isPackaged || forceDevUpdateConfig).
+          updater.forceDevUpdateConfig = true;
+          updater.setFeedURL({ provider: 'generic', url: url.href });
+          requestHosts.add(feedHost);
+          redirectHosts.add(feedHost);
+        } catch {
+          // Fail closed: an unusable dev config must never fall back to an unapproved source.
+          feedInvalid = true;
+        }
       }
       else feedInvalid = true;
     }
@@ -158,6 +176,10 @@ export function createUpdateManager({ updater = null, session = null, showDialog
       bound.length = 0;
       session?.webRequest?.onBeforeRequest(null);
       session?.webRequest?.onBeforeRedirect(null);
+      if (devConfigDir) {
+        try { rmSync(devConfigDir, { recursive: true, force: true }); } catch { /* best-effort temp cleanup */ }
+        devConfigDir = null;
+      }
     },
   };
 }

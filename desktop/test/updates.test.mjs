@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { createUpdateManager } from '../src/updates.mjs';
 
 const pause = () => new Promise(resolve => setImmediate(resolve));
@@ -10,6 +12,13 @@ function updaterFixture() {
   updater.checkForUpdates = async () => { updater.calls.push('check'); return { updateInfo: { version: '0.2.0' } }; };
   updater.quitAndInstall = (...args) => { updater.calls.push(['install', ...args]); };
   updater.setFeedURL = feed => { updater.feed = feed; };
+  // Mirror AppUpdater.js:73-77: the public setter resets clientPromise (here: feed) and configOnDisk.
+  let configPath = null;
+  Object.defineProperty(updater, 'updateConfigPath', {
+    configurable: true,
+    get: () => configPath,
+    set: value => { configPath = value; updater.feed = undefined; },
+  });
   return updater;
 }
 function sessionFixture() {
@@ -345,4 +354,73 @@ test('packaged builds never exempt loopback hosts even with a dev feed env', asy
   assert.equal(f.updater.feed, undefined);
   assert.deepEqual(await requestThrough(f.session, 'http://127.0.0.1:9000/feed/latest.yml'), { cancel: true });
   assert.deepEqual(await requestThrough(f.session, 'https://github.com/xjq/qoder-bot/releases/latest'), { cancel: false });
+});
+
+test('dev feed override provides an on-disk config fixture for the download phase (D7)', async t => {
+  const f = setup(t, { env: { QODERBOT_UPDATE_FEED: 'http://127.0.0.1:9000/feed' }, isPackaged: false });
+  // The download phase (getOrCreateDownloadHelper) reads configOnDisk from disk, not clientPromise.
+  assert.equal(typeof f.updater.updateConfigPath, 'string');
+  assert.ok(existsSync(f.updater.updateConfigPath));
+  const yaml = readFileSync(f.updater.updateConfigPath, 'utf8');
+  assert.match(yaml, /^provider: generic$/m);
+  assert.match(yaml, /^url: "http:\/\/127\.0\.0\.1:9000\/feed"$/m);
+  assert.match(yaml, /^updaterCacheDirName: qoderbot-dev-updater$/m);
+  // The fixture setter clears feed (clientPromise reset), so setFeedURL must run after the injection.
+  assert.deepEqual(f.updater.feed, { provider: 'generic', url: 'http://127.0.0.1:9000/feed' });
+  assert.equal(f.updater.forceDevUpdateConfig, true);
+});
+
+test('packaged and invalid dev overrides never write a config fixture or touch updateConfigPath', async t => {
+  for (const overrides of [
+    { env: { QODERBOT_UPDATE_FEED: 'http://127.0.0.1:9000/feed' }, isPackaged: true },
+    { env: { QODERBOT_UPDATE_FEED: 'http://192.168.1.5:9000/feed' }, isPackaged: false },
+    { env: { QODERBOT_UPDATE_FEED: 'file:///etc/passwd' }, isPackaged: false },
+    {},
+  ]) {
+    const f = setup(t, overrides);
+    assert.equal(f.updater.updateConfigPath, null, JSON.stringify(overrides));
+    f.manager.dispose();
+  }
+});
+
+test('a failing config fixture injection fails closed with UPDATE_FEED_INVALID and no requests', async t => {
+  const updater = updaterFixture();
+  Object.defineProperty(updater, 'updateConfigPath', {
+    configurable: true,
+    set() { throw new Error('EACCES SYNTHETIC_WRITE_FAILURE'); },
+  });
+  const session = sessionFixture();
+  const manager = createUpdateManager({
+    updater, session, currentVersion: '0.1.0', platform: 'win32',
+    showDialog: async () => 1,
+    env: { QODERBOT_UPDATE_FEED: 'http://127.0.0.1:9000/feed' }, isPackaged: false,
+  });
+  t.after(() => manager.dispose());
+  const state = await manager.check();
+  assert.equal(state.errorCode, 'UPDATE_FEED_INVALID');
+  assert.equal(JSON.stringify(state).includes('SYNTHETIC'), false);
+  assert.deepEqual(updater.calls, []);
+  assert.equal(updater.feed, undefined);
+  // No runtime exemption is granted on the failure path.
+  assert.deepEqual(await requestThrough(session, 'http://127.0.0.1:9000/feed/latest.yml'), { cancel: true });
+});
+
+test('structured ENOENT errors map to UPDATE_FEED_INVALID instead of a download failure', async t => {
+  const f = setup(t);
+  await f.manager.check();
+  f.updater.emit('update-available', { version: '0.2.0' });
+  const missing = new Error("ENOENT: no such file or directory, open 'SYNTHETIC_PATH/dev-app-update.yml'");
+  missing.code = 'ENOENT';
+  f.updater.emit('error', missing);
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_FEED_INVALID');
+  assert.equal(JSON.stringify(f.manager.getState()).includes('SYNTHETIC'), false);
+});
+
+test('dispose removes the temporary dev config fixture directory', async t => {
+  const f = setup(t, { env: { QODERBOT_UPDATE_FEED: 'http://127.0.0.1:9000/feed' }, isPackaged: false });
+  const configPath = f.updater.updateConfigPath;
+  assert.ok(existsSync(configPath));
+  f.manager.dispose();
+  assert.equal(existsSync(configPath), false);
+  assert.equal(existsSync(dirname(configPath)), false);
 });
