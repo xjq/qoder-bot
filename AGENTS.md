@@ -47,7 +47,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 3. **拉代码建分支**：在独立 git worktree 中基于最新默认分支创建专属功能分支（`git fetch` 后 `git worktree add <路径> -b <分支> origin/master`），或用 `gh issue develop <编号> --base master --name <分支> --checkout` 创建并原生关联分支；不在 `master` 或其他功能工作区直接开发。分支名必须与规划分类对应：前缀取该 Issue 分类标签对应的规划目录名（`core/`、`auxiliary/`、`ui/`、`deployment/`），其后依次为规划编号（小写，如 `u161`、`d001`）与简短描述，即 `<分类>/<规划编号>-<简短描述>`（例：`ui/u161-mint-theme-web`、`deployment/d001-github-release-feed`）；没有对应 plan 编号时用 Issue 编号（例：`auxiliary/issue17-hide-menubar`）。分类标签缺失或与规划目录不一致时先回报，不自行选前缀。
 4. **按设计实现**：只实现该 Issue 设计评论确定的范围，不顺带扩展；共享逻辑在共享核心实现一次，接口变化同步唯一契约与各端独立 fixture。设计与现状冲突或有缺口时回到 Issue 讨论，不擅自改设计。
 5. **完成自测**：按[命令与运行边界](#命令与运行边界)运行受影响模块的测试与构建，覆盖设计评论中的独立验证项；失败先修复，未通过不提交，无法运行的验证如实标注未验证。
-6. **提交并推送**：提交信息关联 Issue 编号，然后推送该分支到远端；项目不维护变更日志，提交不写 CHANGELOG。
+6. **提交并推送**：提交信息关联 Issue 编号，然后推送该分支到远端；普通功能提交不写 CHANGELOG。根目录 `CHANGELOG.md` 为用户向变更日志，仅在每次发版（推送 `v*` tag 发布 GitHub Release）时更新，新增版本条目与对应 Release 正文保持一致。
 7. **建 PR 并关联 Issue**：用 `gh pr create --base master --title … --body …` 创建 PR，正文必须写 `Closes #<编号>`，使 PR 与 Issue 原生关联，并在 PR 合入默认分支时由 GitHub 自动关闭该 Issue；不用 `Refs`，也不手动关闭 Issue。
 8. **状态改为 In review**：同样用 `setIssueStatus` 把该 Issue 的原生状态设为 `In review` 并读回确认。状态只在 Issue 上流转；PR 不单独标记（API 未暴露 PR 状态），评审状态以 GitHub 评审栏为准。
 9. 提交、推送、建 PR 与 Issue 状态流转由本阶段授权；合入 `master` 需用户明确批准，本阶段不合并、不发布，也不手动关闭 Issue（合并后由 PR 正文的 `Closes #<编号>` 自动关闭）。
@@ -87,6 +87,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 ```text
 qoder-bot/
 ├── AGENTS.md               项目总览、rules、命令与功能索引
+├── CHANGELOG.md            用户向变更日志，每次发版时更新
 ├── compose.yaml            本地 Docker 联调配置
 ├── docs/
 │   ├── api-contract.md     唯一 HTTP/SSE 接口契约（服务器版 BFF）
