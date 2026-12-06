@@ -44,23 +44,23 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 1. **拉取待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `Todo` 的 Issue，逐条处理；不凭记忆或标签判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回设计阶段，不直接实现。
 2. **状态改为 In progress**：读当次 `planningStatuses` 取得 `In progress` 的 `id`，用 `setIssueStatus` 设置并读回 `status.name` 确认；不写死状态 ID，也不沿用旧值。
-3. **拉代码建分支**：在独立 git worktree 中基于最新默认分支创建专属功能分支（`git fetch` 后 `git worktree add <路径> -b <分支> origin/master`），或用 `gh issue develop <编号> --base master --name <分支> --checkout` 创建并原生关联分支；不在 `master` 或其他功能工作区直接开发。
+3. **拉代码建分支**：在独立 git worktree 中基于最新默认分支创建专属功能分支（`git fetch` 后 `git worktree add <路径> -b <分支> origin/master`），或用 `gh issue develop <编号> --base master --name <分支> --checkout` 创建并原生关联分支；不在 `master` 或其他功能工作区直接开发。分支名必须与规划分类对应：前缀取该 Issue 分类标签对应的规划目录名（`core/`、`auxiliary/`、`ui/`、`deployment/`），其后依次为规划编号（小写，如 `u161`、`d001`）与简短描述，即 `<分类>/<规划编号>-<简短描述>`（例：`ui/u161-mint-theme-web`、`deployment/d001-github-release-feed`）；没有对应 plan 编号时用 Issue 编号（例：`auxiliary/issue17-hide-menubar`）。分类标签缺失或与规划目录不一致时先回报，不自行选前缀。
 4. **按设计实现**：只实现该 Issue 设计评论确定的范围，不顺带扩展；共享逻辑在共享核心实现一次，接口变化同步唯一契约与各端独立 fixture。设计与现状冲突或有缺口时回到 Issue 讨论，不擅自改设计。
 5. **完成自测**：按[命令与运行边界](#命令与运行边界)运行受影响模块的测试与构建，覆盖设计评论中的独立验证项；失败先修复，未通过不提交，无法运行的验证如实标注未验证。
-6. **提交并推送**：提交信息关联 Issue 编号，然后推送该分支到远端；项目不维护变更日志，提交不写 CHANGELOG。
-7. **建 PR 并关联 Issue**：用 `gh pr create --base master --title … --body …` 创建 PR，正文用 `Refs #<编号>` 关联，不用 `Closes`/`Fixes`，避免合并时自动关闭 Issue。
+6. **提交并推送**：提交信息关联 Issue 编号，然后推送该分支到远端；普通功能提交不写 CHANGELOG。根目录 `CHANGELOG.md` 为用户向变更日志，仅在每次发版（推送 `v*` tag 发布 GitHub Release）时更新，新增版本条目与对应 Release 正文保持一致。
+7. **建 PR 并关联 Issue**：用 `gh pr create --base master --title … --body …` 创建 PR，正文必须写 `Closes #<编号>`，使 PR 与 Issue 原生关联，并在 PR 合入默认分支时由 GitHub 自动关闭该 Issue；不用 `Refs`，也不手动关闭 Issue。
 8. **状态改为 In review**：同样用 `setIssueStatus` 把该 Issue 的原生状态设为 `In review` 并读回确认。状态只在 Issue 上流转；PR 不单独标记（API 未暴露 PR 状态），评审状态以 GitHub 评审栏为准。
-9. 提交、推送、建 PR 与 Issue 状态流转由本阶段授权；合入 `master` 需用户明确批准，本阶段不合并、不发布、不关闭 Issue。
+9. 提交、推送、建 PR 与 Issue 状态流转由本阶段授权；合入 `master` 需用户明确批准，本阶段不合并、不发布，也不手动关闭 Issue（合并后由 PR 正文的 `Closes #<编号>` 自动关闭）。
 
 ### 测试
 
-1. **拉取待验收项**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `In review` 的 Issue，并取其关联 PR（分支由 `gh issue develop --list <编号>` 关联，或 PR 正文用 `Refs #<编号>` 关联）；Issue 与 PR 对不上时先回报，不猜测。
+1. **拉取待验收项**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `In review` 的 Issue，并取其关联 PR（分支由 `gh issue develop --list <编号>` 关联，或 PR 正文用 `Closes #<编号>` 关联）；Issue 与 PR 对不上时先回报，不猜测。
 2. **按设计验收**：逐条对照该 Issue 设计评论中的验收项与范围，在 PR 分支代码上验证；实现与设计不一致时先回报，不擅自改设计或扩大验收范围。
 3. **真实环境跑通**：按 Issue 涉及端分别在真实环境验证——服务器 Web 在实际浏览器操作并检查控制台与网络，Windows/macOS 在真实桌面窗口，Android/iOS 在真机或对应模拟器；缺环境或授权时如实标注未验证。单元测试、截图、构建产物或另一端证据不能替代目标端验收。
 4. **生成测试报告**：跑通后写测试报告并作为评论发到该 Issue（`gh issue comment <编号> --body-file <报告>`），包含验收项逐条结果、实际命令、环境与日期、未验证项；前端测试要截图留证，并在报告中写明截图的本地路径与取得方式。
 5. **截图不入库**：截图只保存在本地，不提交到代码库、不上传到评论、不外发第三方图床，也不使用未公开接口；需要时由人工查看或自行上传。
 6. **保留人工核验环境**：同时保留可供人工核验的环境或产物（Web 预览地址、桌面安装包、移动构建产物等），在报告中写明访问方式、所需授权与保留期限；部署到公网或生产需另行授权，不擅自部署。
-7. **人工确认通过**：用户明确确认可以合入主分支后，执行 `gh pr merge` 合入 `master`（合并策略由用户指定），PR 随合并关闭，再用 `setIssueStatus` 把该 Issue 原生状态设为 `Done` 并读回确认；该确认即合并授权，本阶段不自行决定合并。
+7. **人工确认通过**：用户明确确认可以合入主分支后，执行 `gh pr merge` 合入 `master`（合并策略由用户指定），PR 随合并关闭，Issue 由 PR 正文的 `Closes #<编号>` 自动关闭；随后仍用 `setIssueStatus` 把该 Issue 原生状态设为 `Done` 并读回确认（原生规划状态与 Issue 关闭状态相互独立）；该确认即合并授权，本阶段不自行决定合并。
 8. **人工不通过**：执行 `gh pr close` 关闭该 PR，把用户意见原文评论到 PR（`gh pr comment`），并用 `setIssueStatus` 把 Issue 原生状态退回 `Backlog`，等待重新设计；不删除分支、不改写用户意见。
 9. 无论通过与否，都在 Issue 记录人工结论；归档仍按规划阶段的“测试与归档”执行（先写 features 记录再移除 plan），本阶段不直接删除 plan、不发布。
 
@@ -87,6 +87,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 ```text
 qoder-bot/
 ├── AGENTS.md               项目总览、rules、命令与功能索引
+├── CHANGELOG.md            用户向变更日志，每次发版时更新
 ├── compose.yaml            本地 Docker 联调配置
 ├── docs/
 │   ├── api-contract.md     唯一 HTTP/SSE 接口契约（服务器版 BFF）
@@ -153,6 +154,7 @@ qoder-bot/
 | 本地运行与 Docker | 代理、SSE、server-only 缓存卷及部署验收 | [2026-11-29-local-docker.md](docs/features/2026-11-29-local-docker.md) |
 | Managed Deployment 能力证据 | Custom Tool 对话创建、cron 生命周期、归档删除、Run+Session 执行状态及实测限制；产品接入见下行 C018 归档记录 | [2026-12-05-managed-deployment-capability.md](docs/features/2026-12-05-managed-deployment-capability.md) |
 | Managed Deployment 定时任务共享核心 | C018 已交付并合入 master：Custom Tool 结构化创建、读取/修改/启停/归档、本地防重与未知核对；五端 UI（C141–C145/U141–U145）与执行记录（A141–A145）仍为候选 | [2026-12-05-routine-lifecycle-core.md](docs/features/2026-12-05-routine-lifecycle-core.md) |
+| GitHub Release 发布流水线 | D001 已交付并合入 master：推送合规 v* tag 自动构建 Windows 资产并发布 Release（含 latest.yml 更新 feed）；Android 资产段待 D405，应用内更新待 D204 | [2026-12-05-D001-github-release-feed.md](docs/features/2026-12-05-D001-github-release-feed.md) |
 
 ## 参考依据
 

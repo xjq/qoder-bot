@@ -1,0 +1,56 @@
+# 2026-12-05 D001 GitHub Release 发布流水线归档
+
+原规划编号：D001（docs/plans/deployment/2026-12-05-D001-github-release-feed.md，交付合入后按规划规则移除）。
+Issue：[#9](https://github.com/xjq/qoder-bot/issues/9)（两段式流水线）、[#22](https://github.com/xjq/qoder-bot/issues/22)（改为推送 tag 自动发布，移除人工审批门禁），均已关闭。
+PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实现，merge commit `fbff5ec`，2026-12-06T07:41:46Z，实施提交 `cb3421c`）；[#23](https://github.com/xjq/qoder-bot/pull/23)（tag 触发自动发布，merge commit `dde0d40`，2026-12-06T08:40:37Z，实施提交 `b5824c1`）。
+发布状态：用户批准 0.1.0 正式发布（2026-12-06）；[Release v0.1.0](https://github.com/xjq/qoder-bot/releases/tag/v0.1.0) 已发布并验证（见「测试与验收记录」）。
+
+## 实际交付范围
+
+建立「推送合规 `v*` tag → CI 构建 Windows 资产 → 自动创建/挂载 GitHub Release」的发布流水线，作为可信更新源（GitHub Releases）的资产供给：
+
+- **触发与格式门禁**：`on: push: tags: ['v*']`；tag 须匹配 `^v\d+\.\d+\.\d+(-rc\.\d+|-beta\.\d+)?$`（大小写敏感），且与 `desktop/package.json` version 精确一致（预发布 tag 要求 version 含相同后缀）；不合规或不一致 tag 在 build 首段失败，不产生任何公开 Release。
+- **两段式结构**：build job（windows-latest，`contents: read`）构建 NSIS exe + blockmap + `latest.yml`，自检 exe 唯一、`latest.yml` version/path/sha512 与实际 exe 哈希一致后仅上传 workflow artifact，不接触 Release API；publish job（ubuntu-latest，`needs: build`，`contents: write`）下载 artifact、上传前二次 sha512/version 自检，`gh release create --verify-tag` + `gh release upload --clobber`，读回资产清单核对。
+- **自动发布（Issue #22）**：移除 `workflow_dispatch`/inputs 与 `environment: release-approval` 人工门禁；prerelease 由 tag 后缀推导（`-rc.N`/`-beta.N` → prerelease，纯 `vX.Y.Z` → 正式版）；同 tag 补发通道为删除后重推（`--clobber` 覆盖上传）。
+- **桌面 publish 配置**：`desktop/package.json` build.publish = `{provider: github, owner: xjq, repo: qoder-bot}`；`pack`/`dist` 保持 `--publish never`，构建生成 `latest.yml` 但绝不自行上传。
+- **并发与权限**：`concurrency: release-<tag>`、`cancel-in-progress: false`；workflow 级 `contents: read`，仅 publish 提升 write。
+- **Android 资产段**：仅注释预留（schema 冻结 `{versionCode, url, sha256}`），依赖 D405 签名段；测试签名 APK 不得进入本流水线。
+
+## 行为与边界
+
+- 发布授权由推送合规 `v*` tag 表达；任何可推送 `v*` tag 的主体都能产出公开 Release 并成为客户端更新源。tag 保护 ruleset 未创建（仓库治理变更，留待所有者决策）。
+- 不做 macOS/iOS/Linux 资产；不建自建更新服务器；不改 `windows-package.yml`/`android-package.yml`/`qoderwake-invoke.yml` 语义。
+- 应用内自动更新（electron-updater 接入）属 D204，未实施；本流水线只供给更新 feed（`latest.yml`）。
+- 归档不等于已发布；每次实际发布以真实 tag 推送为准。
+
+## 实现定位
+
+- `.github/workflows/release.yml`：触发与格式门禁（:10-33）、版本一致性校验（:49-58）、构建与产物自检（:59-92）、publish 二次自检与发布（:107-138）、资产读回核对（:139-155）、Android 预留段（:157-161）。
+- `desktop/package.json`：build.publish 配置；`build.win.artifactName = QoderBot-Setup-${version}.${ext}`（URL 安全名，保证安装包/blockmap 与 `latest.yml` path 一致）；`pack`/`dist` 脚本 `--publish never`。
+- `desktop/test/release-config.test.mjs`：结构回归（publish 配置与 --publish never、push tags 触发、无 environment、`github.ref_name`、prerelease 推导、大小写敏感门禁、版本/sha512 自检与发布命令）。
+
+## 测试与验收记录
+
+**PR #12 开发自测（2026-12-06，Linux）**：`npm --prefix desktop ci` + `test` 123 通过 / 0 失败；`npm --prefix desktop run build` 通过；YAML 解析与结构断言通过；publish 段真实 bash 自检脚本合成夹具 happy exit=0、sha512/version 不匹配 exit=1 拒发；`electron-builder --win zip --publish never` 本地打包成功（publish 配置被接受、不触发上传）。未验证：windows-latest CI dry-run（本地缺 wine）、真实发布门禁（当时仍为人工批准模型）。
+
+**PR #23 开发自测（2026-12-06，Linux）**：`npm --prefix desktop ci` + `test` **124 通过 / 0 失败**；定向 `release-config.test.mjs` 4/4；YAML 解析 + 结构断言（触发器/无 environment/权限最小化）通过；从 YAML 提取真实正则与 bash 推导片段做边界矩阵：12 格式案例 + 4 推导案例全过（含 `v0.1.x`、`-alpha.1`、大写后缀、缺 `.N` 等拒绝案例）。未验证（如实标注）：真实推 tag 的 4 项独立验证、pwsh 原生执行（以 Python re 等价验证）、actionlint（以 YAML 解析替代）。
+
+**真实 tag 验证（2026-12-06，v0.1.0 正式发布，用户批准）**：
+
+- 首次推送 v0.1.0（master `7a712e5`，run 47645791873）：build 在「latest.yml path ↔ 安装包文件名」一致性校验失败——electron-builder 默认 artifactName 含空格（`QoderBot Setup 0.1.0.exe`），`latest.yml` path 为 URL 安全名（`QoderBot-Setup-0.1.0.exe`）。门禁按设计拒发，未产生任何公开 Release。
+- 缺陷修复（master `d99caec`）：`desktop/package.json` 显式 `build.win.artifactName = QoderBot-Setup-${version}.${ext}`，使安装包、blockmap 与更新清单 path 一致（electron-updater GitHub feed 下载契约）；`release-config.test.mjs` 新增 artifactName URL 安全回归断言。验证：定向 4/4、`npm --prefix desktop ci` + `test` **124/124 通过**（Linux，Node v26.3.0，2026-12-06）。
+- 删除后重推 v0.1.0（run 47646125509）：build 1m53s + publish 16s 全绿；tag 格式/版本一致性/latest.yml sha512 自检、上传前二次自检、资产读回核对全部通过。
+- 发布结果核对：[Release v0.1.0](https://github.com/xjq/qoder-bot/releases/tag/v0.1.0) 正式版（非 draft/prerelease），资产 3 项：`QoderBot-Setup-0.1.0.exe`（约 121.9MB）、`.exe.blockmap`、`latest.yml`；`latest.yml` version=0.1.0、path 与资产名一致；`releases/latest` 返回 v0.1.0（prerelease=false）；exe 匿名下载 HTTP 200；Release 正文为用户向 changelog（读回与批准稿一致）。
+
+## 未验证面与剩余范围
+
+- 预发布语义验证（`-rc.N`/`-beta.N` tag 的 `releases/latest` 不返回 prerelease）：未执行，留待首次预发布。
+- 不合规 tag / 版本不一致 tag 的真实 CI 拒绝路径：静态与边界矩阵已验证，真实 CI 未触发。
+- Android 资产段：D405 签名段完成前标未验证，不阻塞 Windows 段。
+- tag 保护 ruleset（`target=tag` 的 `v*` 保护规则）：未创建，建议所有者决策。
+- Windows 真机安装烟测与 electron-updater 接入：D204 范围。
+
+## 关联
+
+- [Issue #9](https://github.com/xjq/qoder-bot/issues/9) · [Issue #22](https://github.com/xjq/qoder-bot/issues/22) · [PR #12](https://github.com/xjq/qoder-bot/pull/12) · [PR #23](https://github.com/xjq/qoder-bot/pull/23)
+- 下游候选：[D204 Windows 自动更新](../plans/deployment/2026-12-05-D204-windows-auto-update.md)、[D405 Android 自动更新](../plans/deployment/2026-12-05-D405-android-auto-update.md)、D201 Windows 签名。

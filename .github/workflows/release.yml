@@ -1,0 +1,161 @@
+name: Release
+
+# D001 两段式发布流水线（Issue #9；Issue #22 改为推送 tag 自动发布）：
+#   推送 v* tag 自动触发 build → publish，无人工审批门禁；
+#   build job 只构建并上传 workflow artifact，不接触任何 Release API；
+#   publish job 在 build 通过后自动创建/挂载 GitHub Release 资产。
+# tag 规范 vX.Y.Z 或 vX.Y.Z-rc.N / -beta.N（后缀推导为 prerelease），
+# 须与 desktop/package.json version 完全一致（build job 强制校验）。
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Windows assets (no release access)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate tag format
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:TAG -cnotmatch '^v\d+\.\d+\.\d+(-rc\.\d+|-beta\.\d+)?$') {
+            throw "tag must match vX.Y.Z (optionally -rc.N or -beta.N), got: $env:TAG"
+          }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - name: Install web dependencies
+        run: npm --prefix web ci
+      - name: Install desktop dependencies
+        run: npm --prefix desktop ci
+      - name: Verify tag version matches desktop package version
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = $env:TAG.Substring(1)
+          $pkg = Get-Content desktop/package.json -Raw | ConvertFrom-Json
+          if ($pkg.version -ne $version) {
+            throw "tag $env:TAG does not match desktop/package.json version $($pkg.version)"
+          }
+      - name: Build NSIS installer (publish never)
+        run: npm --prefix desktop run dist
+      - name: Verify latest.yml against installer hash
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = $env:TAG.Substring(1)
+          $dist = 'desktop/dist-pack'
+          $exe = Get-ChildItem $dist -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { throw "no installer exe found in $dist" }
+          $exeCount = (Get-ChildItem $dist -Filter *.exe | Measure-Object).Count
+          if ($exeCount -ne 1) { throw "expected exactly one installer exe, found $exeCount" }
+          $ymlPath = Join-Path $dist 'latest.yml'
+          if (-not (Test-Path $ymlPath)) { throw "latest.yml missing in $dist" }
+          $yml = Get-Content $ymlPath -Raw
+          if ($yml -notmatch '(?m)^version:\s*(\S+)\s*$') { throw 'latest.yml has no version field' }
+          if ($Matches[1] -ne $version) { throw "latest.yml version $($Matches[1]) != tag version $version" }
+          if ($yml -notmatch '(?m)^path:\s*(.+?)\s*$') { throw 'latest.yml has no path field' }
+          if ($Matches[1] -ne $exe.Name) { throw "latest.yml path $($Matches[1]) != installer name $($exe.Name)" }
+          if ($yml -notmatch '(?m)^sha512:\s*(\S+)\s*$') { throw 'latest.yml has no sha512 field' }
+          $expected = [BitConverter]::ToString([Convert]::FromBase64String($Matches[1])).Replace('-', '').ToLowerInvariant()
+          $actual = (Get-FileHash $exe.FullName -Algorithm SHA512).Hash.ToLowerInvariant()
+          if ($expected -ne $actual) { throw "latest.yml sha512 does not match installer hash" }
+          Write-Host "latest.yml verified: version=$version path=$($exe.Name) sha512 OK"
+      - name: Upload release assets as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ github.ref_name }}
+          path: |
+            desktop/dist-pack/*.exe
+            desktop/dist-pack/*.exe.blockmap
+            desktop/dist-pack/latest.yml
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release (auto on tag push)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets-${{ github.ref_name }}
+          path: release-assets
+      - name: Re-verify assets before upload
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          version="${TAG#v}"
+          yml_version=$(sed -n 's/^version:[[:space:]]*//p' latest.yml)
+          yml_path=$(sed -n 's/^path:[[:space:]]*//p' latest.yml)
+          yml_sha512=$(sed -n 's/^sha512:[[:space:]]*//p' latest.yml)
+          [ "$yml_version" = "$version" ] || { echo "latest.yml version mismatch"; exit 1; }
+          [ -f "$yml_path" ] || { echo "installer $yml_path missing"; exit 1; }
+          actual_sha512=$(openssl dgst -sha512 -binary "$yml_path" | base64 -w0)
+          [ "$yml_sha512" = "$actual_sha512" ] || { echo "sha512 mismatch, refusing to publish"; exit 1; }
+      - name: Create release and upload assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          prerelease=false
+          case "$TAG" in *-rc.*|*-beta.*) prerelease=true ;; esac
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG")
+            if [ "$prerelease" = "true" ]; then args+=(--prerelease); fi
+            gh "${args[@]}"
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            ./*.exe ./*.exe.blockmap ./latest.yml
+      - name: Read back release assets and verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for f in ./*.exe ./*.exe.blockmap ./latest.yml; do
+            name=$(basename "$f")
+            echo "$assets" | grep -Fxq "$name" || { echo "asset $name missing from release"; exit 1; }
+          done
+          yml_path=$(sed -n 's/^path:[[:space:]]*//p' latest.yml)
+          echo "$assets" | grep -Fxq "$yml_path" || { echo "latest.yml url asset missing"; exit 1; }
+          echo "Release $TAG assets verified:"
+          echo "$assets"
+
+# Android 资产段（预留，本片不启用，依赖 D405 签名段，见 Issue #11）：
+# D405 正式签名身份与 secret 就绪后新增 android-assets job：正式签名 APK 产出后生成
+# android-update.json（字段冻结为 {versionCode, url, sha256}：versionCode 用 aapt/apkanalyzer
+# 从 APK 读取，url 为该 tag Release 资产下载地址，sha256 为 APK 实际哈希），随同 tag 挂载。
+# android-package.yml 的测试签名 APK 不得作为本流水线资产。

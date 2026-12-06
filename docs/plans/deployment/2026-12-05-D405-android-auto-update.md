@@ -33,7 +33,7 @@ Issue：[#11](https://github.com/xjq/qoder-bot/issues/11)
 
 里程碑 C（新增应用内更新）：
 - 检查：`GET https://api.github.com/repos/xjq/qoder-bot/releases/latest`（排除 draft/prerelease），比对 `versionCode`（升级必须更高）与 `versionName`。
-- 清单：消费 [D001](./2026-12-05-D001-github-release-feed.md) 挂载的 `android-update.json`（versionCode、apk url、sha256）。
+- 清单：消费 [D001](../../features/2026-12-05-D001-github-release-feed.md) 挂载的 `android-update.json`（versionCode、apk url、sha256）。
 - 校验：下载 APK 先验 sha256，再验签名证书指纹与 App 内 pin 的里程碑 A 正式证书指纹一致（PackageManager 读取 APK 签名证书），任一失败明确提示并删除半成品。
 - 安装：提示确认后经 FileProvider + 系统安装器引导（`REQUEST_INSTALL_PACKAGES` 权限），App 内确认与系统安装确认双重门槛。
 - 检查时机：启动一次 + 设置页手动；不轮询（匿名 API 60 次/小时/IP）；更新检查不得干扰启动 init 与前台 reconcile。

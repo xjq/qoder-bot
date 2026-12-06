@@ -28,7 +28,7 @@ Windows 客户端先取得已有 NSIS 包的隔离安装/启动/退出/卸载证
 - 不删除/覆盖用户数据、不卸载未知既有应用、不强杀进程、不修改 ACL/沙箱；真实云聊天不纳入。
 
 里程碑 B（原 D202 + 新增下载安装）：
-- 引入 electron-updater（DS-Bot 锁定 6.8.10，`app/package.json` L69），GitHub feed 由包内 `app-update.yml` 提供（[D001](./2026-12-05-D001-github-release-feed.md) 的 publish 配置产物）。
+- 引入 electron-updater（DS-Bot 锁定 6.8.10，`app/package.json` L69），GitHub feed 由包内 `app-update.yml` 提供（[D001](../../features/2026-12-05-D001-github-release-feed.md) 的 publish 配置产物）。
 - `autoDownload=true`，下载完成弹窗询问是否立即重启安装（DS-Bot `app/src/updates.mjs` `watchUpdates` ask 模式，L151–200）；`autoInstallOnAppQuit=false`。
 - 检查时机：启动一次 + 设置页手动检查；不做高频轮询。
 - 更新状态/动作在主进程实现，renderer 仅经受控 IPC 订阅与触发；新增 IPC 方法按三处同步规则（[桌面端开发说明 §2](../../desktop.md)：`ipc.mjs` BUSINESS 白名单、`server/runtime.mjs` operations、web 传输分流）。
