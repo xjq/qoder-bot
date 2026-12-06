@@ -49,12 +49,15 @@ test('Windows目录包启动到安全配置门禁，不读取用户实际缓存'
     const preferences = await app.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0];
       const prefs = window.webContents.getLastWebPreferences();
-      return { nodeIntegration: prefs.nodeIntegration, sandbox: prefs.sandbox, contextIsolation: prefs.contextIsolation, visible: window.isVisible() };
+      return { nodeIntegration: prefs.nodeIntegration, sandbox: prefs.sandbox, contextIsolation: prefs.contextIsolation, visible: window.isVisible(),
+        menuBarAutoHide: window.isMenuBarAutoHide(), menuBarVisible: window.isMenuBarVisible() };
     });
     assert.equal(preferences.nodeIntegration, false);
     assert.equal(preferences.sandbox, true);
     assert.equal(preferences.contextIsolation, true);
     assert.equal(preferences.visible, true);
+    assert.equal(preferences.menuBarAutoHide, true);
+    assert.equal(preferences.menuBarVisible, false);
     const credentialInputEmpty = await page.getByLabel('Qoder PAT').inputValue() === '';
     const ipcAvailable = await page.evaluate(() => typeof window.qoderbot?.getConfig === 'function');
     assert.equal(credentialInputEmpty, true);
