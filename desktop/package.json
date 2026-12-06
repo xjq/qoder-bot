@@ -36,7 +36,7 @@
       { "from": "build/frontend", "to": "frontend" },
       { "from": "build/manifest.json", "to": "manifest.json" }
     ],
-    "win": { "target": "nsis", "icon": "assets/icon.png" },
+    "win": { "target": "nsis", "icon": "assets/icon.png", "artifactName": "QoderBot-Setup-${version}.${ext}" },
     "nsis": { "oneClick": false, "perMachine": false, "allowElevation": false },
     "mac": { "target": "zip", "category": "public.app-category.productivity", "icon": "assets/icon.icns" },
     "publish": { "provider": "github", "owner": "xjq", "repo": "qoder-bot" }

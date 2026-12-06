@@ -11,6 +11,7 @@ test('桌面 publish 指向 xjq/qoder-bot GitHub Release，pack/dist 保持 --pu
   assert.match(pkg.scripts.pack, /--publish never/);
   assert.match(pkg.scripts.dist, /--publish never/);
   assert.equal(pkg.build.win.target, 'nsis');
+  assert.ok(pkg.build.win.artifactName && !/\s/.test(pkg.build.win.artifactName), 'installer artifactName must be URL-safe so latest.yml path matches the release asset name');
 });
 
 test('release 工作流两段式：build 不接触 Release API，publish 无审批门禁且权限最小化', async () => {
