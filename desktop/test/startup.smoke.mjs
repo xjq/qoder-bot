@@ -50,7 +50,7 @@ test('Windows目录包启动到安全配置门禁，不读取用户实际缓存'
       const window = BrowserWindow.getAllWindows()[0];
       const prefs = window.webContents.getLastWebPreferences();
       return { nodeIntegration: prefs.nodeIntegration, sandbox: prefs.sandbox, contextIsolation: prefs.contextIsolation, visible: window.isVisible(),
-        menuBarAutoHide: window.isMenuBarAutoHideEnabled(), menuBarVisible: window.isMenuBarVisible() };
+        menuBarAutoHide: window.isMenuBarAutoHide(), menuBarVisible: window.isMenuBarVisible() };
     });
     assert.equal(preferences.nodeIntegration, false);
     assert.equal(preferences.sandbox, true);
