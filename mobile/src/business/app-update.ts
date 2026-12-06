@@ -37,14 +37,16 @@ export interface UpdateRequestOptions {
   headers?: Record<string, string>;
 }
 
-// Adapter contract for the follow-up native slice. Every URL emitted by the controller
-// is pre-validated against the redirect whitelist; ports must additionally enforce the
-// whitelist on each redirect hop they follow.
+// Adapter contract for the follow-up native slice. First-hop URLs emitted by the controller
+// are pre-validated against the pinned-repo asset path; ports must additionally enforce the
+// redirect host whitelist on each redirect hop they follow.
 export interface AppUpdatePorts {
   // GET + JSON parse. Must only follow whitelisted redirects.
   fetchJson(url: string, options?: UpdateRequestOptions): Promise<unknown>;
-  // Stream url into destPath. Must call guard(hopUrl) before following each redirect and
-  // abort with an error carrying code UPDATE_URL_FORBIDDEN when guard returns false.
+  // Stream url into destPath. The first hop carries Accept: application/octet-stream via
+  // options (GitHub API asset URLs return 200 JSON metadata without it). Must call
+  // guard(hopUrl) before following each redirect and abort with an error carrying code
+  // UPDATE_URL_FORBIDDEN when guard returns false.
   download(url: string, destPath: string, guard: (url: string) => boolean, options?: UpdateRequestOptions): Promise<void>;
   // Streaming SHA-256 of file content, lowercase hex (no whole-file base64 read).
   hashFile(path: string): Promise<string>;
@@ -66,7 +68,22 @@ export interface AppUpdateConfig {
 
 const RELEASE_FEED_URL = 'https://api.github.com/repos/xjq/qoder-bot/releases/latest';
 const MANIFEST_ASSET_NAME = 'android-update.json';
-const ALLOWED_HOSTS = new Set(['api.github.com', 'objects.githubusercontent.com']);
+
+// R1 decision 2: redirect-hop host whitelist. GitHub Release assets are delivered via
+// release-assets.githubusercontent.com (current, measured 2026-12-06) or
+// objects.githubusercontent.com (historical, kept for compatibility); api.github.com covers
+// API-to-API redirects. CDN URLs are opaque signed URLs (path cannot be pinned), so the
+// host whitelist + sha256 + cert pin is the trust boundary for redirect hops.
+const REDIRECT_HOSTS = new Set([
+  'release-assets.githubusercontent.com',
+  'objects.githubusercontent.com',
+  'api.github.com',
+]);
+
+// R1 decision 1/2: first-hop asset URLs (manifest.url and the android-update.json asset url)
+// are pinned to this repo's Release asset API path with a numeric asset id and no
+// query/fragment. github.com browser_download_url is intentionally NOT accepted.
+const PINNED_ASSET_PATH = /^\/repos\/xjq\/qoder-bot\/releases\/assets\/[0-9]+$/;
 
 const UPDATE_ERRORS: Record<string, string> = {
   UPDATE_CHECK_FAILED: '检查更新失败，请稍后重试',
@@ -101,11 +118,29 @@ export function normalizeFingerprint(value: string): string {
   return value.replace(/[^0-9a-fA-F]/g, '').toLowerCase();
 }
 
-// https only, host in the fixed whitelist, no explicit non-default port, no userinfo tricks.
-export function isAllowedUpdateUrl(url: string): boolean {
+// Shared transport constraints (R1 decision 2 / QA O-1): https only, no explicit non-default
+// port, no userinfo (anonymous, never borrow a PAT), no malformed URL.
+function parseHttpsUrl(url: string): URL | null {
   let parsed: URL;
-  try { parsed = new URL(url); } catch { return false; }
-  return parsed.protocol === 'https:' && parsed.port === '' && ALLOWED_HOSTS.has(parsed.hostname);
+  try { parsed = new URL(url); } catch { return null; }
+  if (parsed.protocol !== 'https:' || parsed.port !== '') return null;
+  if (parsed.username !== '' || parsed.password !== '') return null;
+  return parsed;
+}
+
+// First-hop validation: pinned-repo Release asset API URL (manifest.url / manifestAsset.url).
+export function isPinnedAssetUrl(url: string): boolean {
+  const parsed = parseHttpsUrl(url);
+  return parsed !== null
+    && parsed.hostname === 'api.github.com'
+    && PINNED_ASSET_PATH.test(parsed.pathname)
+    && parsed.search === '' && parsed.hash === '';
+}
+
+// Redirect-hop validation: host-level whitelist for CDN/API redirect targets.
+export function isAllowedRedirectUrl(url: string): boolean {
+  const parsed = parseHttpsUrl(url);
+  return parsed !== null && REDIRECT_HOSTS.has(parsed.hostname);
 }
 
 export function isNewerVersion(localVersionCode: number, remoteVersionCode: number): boolean {
@@ -119,7 +154,7 @@ export function parseUpdateManifest(raw: unknown): UpdateManifest {
   if (typeof versionCode !== 'number' || !Number.isSafeInteger(versionCode) || versionCode <= 0)
     throw new UpdateFailure('UPDATE_MANIFEST_INVALID');
   if (typeof url !== 'string') throw new UpdateFailure('UPDATE_MANIFEST_INVALID');
-  if (!isAllowedUpdateUrl(url)) throw new UpdateFailure('UPDATE_URL_FORBIDDEN');
+  if (!isPinnedAssetUrl(url)) throw new UpdateFailure('UPDATE_URL_FORBIDDEN');
   if (typeof sha256 !== 'string' || !isStrictHex64(sha256)) throw new UpdateFailure('UPDATE_MANIFEST_INVALID');
   return { versionCode, url, sha256: sha256.toLowerCase() };
 }
@@ -190,7 +225,7 @@ export class AppUpdateController {
     // A release without an Android asset (e.g. Windows-only) is a graceful no-update.
     if (!manifestAsset) return null;
     const assetUrl = (manifestAsset as Record<string, unknown>).url;
-    if (typeof assetUrl !== 'string' || !isAllowedUpdateUrl(assetUrl)) throw new UpdateFailure('UPDATE_URL_FORBIDDEN');
+    if (typeof assetUrl !== 'string' || !isPinnedAssetUrl(assetUrl)) throw new UpdateFailure('UPDATE_URL_FORBIDDEN');
     const manifest = parseUpdateManifest(
       await this.ports.fetchJson(assetUrl, { headers: { Accept: 'application/octet-stream' } }),
     );
@@ -216,7 +251,7 @@ export class AppUpdateController {
     const destPath = this.destPath(manifest.versionCode);
     this.set({ phase: 'downloading', error: null });
     try {
-      await this.ports.download(manifest.url, destPath, isAllowedUpdateUrl);
+      await this.ports.download(manifest.url, destPath, isAllowedRedirectUrl, { headers: { Accept: 'application/octet-stream' } });
     } catch (error) {
       await this.cleanup(destPath);
       return this.fail(error, 'UPDATE_DOWNLOAD_FAILED');

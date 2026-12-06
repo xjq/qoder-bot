@@ -1,17 +1,22 @@
 import {
   AppUpdateController,
-  isAllowedUpdateUrl,
+  isPinnedAssetUrl,
+  isAllowedRedirectUrl,
   isNewerVersion,
   normalizeFingerprint,
   parseUpdateManifest,
   type AppUpdateConfig,
   type AppUpdatePorts,
+  type UpdateRequestOptions,
 } from '../business/app-update';
 
 const FEED_URL = 'https://api.github.com/repos/xjq/qoder-bot/releases/latest';
 const MANIFEST_ASSET_API = 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/999';
 const APK_ASSET_API = 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/12345';
-const APK_REDIRECT = 'https://objects.githubusercontent.com/github-production-release-asset/12345/app-release.apk?sig=abc';
+const APK_REDIRECT = 'https://release-assets.githubusercontent.com/github-production-release-asset/12345/app-release.apk?sig=abc';
+// R1 §2/§4.3: release-assets is the measured current delivery domain (primary real traffic);
+// objects.githubusercontent.com is the historical domain, kept as a compatibility fixture.
+const APK_REDIRECT_OBJECTS = 'https://objects.githubusercontent.com/github-production-release-asset/12345/app-release.apk?sig=abc';
 const EVIL_URL = 'https://evil.example.com/app-release.apk';
 const PIN = 'ab'.repeat(32);
 const APK_SHA256 = 'cd'.repeat(32);
@@ -62,7 +67,7 @@ function harness(scenario: Scenario = {}) {
   const files = new Map<string, string>();
   const calls = {
     fetchJson: [] as string[],
-    download: [] as { url: string; dest: string }[],
+    download: [] as { url: string; dest: string; headers?: Record<string, string> }[],
     guardHops: [] as { url: string; allowed: boolean }[],
     hashFile: [] as string[],
     apkCertSha256: [] as string[],
@@ -79,8 +84,8 @@ function harness(scenario: Scenario = {}) {
       if (url === manifestAssetUrl) return manifestRaw;
       throw new Error(`unexpected fetch ${url}`);
     }),
-    download: jest.fn(async (url: string, dest: string, guard: (u: string) => boolean) => {
-      calls.download.push({ url, dest });
+    download: jest.fn(async (url: string, dest: string, guard: (u: string) => boolean, options?: UpdateRequestOptions) => {
+      calls.download.push({ url, dest, headers: options?.headers });
       for (const hop of scenario.downloadHops ?? [url, APK_REDIRECT]) {
         const allowed = guard(hop);
         calls.guardHops.push({ url: hop, allowed });
@@ -130,20 +135,49 @@ describe('pure helpers', () => {
   });
 
   test.each([
-    [FEED_URL, true],
     [APK_ASSET_API, true],
-    [APK_REDIRECT, true],
+    [MANIFEST_ASSET_API, true],
+    [FEED_URL, false],
+    [APK_REDIRECT, false],
+    [APK_REDIRECT_OBJECTS, false],
     [EVIL_URL, false],
-    ['http://api.github.com/x', false],
+    ['http://api.github.com/repos/xjq/qoder-bot/releases/assets/12345', false],
     ['https://github.com/xjq/qoder-bot/releases/download/v1/app.apk', false],
-    ['https://api.github.com.evil.com/x', false],
+    ['https://api.github.com.evil.com/repos/xjq/qoder-bot/releases/assets/12345', false],
     ['https://evil.com/api.github.com', false],
     ['https://api.github.com@evil.example.com/apk', false],
-    ['https://api.github.com:8443/apk', false],
+    ['https://evil.example.com@api.github.com/repos/xjq/qoder-bot/releases/assets/12345', false],
+    ['https://user:pass@api.github.com/repos/xjq/qoder-bot/releases/assets/12345', false],
+    ['https://api.github.com:8443/repos/xjq/qoder-bot/releases/assets/12345', false],
+    ['https://api.github.com/repos/xjq/qoder-bot/releases/assets/abc', false],
+    ['https://api.github.com/repos/xjq/qoder-bot/releases/assets/123?x=1', false],
+    ['https://api.github.com/repos/xjq/qoder-bot/releases/assets/123#frag', false],
+    ['https://api.github.com/repos/other/repo/releases/assets/123', false],
+    ['https://api.github.com/repos/xjq/qoder-bot/releases/assets/123/extra', false],
+    ['https://api.github.com/repos/xjq/qoder-bot/releases/assets/', false],
     ['not a url', false],
     ['', false],
-  ])('isAllowedUpdateUrl(%s) -> %s', (url, expected) => {
-    expect(isAllowedUpdateUrl(url)).toBe(expected);
+  ])('isPinnedAssetUrl(%s) -> %s', (url, expected) => {
+    expect(isPinnedAssetUrl(url)).toBe(expected);
+  });
+
+  test.each([
+    [APK_REDIRECT, true],
+    [APK_REDIRECT_OBJECTS, true],
+    [FEED_URL, true],
+    [APK_ASSET_API, true],
+    [EVIL_URL, false],
+    ['http://release-assets.githubusercontent.com/x', false],
+    ['https://github.com/xjq/qoder-bot/releases/download/v1/app.apk', false],
+    ['https://release-assets.githubusercontent.com.evil.com/x', false],
+    ['https://evil.com/release-assets.githubusercontent.com', false],
+    ['https://user@release-assets.githubusercontent.com/x', false],
+    ['https://release-assets.githubusercontent.com:8443/x', false],
+    ['https://objects.githubusercontent.com.evil.com/x', false],
+    ['not a url', false],
+    ['', false],
+  ])('isAllowedRedirectUrl(%s) -> %s', (url, expected) => {
+    expect(isAllowedRedirectUrl(url)).toBe(expected);
   });
 
   test.each([
@@ -240,13 +274,26 @@ describe('AC-3 manifest validation fails closed without downloading', () => {
     ['http scheme', 'http://api.github.com/repos/xjq/qoder-bot/releases/assets/12345'],
     ['foreign host', EVIL_URL],
     ['userinfo trick', 'https://api.github.com@evil.example.com/apk'],
+    ['userinfo on whitelisted host', 'https://evil.example.com@api.github.com/repos/xjq/qoder-bot/releases/assets/12345'],
     ['non-default port', 'https://api.github.com:8443/apk'],
+    ['api.github.com non-asset path', FEED_URL],
+    ['github.com browser_download_url', 'https://github.com/xjq/qoder-bot/releases/download/v1/app.apk'],
+    ['wrong repo', 'https://api.github.com/repos/other/repo/releases/assets/12345'],
+    ['non-numeric asset id', 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/abc'],
+    ['query on asset url', 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/12345?x=1'],
   ])('manifest url %s -> UPDATE_URL_FORBIDDEN', async (_label, url) => {
     const { controller, calls } = harness({ manifest: { versionCode: 3, url, sha256: APK_SHA256 } });
     const state = await controller.check();
     expect(state.phase).toBe('failed');
     expect(state.error?.code).toBe('UPDATE_URL_FORBIDDEN');
     expect(calls.download).toEqual([]);
+  });
+
+  test('manifest asset url on api.github.com but not the pinned asset path is rejected before fetching', async () => {
+    const { controller, calls } = harness({ manifestAssetUrl: FEED_URL });
+    const state = await controller.check();
+    expect(state.error?.code).toBe('UPDATE_URL_FORBIDDEN');
+    expect(calls.fetchJson).toEqual([FEED_URL]);
   });
 
   test('manifest asset url outside whitelist is rejected before fetching it', async () => {
@@ -268,6 +315,35 @@ describe('AC-4 redirect whitelist enforcement during download', () => {
     expect(calls.deleteFile).toEqual([DEST]);
     expect(files.has(DEST)).toBe(false);
     expect(calls.installApk).toEqual([]);
+  });
+
+  test('historical objects.githubusercontent.com redirect hop is still allowed (compat)', async () => {
+    const { controller, calls } = harness({ downloadHops: [APK_ASSET_API, APK_REDIRECT_OBJECTS] });
+    await controller.check();
+    const state = await controller.confirmDownload();
+    expect(state.phase).toBe('ready');
+    expect(calls.guardHops).toContainEqual({ url: APK_REDIRECT_OBJECTS, allowed: true });
+  });
+
+  test('out-of-whitelist hop aborts the chain: later hops never followed, error code preserved', async () => {
+    const { controller, calls, files } = harness({ downloadHops: [APK_ASSET_API, EVIL_URL, APK_REDIRECT] });
+    await controller.check();
+    const state = await controller.confirmDownload();
+    expect(state.phase).toBe('failed');
+    expect(state.error?.code).toBe('UPDATE_URL_FORBIDDEN');
+    expect(calls.guardHops).toEqual([{ url: APK_ASSET_API, allowed: true }, { url: EVIL_URL, allowed: false }]);
+    expect(calls.guardHops.some(h => h.url === APK_REDIRECT)).toBe(false);
+    expect(calls.deleteFile).toEqual([DEST]);
+    expect(files.has(DEST)).toBe(false);
+    expect(calls.installApk).toEqual([]);
+  });
+
+  test('download first hop carries Accept: application/octet-stream (R1 §4.2)', async () => {
+    const { controller, calls } = harness();
+    await controller.check();
+    await controller.confirmDownload();
+    expect(calls.download).toHaveLength(1);
+    expect(calls.download[0].headers).toMatchObject({ Accept: 'application/octet-stream' });
   });
 });
 
