@@ -48,7 +48,11 @@ export function createUpdateManager({ updater = null, session = null, showDialog
     if (!isPackaged && typeof env.QODERBOT_UPDATE_FEED === 'string' && env.QODERBOT_UPDATE_FEED) {
       let url = null;
       try { url = new URL(env.QODERBOT_UPDATE_FEED); } catch { /* handled below */ }
-      if (url && ['http:', 'https:'].includes(url.protocol)) updater.setFeedURL({ provider: 'generic', url: url.href });
+      if (url && ['http:', 'https:'].includes(url.protocol)) {
+        // Unpackaged checks are skipped unless forced (isUpdaterActive = isPackaged || forceDevUpdateConfig).
+        updater.forceDevUpdateConfig = true;
+        updater.setFeedURL({ provider: 'generic', url: url.href });
+      }
       else feedInvalid = true;
     }
     listen('checking-for-update', () => { if (!disposed) setState({ state: 'checking', version: null, progress: null, errorCode: null }); });
@@ -111,7 +115,11 @@ export function createUpdateManager({ updater = null, session = null, showDialog
     if (['checking', 'downloading', 'installing'].includes(state.state)) return getState();
     blocked = false;
     setState({ state: 'checking', version: null, progress: null, errorCode: null });
-    try { await updater.checkForUpdates(); } catch (error) { fail(errorCodeFor(error, 'checking')); }
+    try {
+      // An inactive updater resolves null without emitting events; surface it instead of hanging in checking.
+      const result = await updater.checkForUpdates();
+      if (result == null && state.state === 'checking') fail('UPDATE_UNAVAILABLE');
+    } catch (error) { fail(errorCodeFor(error, 'checking')); }
     return getState();
   }
   function getState() {

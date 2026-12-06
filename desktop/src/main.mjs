@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,10 +66,12 @@ else {
     // Windows-only updater (D204); a missing module degrades to an explicit error state, never a startup failure.
     let autoUpdater = null;
     if (process.platform === 'win32') {
-      try { ({ autoUpdater } = await import('electron-updater')); } catch { autoUpdater = null; }
+      // autoUpdater is a getter export that ESM named imports miss; fall back to the CJS default namespace.
+      try { const ns = await import('electron-updater'); autoUpdater = ns.autoUpdater ?? ns.default?.autoUpdater ?? null; } catch { autoUpdater = null; }
     }
     updates = createUpdateManager({
-      updater: autoUpdater, session: session.defaultSession,
+      // The guard must sit on the executor's own partition session, not defaultSession or the window partition.
+      updater: autoUpdater, session: autoUpdater?.netSession ?? null,
       showDialog: options => (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options)).then(result => result.response),
       env: process.env, isPackaged: app.isPackaged, platform: process.platform, currentVersion: app.getVersion(),
     });

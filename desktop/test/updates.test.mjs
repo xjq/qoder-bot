@@ -156,6 +156,39 @@ test('generic feed override applies only in unpackaged processes with a valid ht
   assert.deepEqual(invalid.updater.calls, []);
 });
 
+test('dev feed override forces dev update config only in unpackaged processes', async t => {
+  const dev = setup(t, { env: { QODERBOT_UPDATE_FEED: 'http://127.0.0.1:9000/feed' }, isPackaged: false });
+  assert.equal(dev.updater.forceDevUpdateConfig, true);
+  const packaged = setup(t, { env: { QODERBOT_UPDATE_FEED: 'http://127.0.0.1:9000/feed' }, isPackaged: true });
+  assert.equal(packaged.updater.forceDevUpdateConfig, undefined);
+  const plain = setup(t);
+  assert.equal(plain.updater.forceDevUpdateConfig, undefined);
+});
+
+test('a null check result from an inactive updater lands in UPDATE_UNAVAILABLE instead of hanging', async t => {
+  const f = setup(t);
+  f.updater.checkForUpdates = async () => { f.updater.calls.push('check'); return null; };
+  const state = await f.manager.check();
+  assert.equal(state.state, 'error');
+  assert.equal(state.errorCode, 'UPDATE_UNAVAILABLE');
+  f.updater.checkForUpdates = async () => { f.updater.calls.push('check'); return { updateInfo: { version: '0.2.0' } }; };
+  const again = await f.manager.check();
+  assert.equal(again.state, 'checking');
+  assert.deepEqual(f.updater.calls, ['check', 'check']);
+});
+
+test('request and redirect guards mount and clean up on the provided updater session', async t => {
+  const f = setup(t);
+  assert.equal(typeof f.session.listeners.request, 'function');
+  assert.equal(typeof f.session.listeners.redirect, 'function');
+  assert.deepEqual(await requestThrough(f.session, 'https://api.github.com/repos/xjq/qoder-bot/releases/latest'), { cancel: false });
+  f.manager.dispose();
+  assert.equal(f.session.listeners.request, null);
+  assert.equal(f.session.listeners.redirect, null);
+  const noSession = setup(t, { session: null, updater: null });
+  assert.equal((await noSession.manager.check()).errorCode, 'UPDATE_UNAVAILABLE');
+});
+
 test('non-Windows platforms and missing updater report explicit errors without network activity', async t => {
   const mac = setup(t, { platform: 'darwin', updater: null });
   const state = await mac.manager.check();
