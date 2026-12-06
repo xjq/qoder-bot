@@ -153,6 +153,7 @@ qoder-bot/
 | 本地运行与 Docker | 代理、SSE、server-only 缓存卷及部署验收 | [2026-11-29-local-docker.md](docs/features/2026-11-29-local-docker.md) |
 | Managed Deployment 能力证据 | Custom Tool 对话创建、cron 生命周期、归档删除、Run+Session 执行状态及实测限制；产品接入见下行 C018 归档记录 | [2026-12-05-managed-deployment-capability.md](docs/features/2026-12-05-managed-deployment-capability.md) |
 | Managed Deployment 定时任务共享核心 | C018 已交付并合入 master：Custom Tool 结构化创建、读取/修改/启停/归档、本地防重与未知核对；五端 UI（C141–C145/U141–U145）与执行记录（A141–A145）仍为候选 | [2026-12-05-routine-lifecycle-core.md](docs/features/2026-12-05-routine-lifecycle-core.md) |
+| GitHub Release 发布流水线 | D001 已交付并合入 master：推送合规 v* tag 自动构建 Windows 资产并发布 Release（含 latest.yml 更新 feed）；Android 资产段待 D405，应用内更新待 D204 | [2026-12-05-D001-github-release-feed.md](docs/features/2026-12-05-D001-github-release-feed.md) |
 
 ## 参考依据
 
