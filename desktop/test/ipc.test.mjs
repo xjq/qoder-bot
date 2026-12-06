@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 
 const origin = 'http://127.0.0.1:8088';
 const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'sendMessage', 'cancelSession', 'ensureEnvironment',
-  'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate'];
+  'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate',
+  'getUpdateState', 'checkForUpdates', 'installUpdate'];
 const pause = () => new Promise(resolve => setImmediate(resolve));
 function windowFixture() {
   const window = new EventEmitter();
@@ -568,4 +569,59 @@ test('routine.result stream frames pass through only normalized routine fields',
   await assert.rejects(s.onEvent({ event: { type: 'routine.result', sessionId: 'session-one', eventId: 'evt_tool',
     status: 'created', routine: { ...routine, pat: 'private' }, error: null }, frameId: 'evt_tool' }));
   assert.equal(f.window.webContents.sent.slice(sent).some(entry => entry.payload.kind === 'frame'), false);
+});
+
+test('update methods dispatch to the desktop updates adapter, never to the shared runtime or revision', async t => {
+  const calls = [];
+  const updates = { execute(method, input) { calls.push({ method, input }); return { state: 'idle', currentVersion: '0.1.0', version: null, progress: null, errorCode: null }; } };
+  const f = await setup(t, {}, { updates });
+  for (const method of ['getUpdateState', 'checkForUpdates', 'installUpdate']) {
+    const result = await f.business(method, {}, { revision: undefined });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.state, 'idle');
+    assert.equal('revision' in result, false);
+  }
+  assert.deepEqual(calls.map(call => call.method), ['getUpdateState', 'checkForUpdates', 'installUpdate']);
+  assert.equal(f.calls.length, 0);
+  // A stale or absent revision must not block update queries.
+  assert.equal((await f.business('getUpdateState', {}, { revision: 'rev-stale' })).ok, true);
+});
+
+test('update methods keep whitelist, origin and sanitization rules', async t => {
+  const updates = { execute: () => ({ state: 'downloaded', currentVersion: '0.1.0', version: '0.2.0', progress: 100, errorCode: null }) };
+  const f = await setup(t, {}, { updates });
+  rejected(await f.business('getUpdateState', { url: 'https://evil.example' }));
+  rejected(await f.business('installUpdate', { force: true }));
+  rejected(await f.business('checkForUpdates', { feed: 'http://evil.example' }));
+  rejected(await f.invoke('getUpdateState', { requestId: randomUUID(), input: {} },
+    { sender: windowFixture().webContents, senderFrame: f.window.webContents.mainFrame }), 'FORBIDDEN_ORIGIN');
+  updates.execute = () => { throw new Error('SYNTHETIC_SECRET /private/path'); };
+  const result = await f.business('installUpdate'); rejected(result, 'CLOUD_ERROR');
+  assert.equal(JSON.stringify(result).includes('SYNTHETIC'), false);
+  const { AppError } = await import('../../server/errors.mjs');
+  updates.execute = () => { throw new AppError('INVALID_INPUT'); };
+  rejected(await f.business('installUpdate'), 'INVALID_INPUT');
+});
+
+test('update methods fail explicitly when the desktop adapter is absent', async t => {
+  const f = await setup(t);
+  for (const method of ['getUpdateState', 'checkForUpdates', 'installUpdate']) {
+    rejected(await f.business(method), 'INVALID_INPUT');
+  }
+  assert.equal(f.calls.length, 0);
+});
+
+test('configuration revision changes do not abort in-flight update requests', async t => {
+  let finish;
+  const updates = { execute: () => new Promise(resolve => { finish = resolve; }) };
+  const f = await setup(t, { execute: async method => method === 'configure'
+    ? { data: { configured: true }, revision: 'rev-two' }
+    : { data: { configured: true }, revision: 'rev-one' } }, { updates });
+  const pending = f.business('checkForUpdates', {}, { revision: undefined });
+  await pause();
+  assert.equal((await f.business('configure', { pat: 'synthetic-pat' }, { revision: undefined })).ok, true);
+  finish({ state: 'up-to-date', currentVersion: '0.1.0', version: null, progress: null, errorCode: null });
+  const result = await pending;
+  assert.equal(result.ok, true);
+  assert.equal(result.data.state, 'up-to-date');
 });

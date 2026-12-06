@@ -33,6 +33,7 @@ const messages = {
   SEND_OUTCOME_UNKNOWN: '发送结果待确认，请核对历史和会话状态',
   CACHE_ERROR: '本地缓存异常',
   CLOUD_TIMEOUT: '云端请求超时',
+  UNSUPPORTED: '当前运行形态不支持应用更新',
 };
 const temporaryCodes = new Set(['CLOUD_RATE_LIMIT', 'CLOUD_ERROR', 'CLOUD_TIMEOUT', 'SYNC_FAILED']);
 
@@ -89,6 +90,10 @@ export async function apiRequest(path, { method = 'GET', body, signal, revision 
       return { ...result.data, cacheWarning: 'CACHE_ERROR' };
     }
     return result.data;
+  }
+  // App updates are a desktop-only capability (D204); the server BFF never serves this path.
+  if (url.pathname === '/api/desktop/update' || url.pathname.startsWith('/api/desktop/update/')) {
+    throw safeError('UNSUPPORTED', 404);
   }
   const headers = new Headers({ Accept: 'application/json' });
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;

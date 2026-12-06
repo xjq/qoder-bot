@@ -7,6 +7,7 @@ const methods = [
   'cancelSession', 'ensureEnvironment', 'stageAttachment',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine',
   'archiveRoutine', 'checkRoutine', 'checkRoutineCreate',
+  'getUpdateState', 'checkForUpdates', 'installUpdate',
 ];
 const bridge = {};
 for (const method of methods) {

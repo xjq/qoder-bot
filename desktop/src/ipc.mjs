@@ -14,8 +14,12 @@ const BUSINESS = Object.freeze({
   pauseRoutine: ['botId', 'routineId'], resumeRoutine: ['botId', 'routineId'], archiveRoutine: ['botId', 'routineId'],
   checkRoutine: ['botId', 'routineId', 'operation', 'content', 'cron', 'timezone', 'baselineUpdatedAt'],
   checkRoutineCreate: ['botId', 'operationId', 'name'],
+  getUpdateState: [], checkForUpdates: [], installUpdate: [],
 });
 const CONFIG = new Set(['getConfig', 'configure', 'disconnect']);
+// Desktop-only main-process capability: dispatched to the updates adapter, never to the shared
+// runtime, and deliberately independent from the PAT configuration revision (D204 design).
+const UPDATE = new Set(['getUpdateState', 'checkForUpdates', 'installUpdate']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FRAME_LIMIT = 1024 * 1024;
 const CHUNK_MAX = FRAME_LIMIT;
@@ -165,7 +169,7 @@ function localWait(promise, signal) {
   return Promise.race([promise, aborted]).finally(() => signal.removeEventListener('abort', cancel));
 }
 
-export function installBusinessIpc({ ipcMain, runtime, getWindow, origin, stagingTimeout = STAGING_TIMEOUT }) {
+export function installBusinessIpc({ ipcMain, runtime, updates, getWindow, origin, stagingTimeout = STAGING_TIMEOUT }) {
   const parsed = new URL(origin);
   if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || !parsed.port || parsed.origin !== origin) throw new AppError('FORBIDDEN_ORIGIN');
   const requests = new Map();
@@ -274,7 +278,7 @@ export function installBusinessIpc({ ipcMain, runtime, getWindow, origin, stagin
     currentRevision = value;
     if (previous === value) return;
     for (const request of requests.values()) {
-      if (request !== except && request.revision !== value && !(method === 'getConfig' && CONFIG.has(request.method))) request.controller.abort();
+      if (request !== except && !UPDATE.has(request.method) && request.revision !== value && !(method === 'getConfig' && CONFIG.has(request.method))) request.controller.abort();
     }
     for (const [requestId, entry] of staging) if (entry.revision !== value) dropStaging(requestId);
     for (const stream of subscriptions.values()) if (stream.revision !== value) endStream(stream, failure(new AppError('CONFIG_CHANGED')));
@@ -336,15 +340,26 @@ export function installBusinessIpc({ ipcMain, runtime, getWindow, origin, stagin
       if (payload.revision !== undefined) revision(payload.revision);
       inputFor(method, payload.input);
       size(payload, CONFIG.has(method) ? 32 * 1024 : 96 * 1024);
-      if (!CONFIG.has(method)) checkRevision(payload.revision);
+      if (!CONFIG.has(method) && !UPDATE.has(method)) checkRevision(payload.revision);
       if (requests.size >= 32) invalid();
       reserve(requestIds, payload.requestId);
       const request = { owner: candidate, method, controller: new AbortController(), revision: payload.revision };
       requests.set(payload.requestId, request);
       try {
         const input = method === 'sendMessage' ? takeStaging(candidate, payload.requestId, payload.input) : payload.input;
-        const result = await localWait(Promise.resolve().then(() => runtime.execute(method, input, { revision: payload.revision, signal: request.controller.signal })), request.controller.signal);
+        const result = await localWait(Promise.resolve().then(() => {
+          if (UPDATE.has(method)) {
+            if (!updates) throw new AppError('INVALID_INPUT');
+            return updates.execute(method, input);
+          }
+          return runtime.execute(method, input, { revision: payload.revision, signal: request.controller.signal });
+        }), request.controller.signal);
         if (!usable(candidate) || request.controller.signal.aborted) throw new AppError('CONFIG_CHANGED');
+        if (UPDATE.has(method)) {
+          const safe = { ok: true, data: publicData(result) };
+          size(safe, FRAME_LIMIT);
+          return safe;
+        }
         const safe = response(result, method === 'configure' ? payload.input.pat.trim() : undefined);
         if (CONFIG.has(method)) updateRevision(safe.revision, request, method);
         else if (safe.revision !== request.revision || (currentRevision !== undefined && safe.revision !== currentRevision)) throw new AppError('CONFIG_CHANGED');
