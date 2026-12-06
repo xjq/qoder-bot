@@ -13,7 +13,7 @@ test('桌面 publish 指向 xjq/qoder-bot GitHub Release，pack/dist 保持 --pu
   assert.equal(pkg.build.win.target, 'nsis');
 });
 
-test('release 工作流两段式：build 不接触 Release API，publish 须人工批准且权限最小化', async () => {
+test('release 工作流两段式：build 不接触 Release API，publish 无审批门禁且权限最小化', async () => {
   const yaml = await readWorkflow();
   const buildStart = yaml.indexOf('\n  build:');
   const publishStart = yaml.indexOf('\n  publish:');
@@ -24,10 +24,14 @@ test('release 工作流两段式：build 不接触 Release API，publish 须人�
   assert.ok(!buildSection.includes('contents: write'), 'build job must stay read-only');
   assert.match(buildSection, /actions\/upload-artifact@v4/);
   assert.match(publishSection, /needs: build/);
-  assert.match(publishSection, /environment: release-approval/);
+  assert.ok(!publishSection.includes('environment:'), 'publish job must not gate on an approval environment');
   assert.match(publishSection, /permissions:\s*\n\s*contents: write/);
   assert.match(yaml, /permissions:\n  contents: read/);
   assert.match(yaml, /cancel-in-progress: false/);
+  assert.match(yaml, /on:\n  push:\n    tags: \['v\*'\]/);
+  assert.ok(!yaml.includes('workflow_dispatch'), 'release must trigger on tag push only');
+  assert.ok(!yaml.includes('inputs.tag'), 'tag must come from github.ref_name, not a manual input');
+  assert.match(yaml, /github\.ref_name/);
 });
 
 test('release 工作流强制版本核对与 sha512 自检，发布用 --verify-tag 与 --clobber 并读回资产', async () => {
@@ -39,4 +43,14 @@ test('release 工作流强制版本核对与 sha512 自检，发布用 --verify-
   assert.match(yaml, /--verify-tag/);
   assert.match(yaml, /--json assets/);
   assert.match(yaml, /tag must match vX\.Y\.Z/);
+});
+
+test('release 工作流 prerelease 由 tag 后缀推导（-rc.N/-beta.N），无手动 input', async () => {
+  const yaml = await readWorkflow();
+  assert.ok(!yaml.includes('inputs.prerelease'), 'prerelease must not come from a manual input');
+  assert.match(yaml, /-cnotmatch '\^v/, 'tag format gate must stay case-sensitive, consistent with bash derivation');
+  assert.ok(yaml.includes('(-rc\\.\\d+|-beta\\.\\d+)?'), 'tag format gate must accept -rc.N/-beta.N suffixes');
+  assert.match(yaml, /prerelease=false/);
+  assert.match(yaml, /case "\$TAG" in \*-rc\.\*\|\*-beta\.\*\) prerelease=true ;; esac/);
+  assert.match(yaml, /args\+=\(--prerelease\)/);
 });
