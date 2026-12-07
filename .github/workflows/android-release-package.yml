@@ -1,0 +1,166 @@
+name: Android Release Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to package (defaults to the selected branch)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  # 负对照需只读下载测试轨（android-package.yml）最新成功 artifact，不引入测试 secret
+  actions: read
+
+concurrency:
+  group: android-release-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Build Android release-signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          # 默认 packages 含已被 Google 下架的 legacy "tools"，安装必失败；所需包由下一步精确安装
+          packages: ''
+      - name: Install SDK packages
+        # 新版 platform 包号带次版本后缀（android-37.0），旧式 android-37 已不存在
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+      - name: Install mobile dependencies
+        run: npm --prefix mobile ci
+      - name: Generate Android project
+        run: npm --prefix mobile run prebuild:android -- --no-install
+      - name: Enable v1/v2/v3 signing schemes
+        # minSdk 24 下 AGP 默认仅产 v2（2026-12-07 测试包实测无 v1/v3）；
+        # D406 验签矩阵要求 v1/v2/v3 全过，故对 prebuild 生成的 signingConfig 显式启用。
+        # 生成文件不入库；模板漂移导致找不到 signingConfigs 时 fail-closed。
+        run: |
+          python3 - <<'PY'
+          import re, sys
+          path = 'mobile/android/app/build.gradle'
+          src = open(path).read()
+          m = re.search(r'signingConfigs\s*\{', src)
+          if not m:
+              sys.exit('::error::signingConfigs block not found in generated build.gradle')
+          i, depth = m.end(), 1
+          while depth:
+              if src[i] == '{':
+                  depth += 1
+              elif src[i] == '}':
+                  depth -= 1
+              i += 1
+          block = src[m.end():i-1]
+          flags = '\n            v1SigningEnabled true\n            v2SigningEnabled true\n            enableV3Signing true'
+          new_block, n = re.subn(r'(\w+\s*\{)', lambda mm: mm.group(1) + flags, block)
+          if n < 1:
+              sys.exit('::error::no signingConfig entry found to enable schemes')
+          open(path, 'w').write(src[:m.end()] + new_block + src[i-1:])
+          print(f'Enabled v1/v2/v3 signing on {n} signingConfig(s)')
+          PY
+          grep -q 'enableV3Signing true' mobile/android/app/build.gradle \
+            || { echo "::error::signing scheme enablement failed"; exit 1; }
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret ANDROID_RELEASE_KEYSTORE_BASE64 is not set"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > mobile/android/app/qoderbot-release.keystore
+      - name: Build release APK
+        working-directory: mobile/android
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets (store password / key alias / key password) are not fully configured"
+            exit 1
+          fi
+          ./gradlew assembleRelease --no-daemon --console=plain \
+            -Pandroid.injected.signing.store.file="$PWD/app/qoderbot-release.keystore" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+      - name: Verify APK signature (v1/v2/v3 + release cert pin)
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs \
+            mobile/android/app/build/outputs/apk/release/app-release.apk | tee /tmp/release-apk-certs.txt
+          grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/release-apk-certs.txt \
+            || { echo "::error::APK not verified with v1 scheme"; exit 1; }
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/release-apk-certs.txt \
+            || { echo "::error::APK not verified with v2 scheme"; exit 1; }
+          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/release-apk-certs.txt \
+            || { echo "::error::APK not verified with v3 scheme"; exit 1; }
+          grep -qi '37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2' /tmp/release-apk-certs.txt \
+            || { echo "::error::APK certificate does not match the release keystore pin"; exit 1; }
+      - name: Read back version metadata
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging \
+            mobile/android/app/build/outputs/apk/release/app-release.apk > /tmp/release-badging.txt
+          EXPECTED_CODE=$(node -p "require('./mobile/app.json').expo.android.versionCode")
+          EXPECTED_NAME=$(node -p "require('./mobile/app.json').expo.version")
+          EXPECTED_PKG=$(node -p "require('./mobile/app.json').expo.android.package")
+          grep -q "package: name='$EXPECTED_PKG' versionCode='$EXPECTED_CODE' versionName='$EXPECTED_NAME'" /tmp/release-badging.txt \
+            || { echo "::error::APK version metadata does not match app.json (expected $EXPECTED_PKG / $EXPECTED_CODE / $EXPECTED_NAME)"; head -1 /tmp/release-badging.txt; exit 1; }
+      - name: Negative control - tampered APK must fail verification
+        run: |
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk /tmp/tampered.apk
+          python3 - <<'PY'
+          import os
+          path = '/tmp/tampered.apk'
+          with open(path, 'r+b') as f:
+              off = os.path.getsize(path) // 4
+              f.seek(off)
+              b = f.read(1)
+              f.seek(off)
+              f.write(bytes([b[0] ^ 0xFF]))
+          PY
+          if "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify /tmp/tampered.apk; then
+            echo "::error::Tampered APK unexpectedly passed signature verification"
+            exit 1
+          fi
+          echo "Tampered APK rejected as expected"
+      - name: Negative control - test-signed APK must fail release pin assertion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-package.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::No successful test-track run available for wrong-cert negative control"
+            exit 1
+          fi
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name qoderbot-android-apk --dir /tmp/test-apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs /tmp/test-apk/app-release.apk > /tmp/test-apk-certs.txt
+          grep -qi 'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c' /tmp/test-apk-certs.txt \
+            || { echo "::error::Downloaded control APK does not carry the test certificate"; exit 1; }
+          if grep -qi '37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2' /tmp/test-apk-certs.txt; then
+            echo "::error::Test-signed APK unexpectedly matched the release pin"
+            exit 1
+          fi
+          echo "Wrong-cert control rejected by release pin assertion as expected"
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: qoderbot-android-release-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

@@ -9,7 +9,8 @@
     "icon": "./assets/icon.png",
     "assetBundlePatterns": ["**/*"],
     "android": {
-      "package": "com.qoderbot.mobile"
+      "package": "com.qoderbot.mobile",
+      "versionCode": 2
     },
     "plugins": [
       ["expo-secure-store", { "configureAndroidBackup": true }],
