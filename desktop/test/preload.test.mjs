@@ -5,7 +5,8 @@ import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 
 const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'sendMessage', 'cancelSession', 'ensureEnvironment', 'stageAttachment',
-  'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate'];
+  'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate',
+  'getUpdateState', 'checkForUpdates', 'installUpdate'];
 const plain = value => JSON.parse(JSON.stringify(value));
 function load() {
   const renderer = new EventEmitter();
