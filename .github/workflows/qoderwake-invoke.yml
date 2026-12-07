@@ -99,7 +99,7 @@ jobs:
             --header "Authorization: Bearer $QODERWAKE_API" \
             --header 'Content-Type: application/json' \
             --data @/tmp/qoderwake-payload.json \
-            'https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_SOHWLGFI7X5N6AEDC2FEYQIP6CDAUAW5')
+            'https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_OH4VW7OPAYA54HZEDOGQKDSNHKCO5NUT')
           echo "HTTP $http_code"
           cat /tmp/qoderwake-response.json
           echo
