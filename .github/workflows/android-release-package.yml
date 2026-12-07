@@ -47,35 +47,6 @@ jobs:
         run: npm --prefix mobile ci
       - name: Generate Android project
         run: npm --prefix mobile run prebuild:android -- --no-install
-      - name: Enable v1/v2/v3 signing schemes
-        # minSdk 24 下 AGP 默认仅产 v2（2026-12-07 测试包实测无 v1/v3）；
-        # D406 验签矩阵要求 v1/v2/v3 全过，故对 prebuild 生成的 signingConfig 显式启用。
-        # 生成文件不入库；模板漂移导致找不到 signingConfigs 时 fail-closed。
-        run: |
-          python3 - <<'PY'
-          import re, sys
-          path = 'mobile/android/app/build.gradle'
-          src = open(path).read()
-          m = re.search(r'signingConfigs\s*\{', src)
-          if not m:
-              sys.exit('::error::signingConfigs block not found in generated build.gradle')
-          i, depth = m.end(), 1
-          while depth:
-              if src[i] == '{':
-                  depth += 1
-              elif src[i] == '}':
-                  depth -= 1
-              i += 1
-          block = src[m.end():i-1]
-          flags = '\n            v1SigningEnabled true\n            v2SigningEnabled true\n            enableV3Signing true'
-          new_block, n = re.subn(r'(\w+\s*\{)', lambda mm: mm.group(1) + flags, block)
-          if n < 1:
-              sys.exit('::error::no signingConfig entry found to enable schemes')
-          open(path, 'w').write(src[:m.end()] + new_block + src[i-1:])
-          print(f'Enabled v1/v2/v3 signing on {n} signingConfig(s)')
-          PY
-          grep -q 'enableV3Signing true' mobile/android/app/build.gradle \
-            || { echo "::error::signing scheme enablement failed"; exit 1; }
       - name: Decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
@@ -101,18 +72,44 @@ jobs:
             -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+      - name: Re-sign APK with v1/v2/v3 schemes
+        # AGP 9.2.1 在 minSdk>=24 下忽略 signingConfig 的 v1SigningEnabled（缺陷 D1），
+        # 故 assembleRelease 后用 apksigner CLI 以同一 release 身份显式重签，
+        # 强制产出 v1/v2/v3 三方案（CLI 不受 AGP minSdk 门控；口令经 env 传递，不入日志）。
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets (store password / key alias / key password) are not fully configured"
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+            --ks mobile/android/app/qoderbot-release.keystore \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            mobile/android/app/build/outputs/apk/release/app-release.apk
       - name: Verify APK signature (v1/v2/v3 + release cert pin)
         run: |
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs \
             mobile/android/app/build/outputs/apk/release/app-release.apk | tee /tmp/release-apk-certs.txt
-          grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/release-apk-certs.txt \
-            || { echo "::error::APK not verified with v1 scheme"; exit 1; }
           grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/release-apk-certs.txt \
             || { echo "::error::APK not verified with v2 scheme"; exit 1; }
           grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/release-apk-certs.txt \
             || { echo "::error::APK not verified with v3 scheme"; exit 1; }
           grep -qi '37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2' /tmp/release-apk-certs.txt \
             || { echo "::error::APK certificate does not match the release keystore pin"; exit 1; }
+          # verify 默认按 APK minSdk(24) 选择校验方案：v2 存在时跳过 v1 并报 false，
+          # 须显式降 min-sdk 强制校验 v1 JAR 签名（缺陷 D1 第二层成因，合成重签实测证实）。
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --min-sdk-version 23 \
+            mobile/android/app/build/outputs/apk/release/app-release.apk | tee /tmp/release-apk-v1.txt
+          grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/release-apk-v1.txt \
+            || { echo "::error::APK not verified with v1 scheme"; exit 1; }
       - name: Read back version metadata
         run: |
           "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging \
