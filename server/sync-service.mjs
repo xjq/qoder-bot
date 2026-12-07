@@ -44,6 +44,7 @@ export function normalizeSession(raw) {
   return { id: raw.id, botId, environmentId: raw.environment_id,
     status: raw.status === 'idle' ? 'idle' : ['running', 'rescheduling'].includes(raw.status) ? 'running' : 'unavailable',
     archived: Boolean(raw.archived_at),
+    createdAt: typeof raw.created_at === 'string' && Number.isFinite(Date.parse(raw.created_at)) ? raw.created_at : null,
     ...(welcome ? { welcome: { status: welcome.status === 'sending' ? 'unknown' : welcome.status, messageId: welcome.messageId } } : {}) };
 }
 

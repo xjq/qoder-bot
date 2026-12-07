@@ -183,16 +183,18 @@ test('GET no session does not create; concurrent start requests create one defau
   });
 });
 
-test('existing Session preserves its original environment and skips unavailable/archived later pages', async () => {
+test('existing Session preserves its original environment, reuses the oldest available and skips unavailable/archived later pages', async () => {
   const cloud = mockCloud();
   cloud.sessions.splice(0, cloud.sessions.length,
     ...Array.from({ length: 100 }, (_, i) => cloudSession(`sess_dead_${i}`, 'agent_demo', { status: 'terminated', created_at: '2026-03-01T00:00:00Z' })),
-    cloudSession());
+    cloudSession(),
+    cloudSession('sess_newer', 'agent_demo', { created_at: '2026-04-01T00:00:00Z' }));
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
     const result = await api(origin, '/api/bots/agent_demo/session', { revision });
     assert.equal(result.data.session.id, 'sess_demo');
     assert.equal(result.data.session.environmentId, 'env_old');
+    assert.equal(result.data.session.createdAt, '2026-01-02T00:00:00Z');
     const start = await api(origin, '/api/bots/agent_demo/session', { method: 'POST', body: {}, revision });
     assert.equal(start.data.session.id, 'sess_demo');
     assert.equal(cloud.calls.filter(call => call.method === 'POST' && call.path === '/sessions').length, 0);

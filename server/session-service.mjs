@@ -1,6 +1,7 @@
 import { AppError, isTransient, errorEnvelope } from './errors.mjs';
 import { ensureDefaultEnvironment as defaultEnsure } from './environment-service.mjs';
 import { assertCurrent, cloudPage, collectPages, normalizeSession, normalizeMessage, cacheGeneration, writeCache } from './sync-service.mjs';
+import { orderSessions, mergeMessages, encodeTimelineToken, decodeTimelineToken } from './timeline-service.mjs';
 import { validateAndBuild, fileNote, buildContent, hasFileTools } from './attachments.mjs';
 
 const defaultHashPrompt = async text => {
@@ -120,6 +121,9 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     const bot = await botService.assertLive(context, botId);
     let page = null;
     const seen = new Set();
+    const candidates = [];
+    // Full pagination is mandatory: the oldest available session may sit on any page, and
+    // selection is by cloud created_at only, never by page order or opaque ID ordering.
     do {
       const raw = cloudPage(await context.client.listSessions(botId, page));
       assertCurrent(context);
@@ -127,14 +131,24 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
         const session = normalizeSession(item);
         if (session.botId !== botId) throw new AppError('CLOUD_ERROR');
         if (!session.archived && ['idle', 'running', 'rescheduling'].includes(item.status)) {
-          return { session: await resolveWelcome(context, session, item), bot, rawSession: item };
+          candidates.push({ session, raw: item, position: candidates.length });
         }
       }
       page = raw.nextPage;
       if (page && seen.has(page)) throw new AppError('CLOUD_ERROR');
       if (page) seen.add(page);
     } while (page);
-    return { session: null, bot };
+    if (!candidates.length) return { session: null, bot };
+    candidates.sort((a, b) => {
+      const ta = a.session.createdAt === null ? null : Date.parse(a.session.createdAt);
+      const tb = b.session.createdAt === null ? null : Date.parse(b.session.createdAt);
+      if (ta === null && tb === null) return b.position - a.position;
+      if (ta === null) return 1;
+      if (tb === null) return -1;
+      return ta !== tb ? ta - tb : b.position - a.position;
+    });
+    const chosen = candidates[0];
+    return { session: await resolveWelcome(context, chosen.session, chosen.raw), bot, rawSession: chosen.raw };
   };
   const findSession = async (context, botId) => {
     const scope = JSON.stringify(['session', botId]);
@@ -239,6 +253,78 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
       return { ...cached, cache: { source: 'cache', syncedAt: cached.cache?.syncedAt ?? null, stale: true } };
     }
   };
+  const timelineFirstPageScope = id => JSON.stringify(['messages', id, null]);
+  const timelineItems = (raw, session) => [...raw.data].reverse().map(event => normalizeMessage(event, session.id))
+    .filter(message => message && message.id !== session.welcome?.messageId);
+  const getTimeline = async (context, botId, page = null) => {
+    const generation = cacheGeneration(context);
+    if (botService.archivedLocally(context, botId)) throw new AppError('BOT_ARCHIVED');
+    let stale = false;
+    try { await botService.assertLive(context, botId); } catch (error) {
+      assertCurrent(context);
+      if (!isTransient(error)) throw error;
+      stale = true;
+      context.markStale?.();
+      if (!context.cache.readBot(botId)) throw error;
+    }
+    const ordered = orderSessions(context.cache.listSessions(botId));
+    const collected = new Map();
+    const nextEntries = [];
+    const fetchPage = async (session, cursor) => {
+      const raw = cloudPage(await context.client.listEvents(session.id, cursor));
+      assertCurrent(context);
+      const items = timelineItems(raw, session);
+      const scope = JSON.stringify(['messages', session.id, cursor]);
+      writeCache(context, generation, cache => {
+        cache.upsertMessages(session.id, items);
+        cache.savePage(scope, { items, nextPage: raw.nextPage,
+          latestEventId: cursor === null && typeof raw.data[0]?.id === 'string' ? raw.data[0].id : null,
+          session, cache: { source: 'cloud', syncedAt: new Date().toISOString(), stale: false } });
+      });
+      return { items, nextPage: raw.nextPage };
+    };
+    const tolerate = (error, session) => {
+      assertCurrent(context);
+      if (error.code === 'SESSION_NOT_FOUND' || session.archived) return true;
+      if (!isTransient(error)) throw error;
+      stale = true;
+      context.markStale?.();
+      return true;
+    };
+    if (page === null) {
+      // Cache-first snapshot: no bulk cloud pull. Only sessions never covered by the cache are
+      // backfilled sequentially, one first page each, interruptible between sessions.
+      for (const session of ordered) {
+        if (session.welcome && session.welcome.status !== 'sent') continue;
+        if (context.cache.listMessages(session.id).length || context.cache.readPage(timelineFirstPageScope(session.id))) continue;
+        try { await fetchPage(session, null); } catch (error) { tolerate(error, session); }
+      }
+    } else {
+      for (const entry of decodeTimelineToken(page)) {
+        const session = ordered.find(item => item.id === entry.sessionId);
+        if (!session || (session.welcome && session.welcome.status !== 'sent')) continue;
+        try {
+          const result = await fetchPage(session, entry.nextPage);
+          collected.set(session.id, result.items);
+          if (result.nextPage) nextEntries.push({ sessionId: session.id, nextPage: result.nextPage });
+        } catch (error) {
+          if (tolerate(error, session) && isTransient(error)) nextEntries.push(entry);
+        }
+      }
+    }
+    const items = page === null
+      ? mergeMessages(ordered, id => context.cache.listMessages(id))
+      : mergeMessages(ordered, id => collected.get(id) ?? []);
+    const continuations = [];
+    for (const session of ordered) {
+      if (session.welcome && session.welcome.status !== 'sent') continue;
+      const nextPage = page === null
+        ? context.cache.readPage(timelineFirstPageScope(session.id))?.nextPage ?? null
+        : nextEntries.find(entry => entry.sessionId === session.id)?.nextPage ?? null;
+      if (nextPage) continuations.push({ sessionId: session.id, nextPage });
+    }
+    return { items, nextPage: encodeTimelineToken(continuations), cache: { source: 'cache', syncedAt: null, stale } };
+  };
   const sendMessage = async (context, id, input) => {
     const prepared = validateAndBuild(input);
     const control = controlFor(context, id);
@@ -337,7 +423,7 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     assertCurrent(context);
     return result;
   };
-  return { findSession, startSession, getHistory, getSessionState, sendMessage, cancelSession,
+  return { findSession, startSession, getHistory, getTimeline, getSessionState, sendMessage, cancelSession,
     beginStatusObservation, observeSessionStatus,
     shutdown() { for (const control of sessions.values()) control.cancel?.release?.(); sessions.clear(); starts.clear(); uncertainStarts.clear(); } };
 }

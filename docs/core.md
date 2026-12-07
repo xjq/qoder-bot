@@ -23,7 +23,8 @@
 | [bot-defaults.mjs](../server/bot-defaults.mjs)、[bot-format.mjs](../server/bot-format.mjs) | 默认模型、输入校验、名字与白名单头像映射、模型目录校验。 |
 | [bot-service.mjs](../server/bot-service.mjs) | Bot 创建/列表/状态/归档、按 PAT 缓存标识与 botId 的共享操作守卫、Session 预占及本地流登记。 |
 | [environment-service.mjs](../server/environment-service.mjs) | `ensureDefaultEnvironment` 分页查找并准备默认云环境，同 PAT 并发合并。 |
-| [session-service.mjs](../server/session-service.mjs) | `findSession`、`startSession`、`getHistory`、`getSessionState`、`sendMessage`、`cancelSession`；上下文作为参数传递，旧会话不迁移环境。 |
+| [session-service.mjs](../server/session-service.mjs) | `findSession`、`startSession`、`getHistory`、`getTimeline`、`getSessionState`、`sendMessage`、`cancelSession`；上下文作为参数传递，旧会话不迁移环境。 |
+| [timeline-service.mjs](../server/timeline-service.mjs) | Bot 级合并时间线纯模块：Session 最老排序、跨 Session 事件时间升序归并/真实事件 ID 去重、逐 Session 欢迎过滤、null 时间锚定与本地不透明续拉令牌编解码；不访问云或缓存，编排留在 session-service。 |
 | [routine-service.mjs](../server/routine-service.mjs) | Managed Deployment 定时任务：Custom Tool 结构化创建、未归档列表/详情、内容/cron/时区修改、暂停/恢复、归档核对、本地在途防重与未知结果只读核对；不承诺云端幂等、Deployment 乐观锁或物理删除。 |
 | [stream.mjs](../server/stream.mjs) | 纯业务 SSE 解析、归一化、历史补齐和有界循环；桌面 runtime 复用同一循环，不伪造 req/res。HTTP 写入、背压、握手与连接清理见[服务器版](./server.md)。 |
 | [cache-shape.mjs](../server/cache-shape.mjs) | 业务缓存的纯投影，Node 与移动适配共用；凭据接口可 `await`。 |
@@ -163,19 +164,20 @@ putMessage.run(message.sessionId, message.id, JSON.stringify(message));
 
 复用/创建选择规则与历史行为分别见[会话生命周期](./features/2026-11-29-session-lifecycle.md)、[消息历史](./features/2026-11-29-message-history.md)，对象及分页字段见[接口契约](./api-contract.md)。
 
-- `findFresh` 先 `assertLive`，分页校验 Session 所属 Agent 与令牌循环；`findSession` 只包装读取。`startSession` 的 starts map 以 `[cache.id, revision, botId]` 合并 promise，finally 按 promise 身份清理，进入 `withBotMutation` 后重查，并检查 `pendingSessions`。
+- `findFresh` 先 `assertLive`，完整分页收集全部对象并校验 Session 所属 Agent 与令牌循环，在可用集合内按归一化 `createdAt` 升序取最老（C019：并列取 desc 遍历更靠后者，null 时间排最后），判定不按 ID 字典序、不解析令牌；`findSession` 只包装读取。`startSession` 的 starts map 以 `[cache.id, revision, botId]` 合并 promise，finally 按 promise 身份清理，进入 `withBotMutation` 后重查，并检查 `pendingSessions`。
 - 复用分支原样保留云环境，创建分支才调用 `ensureDefaultEnvironment` / `createSession` 并核对响应的 Agent、环境关联；创建时附加 JSON 编码字符串的云欢迎 metadata（不是嵌套对象），`initializeWelcome` 在同 Bot 守卫内标记发送在途、提交引导并保存接受事件 ID。`patchWelcome` 仅更新会话 metadata，不更新 Agent 运行快照；缓存保存失败经 `cacheWarning` 传递。
 - `initializeWelcome` 以会话保存的初始展示名生成主题提问引导，`patchWelcome` 保存该正文的 SHA-256 摘要；Bot 后续改名不改变 pending 初始化正文。
 - `resolveWelcome` 只在未知标记且摘要可核对时完整读取云事件分页，按保存摘要核对首条用户事件，恢复其已接受 ID，不发云写、不自动重发；发送准入同时核对 welcome。具体失败/恢复语义见会话功能文档。
 - `getHistory` 反转原始 desc 页后调用 `normalizeMessage` 过滤显示对象，并排除 welcome.messageId 后按联合主键 upsert；SSE 同样将该 ID 的完整消息转为 cursor，不缓存引导正文。首页边界取原始页首完整事件，非显示事件不因过滤而失去游标作用。
 - 查询 scope 分别为 `['session', botId]` 和 `['messages', sessionId, page]` 的 JSON 编码；页缓存保存归一化结果与确认的分页信息，不将旧页游标用于 live 恢复。
+- `getTimeline`（C019）先 `assertLive`（临时失败且 Bot 已缓存时降级 stale 快照），用 `cache.listSessions` + `cache.listMessages` 缓存优先合成；无缓存 Session 顺序补拉仅首页、可打断，归档/SESSION_NOT_FOUND 补拉失败仅保留快照，权限失败上抛；"加载更早"解码本地令牌按各 Session 云游标续拉，失败保留游标供重试。合并/去重/排序/欢迎过滤由 `timeline-service` 纯模块完成，欢迎 pending/unknown Session 整段隐藏。
 
 合成对象断言：
 
 ```js
 assert.deepEqual(result.session, {
   id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo',
-  status: 'idle', archived: false
+  status: 'idle', archived: false, createdAt: '2026-01-02T00:00:00Z'
 });
 assert.equal(history.latestEventId, 'evt_latest_status');
 ```

@@ -9,7 +9,7 @@ import { openPatCache } from '../cache-store.mjs';
 import { AppError } from '../errors.mjs';
 
 const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null };
-const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false };
+const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false, createdAt: null };
 const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null };
 const syncedAt = '2026-05-18T15:27:11.187Z';
 const secret = 'TEST-ONLY-PAT-MUST-NEVER-REACH-SQLITE';
@@ -366,4 +366,19 @@ test('open failures are sanitized and do not disclose the configured filesystem 
   try {
     cacheError(() => openPatCache({ cacheDir: join(cacheDir, 'upstream-secret\0'), pat: secret }));
   } finally { await rm(cacheDir, { recursive: true, force: true }); }
+});
+
+test('session createdAt keeps valid ISO strings and repairs missing or malformed values to null', async () => {
+  await withCache(async cache => {
+    const createdAt = '2026-01-02T00:00:00Z';
+    cache.applyMetadata([bot], [{ ...session, createdAt }], syncedAt);
+    assert.equal(cache.readSession(session.id).createdAt, createdAt);
+    assert.deepEqual(cache.listSessions(bot.id), [{ ...session, createdAt }]);
+    for (const value of [undefined, null, 42, '', 'not-a-date', { name: secret }]) {
+      cache.upsertSession({ ...session, createdAt: value });
+      assert.equal(cache.readSession(session.id).createdAt, null);
+    }
+    cache.savePage('session-created', { session: { ...session, createdAt } });
+    assert.equal(cache.readPage('session-created').session.createdAt, createdAt);
+  });
 });

@@ -330,4 +330,21 @@ describe('聊天状态与恢复游标', () => {
     expect(state.messages).toHaveLength(1);
     expect(state.cursor).toBe('a');
   });
+  it('合并时间线按共享ID定位跨Session消息，live游标与cache不被快照改写', () => {
+    let state = history(initialChatState, [message('m1')]);
+    state = stream(state, { type: 'message.start', messageId: 'live' });
+    const other = { id: 'x1', sessionId: 'other-session', role: 'user', text: '其他会话', createdAt: null };
+    state = chatReducer(state, { type: 'timeline.loaded', first: true, payload: { items: [other, message('m1'), { id: 'live', sessionId: 's', role: 'assistant', text: '直播完整', createdAt: null }], nextPage: 'tl1.older', cache: { source: 'cache', stale: false, syncedAt: null } } });
+    expect(state.messages.map(item => item.id)).toEqual(['x1', 'm1', 'live']);
+    expect(state.messages.find(item => item.id === 'live').streaming).toBeUndefined();
+    expect(state.cursor).toBe('cursor-z');
+    expect(state.timelineReady).toBe(true);
+    expect(state.nextPage).toBe('tl1.older');
+    expect(state.cache).toEqual({ source: 'cloud', stale: false, syncedAt: null });
+    state = chatReducer(state, { type: 'timeline.loaded', first: false, payload: { items: [{ ...other, id: 'x0' }], nextPage: null, cache: { source: 'cache', stale: false, syncedAt: null } } });
+    expect(state.messages.map(item => item.id)).toEqual(['x0', 'x1', 'm1', 'live']);
+    expect(state.cursor).toBe('cursor-z');
+    state = history(state, [message('m1')]);
+    expect(state.timelineReady).toBe(false);
+  });
 });

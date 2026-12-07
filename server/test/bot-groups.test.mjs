@@ -477,6 +477,7 @@ test('in-flight message confirmation preserves a newer group and caches the conf
       } });
       assert.deepEqual(cache.readSession('sess_demo'), {
         id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_old', status: 'idle', archived: false,
+        createdAt: '2026-01-02T00:00:00Z',
       });
       assert.deepEqual(cache.listMessages('sess_demo'), [result.data.userMessage]);
       assert.deepEqual(JSON.parse(cloud.agents[0].description).group, group);
@@ -508,6 +509,7 @@ test('in-flight session creation preserves a newer group while caching the confi
       assert.equal(result.status, 200);
       assert.deepEqual(result.data, { session: {
         id: 'sess_1', botId: 'agent_demo', environmentId: 'env_default', status: 'running', archived: false,
+        createdAt: '2026-01-02T00:00:00Z',
         welcome: { status: 'sent', messageId: 'evt_user_1' },
       } });
       assert.deepEqual(cache.readSession('sess_1'), result.data.session);

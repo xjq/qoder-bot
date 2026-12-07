@@ -19,7 +19,7 @@
 | [app.mjs](../server/app.mjs) | `createApp({ fetchImpl, baseUrl, allowedOrigins, cacheDir })` 组装 Express、业务上下文、配置恢复及错误处理中间件；导入模块不监听。测试注入模拟 fetch 和专用目录。 |
 | [credential-store.mjs](../server/credential-store.mjs) | `createCredentialStore` 读取、同步保存、删除当前单例明文 PAT；失败脱敏。 |
 | [sse.mjs](../server/sse.mjs) | 只负责 HTTP 写入、背压、握手、错误及连接清理；解析与归一化由 [stream.mjs](../server/stream.mjs) 提供。 |
-| [routes](../server/routes/)、[security.mjs](../server/security.mjs)、[errors.mjs](../server/errors.mjs) | 配置、环境、Bot、Session 路由；Host/Origin/写标记验证；脱敏错误与响应边界。 |
+| [routes](../server/routes/)、[security.mjs](../server/security.mjs)、[errors.mjs](../server/errors.mjs) | 配置、环境、Bot、Session 路由；Host/Origin/写标记验证；脱敏错误与响应边界。2026-12-08 C019（Issue #29）：bots 路由新增 `GET /:botId/messages` 合并时间线入口，`GET /:botId/session` 语义改为最老可用会话（契约 v12）。 |
 | [test/helpers.mjs](../server/test/helpers.mjs) | `withApp`、`withServer`、`listenFetchSafe`、合成云对象与可控上游；只清理自己创建的测试目录。 |
 
 跨端共用的业务模块表见[共享业务核心 §1.1](./core.md#11-跨端共用模块)。

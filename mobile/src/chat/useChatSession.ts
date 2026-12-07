@@ -3,7 +3,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import type { BusinessOwner } from '../business/owner';
 import { toUiError, unknownOutcome } from '../business/errors';
 import type {
-  CacheInfo, ErrorPayload, HistoryPage, Message, Session, StreamFrame, Welcome,
+  CacheInfo, ErrorPayload, HistoryPage, Message, Session, StreamFrame, TimelinePage, Welcome,
 } from '../business/types';
 
 export interface UiMessage extends Message { streaming?: boolean; interrupted?: boolean }
@@ -17,6 +17,7 @@ export interface ChatState {
   welcome: Welcome | null;
   cache: CacheInfo | null;
   nextPage: string | null;
+  timelineReady: boolean;
   cursor: string | null;
   anchors: Record<string, string | null>;
   hasAnchor: boolean;
@@ -34,7 +35,7 @@ export interface ChatState {
 
 const initial: ChatState = {
   messages: [], draft: '', status: 'idle', connection: 'loading', error: null, welcome: null,
-  cache: null, nextPage: null, cursor: null, anchors: {}, hasAnchor: false, recoveryAnchor: null,
+  cache: null, nextPage: null, timelineReady: false, cursor: null, anchors: {}, hasAnchor: false, recoveryAnchor: null,
   seenIds: [], terminatedIds: [], submitting: false, turnPending: false, canceling: false,
   cancelHttp: false, completedSinceSend: false, statusKnown: false, readOnly: false,
 };
@@ -81,6 +82,7 @@ const mergeHistory = (current: UiMessage[], items: UiMessage[], first: boolean, 
 export type ChatAction =
   | { type: 'reset'; status?: Session['status']; welcome?: Welcome | null }
   | { type: 'history.loaded'; payload: HistoryPage; first: boolean }
+  | { type: 'timeline.loaded'; payload: TimelinePage; first: boolean }
   | { type: 'welcome.synced'; welcome?: Welcome | null; confirmed?: boolean }
   | { type: 'status.synced'; status: Session['status']; releasePending?: boolean }
   | { type: 'connection.changed'; connection: ChatState['connection']; error?: ErrorPayload | null; readOnly?: boolean }
@@ -109,6 +111,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         messages,
         nextPage: page.nextPage,
+        timelineReady: false,
         cache: page.cache ?? state.cache,
         welcome: mergeWelcome(state.welcome, page.session.welcome),
         anchors,
@@ -116,6 +119,25 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         recoveryAnchor: Object.values(anchors)[0] ?? null,
         cursor: action.first && state.cursor === null && !state.hasAnchor ? page.latestEventId : state.cursor,
         status: action.first && !state.statusKnown ? page.session.status : state.status,
+        seenIds: [...new Set([...state.seenIds, ...page.items.map(item => item.id)])],
+        terminatedIds: state.terminatedIds.filter(id => !page.items.some(item => item.id === id)),
+      };
+    }
+    case 'timeline.loaded': {
+      const page = action.payload;
+      // Cross-session snapshot merges by shared IDs; live messages stay at the tail and the
+      // merged local token replaces the single-session cursor for "load older" only.
+      const messages = mergeHistory(state.messages, page.items, action.first, false);
+      const anchors = { ...state.anchors };
+      for (const item of page.items) delete anchors[item.id];
+      return {
+        ...state,
+        messages,
+        nextPage: page.nextPage,
+        timelineReady: true,
+        anchors,
+        hasAnchor: Object.keys(anchors).length > 0,
+        recoveryAnchor: Object.values(anchors)[0] ?? null,
         seenIds: [...new Set([...state.seenIds, ...page.items.map(item => item.id)])],
         terminatedIds: state.terminatedIds.filter(id => !page.items.some(item => item.id === id)),
       };
@@ -311,6 +333,7 @@ export function useChatSession(
   useEffect(() => {
     if (!session || !revision || !active) return;
     const sessionId = session.id;
+    const botId = session.botId;
     const controller = new AbortController();
     void run();
     return () => {
@@ -338,6 +361,14 @@ export function useChatSession(
               error: toUiError(Object.assign(new Error('stale'), { code: 'CLOUD_ERROR' })),
             });
             return;
+          }
+          try {
+            const timeline = (await owner.getTimeline(botId)).data;
+            if (controller.signal.aborted) return;
+            commit({ type: 'timeline.loaded', payload: timeline, first: true });
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            commit({ type: 'error.changed', error: toUiError(error) });
           }
           const currentState = stateRef.current;
           const cursor = cursorReset ? page.latestEventId
@@ -432,8 +463,13 @@ export function useChatSession(
     const target = session;
     if (!target || !now.nextPage) return;
     try {
-      const page = (await owner.getHistory(target.id, now.nextPage)).data;
-      commit({ type: 'history.loaded', payload: page, first: false });
+      if (now.timelineReady) {
+        const page = (await owner.getTimeline(target.botId, now.nextPage)).data;
+        commit({ type: 'timeline.loaded', payload: page, first: false });
+      } else {
+        const page = (await owner.getHistory(target.id, now.nextPage)).data;
+        commit({ type: 'history.loaded', payload: page, first: false });
+      }
     } catch (error) {
       commit({ type: 'error.changed', error: toUiError(error) });
     }

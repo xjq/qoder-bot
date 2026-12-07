@@ -54,7 +54,11 @@ describe('真实组件与MSW模拟服务', () => {
       expect(screen.queryByText('请主动介绍自己并给出欢迎引导')).toBeNull();
       const input = screen.getByRole('textbox', { name: '消息' });
       await waitFor(() => expect(input).not.toBeDisabled());
-      await userEvent.type(input, '请主动介绍自己并给出欢迎引导{Enter}');
+      await userEvent.type(input, '请主动介绍自己并给出欢迎引导');
+      // The welcome turn may still be running when the textarea enables; wait for the send
+      // affordance so Enter is not swallowed by the busy guard (pre-existing timing race).
+      await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).not.toBeDisabled());
+      await userEvent.type(input, '{Enter}');
       expect(await screen.findByText('请主动介绍自己并给出欢迎引导')).toBeInTheDocument();
       await screen.findByText('这是一条合成回复。不会调用任何云服务。');
       await userEvent.click(screen.getByRole('button', { name: '打开 Bot 星星助手 A' }));
@@ -161,6 +165,28 @@ describe('真实组件与MSW模拟服务', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeDisabled());
     await userEvent.type(input, '第二轮{Enter}');
     await waitFor(() => expect(screen.getAllByText('这是一条合成回复。不会调用任何云服务。')).toHaveLength(2));
+  });
+  it('合并时间线加载更早走Bot级入口，归档Session的缓存快照按时间并入', async () => {
+    const requests = [];
+    const observe = ({ request }) => { requests.push(`${request.method} ${new URL(request.url).pathname}${new URL(request.url).search}`); };
+    server.events.on('request:start', observe);
+    try {
+      render(<App />);
+      await userEvent.type(await screen.findByLabelText('Qoder PAT'), 'demo-pat-a');
+      await userEvent.click(screen.getByRole('button', { name: '连接' }));
+      await userEvent.click(await screen.findByRole('button', { name: '打开 Bot 星星助手 A' }));
+      await screen.findByText('从一个小目标开始。');
+      expect(requests.some(entry => entry.startsWith('GET /api/bots/') && entry.includes('/messages'))).toBe(true);
+      await userEvent.click(screen.getByRole('button', { name: '加载更早消息' }));
+      await screen.findByText('你好，我是合成的星星助手。');
+      await userEvent.click(screen.getByRole('button', { name: '加载更早消息' }));
+      await screen.findByText('更早的提问');
+      expect(screen.getByText('更早的回答')).toBeInTheDocument();
+      const olderCalls = requests.filter(entry => entry.startsWith('GET /api/bots/') && entry.includes('/messages?page='));
+      expect(olderCalls.length).toBe(2);
+      expect(requests.filter(entry => entry.startsWith('GET /api/sessions/') && entry.includes('/messages?page='))).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: '加载更早消息' })).toBeNull();
+    } finally { server.events.removeListener('request:start', observe); }
   });
   it('旧缓存恢复新鲜历史与ready后清除离线告警，不自动发送或取消', async () => {
     resetMockState('cache-stale');

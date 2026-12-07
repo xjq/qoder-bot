@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile, access } from 'node:fs/promises';
 
 const server = new URL('../', import.meta.url);
-const coreFiles = ['attachments', 'bot-defaults', 'bot-format', 'bot-service', 'cache-shape', 'config-store', 'environment-service', 'errors', 'qca-client', 'routine-service', 'runtime', 'session-service', 'stream', 'sync-service', 'validation'].map(name => `${name}.mjs`);
+const coreFiles = ['attachments', 'bot-defaults', 'bot-format', 'bot-service', 'cache-shape', 'config-store', 'environment-service', 'errors', 'qca-client', 'routine-service', 'runtime', 'session-service', 'stream', 'sync-service', 'timeline-service', 'validation'].map(name => `${name}.mjs`);
 
 test('shared core imports only its own modules and has no platform or HTTP objects', async () => {
   for (const name of coreFiles) {

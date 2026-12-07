@@ -202,6 +202,10 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
       const result = await sessionService.getHistory(ctx, sessionId, validatePage(page));
       return { ...result, items: result.items.map(message => ({ ...message, images: message.images.map(image => ({ ...image, data: null })) })) };
     },
+    getTimeline: async (ctx, { botId, page }) => {
+      const result = await sessionService.getTimeline(ctx, botId, validatePage(page));
+      return { ...result, items: result.items.map(message => ({ ...message, images: message.images.map(image => ({ ...image, data: null })) })) };
+    },
     sendMessage: async (ctx, { sessionId, text, images, files }) => {
       const result = await sessionService.sendMessage(ctx, sessionId, { text, ...attachmentParts(images, files) });
       return { ...result, userMessage: { ...result.userMessage, images: result.userMessage.images.map(image => ({ ...image, data: null })) } };
@@ -221,7 +225,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId'],
     getBot: ['botId'], renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
     moveBot: ['botId', 'group'], checkBotGroup: ['botId', 'group'], archiveBot: ['botId'], findSession: ['botId'], startSession: ['botId'],
-    getSession: ['sessionId'], getHistory: ['sessionId', 'page'], sendMessage: ['sessionId', 'text', 'images', 'files'], cancelSession: ['sessionId'], ensureEnvironment: [],
+    getSession: ['sessionId'], getHistory: ['sessionId', 'page'], getTimeline: ['botId', 'page'], sendMessage: ['sessionId', 'text', 'images', 'files'], cancelSession: ['sessionId'], ensureEnvironment: [],
     listRoutines: ['botId', 'page'], getRoutine: ['botId', 'routineId'],
     updateRoutine: ['botId', 'routineId', 'content', 'cron', 'timezone'],
     pauseRoutine: ['botId', 'routineId'], resumeRoutine: ['botId', 'routineId'], archiveRoutine: ['botId', 'routineId'],

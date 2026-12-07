@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import type {
   BotGroup, BotPage, BotState, ConfigState, CreateBotResult, Envelope, HistoryPage,
-  SendResult, SessionLookup, SessionStart, StreamFrame,
+  SendResult, SessionLookup, SessionStart, StreamFrame, TimelinePage,
 } from './types';
 
 export interface SubscriptionHandlers {
@@ -124,6 +124,10 @@ export class BusinessOwner {
 
   getHistory(sessionId: string, page?: string) {
     return this.run<HistoryPage>('getHistory', page ? { sessionId, page } : { sessionId });
+  }
+
+  getTimeline(botId: string, page?: string) {
+    return this.run<TimelinePage>('getTimeline', page ? { botId, page } : { botId });
   }
 
   sendMessage(sessionId: string, text: string) { return this.run<SendResult>('sendMessage', { sessionId, text }); }

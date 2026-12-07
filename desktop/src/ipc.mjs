@@ -7,7 +7,7 @@ const BUSINESS = Object.freeze({
   renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
   moveBot: ['botId', 'group'], checkBotGroup: ['botId', 'group'], archiveBot: ['botId'],
   findSession: ['botId'], startSession: ['botId'], getSession: ['sessionId'],
-  getHistory: ['sessionId', 'page'], sendMessage: ['sessionId', 'text'],
+  getHistory: ['sessionId', 'page'], getTimeline: ['botId', 'page'], sendMessage: ['sessionId', 'text'],
   cancelSession: ['sessionId'], ensureEnvironment: [],
   listRoutines: ['botId', 'page'], getRoutine: ['botId', 'routineId'],
   updateRoutine: ['botId', 'routineId', 'content', 'cron', 'timezone'],

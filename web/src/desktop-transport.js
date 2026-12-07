@@ -50,6 +50,7 @@ function operationFor(url, method, body) {
       if (parts.length === 2 && method === 'DELETE') return ['archiveBot', input];
       if (parts.length === 3 && parts[2] === 'session' && method === 'GET') return ['findSession', input];
       if (parts.length === 3 && parts[2] === 'session' && method === 'POST') return ['startSession', input];
+      if (parts.length === 3 && parts[2] === 'messages' && method === 'GET') return ['getTimeline', { ...input, ...page }];
       if (method === 'POST' && parts.length === 3 && parts[2] === 'name') return ['renameBot', input];
       if (method === 'POST' && parts.length === 4 && parts[2] === 'name' && parts[3] === 'check') return ['checkBotName', input];
       if (method === 'POST' && parts.length === 3 && parts[2] === 'group') return ['moveBot', input];
