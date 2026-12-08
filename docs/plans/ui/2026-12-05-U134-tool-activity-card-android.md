@@ -32,7 +32,7 @@
 - 共享归一化事件另评审批准，核实活动身份、三状态权威、脱敏及重复／乱序语义，缺能力则阻塞。
 - 移动业务订阅适配须审定；[HTTP 契约](../../api-contract.md)只覆盖 BFF，不为移动复制字段副本。
 - 新 Bot 已启用全部内置工具，未显示卡片不等于无工具，本片不改工具权限。
-- 遵守[规则](../../../AGENTS.md#rules)，保留完整云 ID、cursor、delta 锚点及 revision／Session 隔离。
+- 遵守[规则](../../../AGENTS.md#开发规范)，保留完整云 ID、cursor、delta 锚点及 revision／Session 隔离。
 
 ## 独立验证
 

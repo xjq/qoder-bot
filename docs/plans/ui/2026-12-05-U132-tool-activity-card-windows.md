@@ -32,7 +32,7 @@
 - 共享事件归一化另行批准评审，先明确身份、开始／结束／失败、脱敏及乱序语义，未确认不得开发接入。
 - 桌面受限流适配须同步审定，不新增通用 IPC；[HTTP 契约](../../api-contract.md)不是桌面协议副本。
 - 新 Bot 已启用全部内置工具，不以 UI 无卡片声称无工具；卡片不改工具权限。
-- 遵守[安全规则](../../../AGENTS.md#rules)，保留完整云 ID、cursor、delta 锚点及 owner／revision／Session 隔离。
+- 遵守[安全规则](../../../AGENTS.md#开发规范)，保留完整云 ID、cursor、delta 锚点及 owner／revision／Session 隔离。
 
 ## 独立验证
 

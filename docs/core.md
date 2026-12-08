@@ -280,6 +280,6 @@ assert.equal(cancelCalls.length, 0);
 | B7 集成与隔离 | [integration.test.mjs](../server/test/integration.test.mjs)、[revision-isolation.test.mjs](../server/test/revision-isolation.test.mjs)、[inflight-reconfiguration.test.mjs](../server/test/inflight-reconfiguration.test.mjs)、[headers.test.mjs](../server/test/headers.test.mjs)：模拟 HTTP 闭环、跨 PAT/Session 上下文、迟到配置回调、缓存警告与脱敏响应头；镜像/卷不由这些测试证明。 |
 | 共享核心边界 | [core-boundary.test.mjs](../server/test/core-boundary.test.mjs)：显式纯文件清单守护纯核心不依赖 Node/Express/Buffer；新增 `server` 根级纯模块须同步清单。 |
 
-验收证据须注明实际日期、命令、环境与结果；本文保留的 2026-11-28 模型字段核查（§3.3）仅为历史，未提供本次的真实云、Docker 或平台通过证据。未运行项目按[开发指引](../AGENTS.md#rules)明确标为未验证。
+验收证据须注明实际日期、命令、环境与结果；本文保留的 2026-11-28 模型字段核查（§3.3）仅为历史，未提供本次的真实云、Docker 或平台通过证据。未运行项目按[开发指引](../AGENTS.md#开发规范)明确标为未验证。
 
 核心专用参考：[Node 24 SQLite](https://nodejs.org/docs/latest-v24.x/api/sqlite.html)。共享公开资料入口见[开发指引](../AGENTS.md#参考依据)；引用资料不代表本次重新核验云行为。

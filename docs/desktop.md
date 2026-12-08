@@ -6,7 +6,7 @@
 - 跨平台边界见[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)。桌面独立客户端以受限 IPC 访问 Electron 内受信任业务层，不依赖服务器版或电脑。
 - 业务核心与 HTTP/SSE 契约分别见[共享业务核心](./core.md)、[接口契约](./api-contract.md)；桌面不走 HTTP 契约，IPC 字段表不在其它文档维护副本。
 - [desktop/package.json](../desktop/package.json) 是 Electron 壳；界面由 [web](../web/) 构建产物承载，实施要点见[Web 前端](./web.md)。
-- 参考资产使用约束与生成产物纪律见 [AGENTS.md](../AGENTS.md#rules)。
+- 参考资产使用约束与生成产物纪律见 [AGENTS.md](../AGENTS.md#开发规范)。
 
 ## 2. 桌面壳与受信任业务层
 

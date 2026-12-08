@@ -54,7 +54,7 @@ Express 5 async 路由拒绝交给错误中间件。普通 HTTP 错误返回契�
 
 ### 4.1 测试装配与清理
 
-常规安装、运行及验证命令见[命令与运行边界](../AGENTS.md#命令与运行边界)，测试与授权纪律见[开发指引](../AGENTS.md#rules)。后端独有文件监听脚本见 [server/package.json](../server/package.json)，从仓库根目录运行：
+常规安装、运行及验证命令见[命令与运行边界](../AGENTS.md#命令与运行边界)，测试与授权纪律见[开发指引](../AGENTS.md#开发规范)。后端独有文件监听脚本见 [server/package.json](../server/package.json)，从仓库根目录运行：
 
 ```sh
 npm --prefix server run dev
@@ -132,4 +132,4 @@ docker run --rm -p 127.0.0.1:4000:4000 -v qoderbot-cache:/data/cache qoderbot-se
 - 安全边界：[security.test.mjs](../server/test/security.test.mjs)，覆盖 Host/Origin 白名单与写请求标记。
 - SSE HTTP 限额与连接清理：[sse-limits.test.mjs](../server/test/sse-limits.test.mjs)，覆盖 drain/close 与 1 MiB/4096 限额。
 
-验收证据须注明实际日期、命令、环境与结果；本文未提供本次的真实云、Docker 或平台通过证据。未运行项目按[开发指引](../AGENTS.md#rules)明确标为未验证。
+验收证据须注明实际日期、命令、环境与结果；本文未提供本次的真实云、Docker 或平台通过证据。未运行项目按[开发指引](../AGENTS.md#开发规范)明确标为未验证。

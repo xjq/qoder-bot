@@ -5,7 +5,7 @@
 - 产品总览、全局安全/授权约束、命令与功能索引见 [AGENTS.md](../AGENTS.md)。具体功能目标、行为及验收以各章链接的日期功能文档为唯一来源；本文件仅保留 Web 实施要点、源码/回归定位及日期证据。
 - 请求、响应、字段表、错误码与事件格式只见 [HTTP/SSE 契约](./api-contract.md)。共享业务核心与 BFF 实现定位见[共享业务核心](./core.md)、[服务器版](./server.md)，不作为功能规则的替代来源。
 - [web/package.json](../web/package.json) 使用 React/Vite、局部 hooks/reducer、API/SSE 适配、MSW 与 Playwright。桌面壳与移动端各自独立，见[桌面端](./desktop.md)、[移动端](./mobile.md)。
-- 凭据与浏览器存储边界分别见 [凭据持久化](./features/2026-11-29-credential-storage.md)、[消息历史](./features/2026-11-29-message-history.md)；参考资产使用约束见 [AGENTS.md](../AGENTS.md#rules)。
+- 凭据与浏览器存储边界分别见 [凭据持久化](./features/2026-11-29-credential-storage.md)、[消息历史](./features/2026-11-29-message-history.md)；参考资产使用约束见 [AGENTS.md](../AGENTS.md#开发规范)。
 - 2026-12-01 Windows 功能分支已接入[独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)：Web/服务器版保留 BFF，桌面源码改为 IPC 与受信任业务层；macOS 尚未构建或运行，Android/iOS 仍只有表现层。Windows GUI/安装与真实云验收未通过或未执行，不将源码、测试和目录包当作平台完成。
 
 下文 A1–A7、V1–V2 仅用于定位实施与历史证据，**不是完成状态**。第 10 节保留 2026-11-28 的记录与未完成项。
@@ -120,7 +120,7 @@
 
 ## 8. 视觉来源、生成产物与回归（V1–V2）
 
-**功能规则与平台验收：**[头像](./features/2026-11-29-avatar.md)；全局参考资产/许可与生成产物约束见 [AGENTS.md](../AGENTS.md#rules)。下列仅描述现有移植和夹具实现，不另立跨端产品验收规则。桌面壳与移动端的平台适配见[桌面端](./desktop.md)、[移动端](./mobile.md)。
+**功能规则与平台验收：**[头像](./features/2026-11-29-avatar.md)；全局参考资产/许可与生成产物约束见 [AGENTS.md](../AGENTS.md#开发规范)。下列仅描述现有移植和夹具实现，不另立跨端产品验收规则。桌面壳与移动端的平台适配见[桌面端](./desktop.md)、[移动端](./mobile.md)。
 
 ### 冻结来源与移植定位（V1）
 
@@ -152,7 +152,7 @@ npm --prefix web run test:visual
 
 ### 命令来源与前端专项脚本
 
-常规安装、test/build/start、mock 预览和运行依赖见 [AGENTS.md：命令与运行边界](../AGENTS.md#命令与运行边界)；reference/visual 命令见 [生成产物与视觉回归](#生成产物与视觉回归)，全局测试纪律见 [验证与定位问题](../AGENTS.md#rules)，前端定点命令见下方回归入口。
+常规安装、test/build/start、mock 预览和运行依赖见 [AGENTS.md：命令与运行边界](../AGENTS.md#命令与运行边界)；reference/visual 命令见 [生成产物与视觉回归](#生成产物与视觉回归)，全局测试纪律见 [验证与定位问题](../AGENTS.md#开发规范)，前端定点命令见下方回归入口。
 
 [web/package.json](../web/package.json) 的前端专项边界脚本如下（仓库根目录执行）：
 

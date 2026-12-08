@@ -32,7 +32,7 @@
 - 共享归一化另行评审批准，先核实活动身份、三状态权威、脱敏与乱序语义；缺能力则阻塞。
 - macOS 受限流及原生运行条件单独确认，不放宽 IPC／CSP 或签名权限。
 - 新 Bot 已启用全部内置工具，不将缺卡片误写为无工具；[HTTP 契约](../../api-contract.md)不充当桌面协议副本。
-- 按[规则](../../../AGENTS.md#rules)维持完整云 ID、cursor、delta 锚点和配置／Session 隔离。
+- 按[规则](../../../AGENTS.md#开发规范)维持完整云 ID、cursor、delta 锚点和配置／Session 隔离。
 
 ## 独立验证
 

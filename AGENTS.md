@@ -12,9 +12,9 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 已确认的跨平台目标是：服务器版保持前后端架构，Windows/macOS 经受限 IPC 使用 Electron 内受信任业务层，Android/iOS 使用 App 内业务层；客户端各自直连 QCA、维护本地缓存与受保护凭据，不依赖服务器版或电脑。共用核心、平台适配与阶段验收见[服务器版与独立客户端架构](docs/features/2026-11-30-multi-platform-architecture.md)。本轮仅文档，不授权实施、凭据迁移或部署变更；功能定位仍见对应文档和各端开发说明。
 
-## rules
+## 开发规范
 
-### 规划
+### 产品规划
 
 [docs/plans/](docs/plans/) 是未来功能规划入口，不替代 `docs/features/` 的现行功能文档或唯一接口契约。
 
@@ -31,18 +31,19 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 4. **测试与归档**：该功能点约定的适用测试和验收完成后，先在 `docs/features/` 加入对应日期记录，保留原规划编号、Issue 关联、实际交付范围、行为与边界、实现定位，以及测试日期、环境、命令和结果。测试失败或必要验收未完成时保留 plan，不冒充完成；模拟、构建或其它端证据不能替代目标端验收。
 5. **移除已完成计划**：确认 features 记录完整后，从 `docs/plans/` 删除对应 plan，同步本文件索引及所有依赖引用，使链接指向 features 中的记录；不保留两份现行计划。归档如实注明合并、发布和剩余范围状态，测试完成或归档不等于已合并、已发布，也不授权自动关闭 Issue。
 
-### 设计
+### 架构设计
 
 1. **读取开放 Issue**：用 `gh issue list --state open` 取当前仓库的开放 Issue，逐条处理；不凭记忆、计划或历史记录代替 Issue 原文。
 2. **核对是否已实现**：按 Issue 描述逐项对照正式文档（`docs/features/`、唯一接口契约和各端开发说明）与对应源码、测试，记录可复核的路径和行号证据。证据不足以判定时按未实现处理并写明缺口，不凭印象标记重复。
 3. **已实现则标记重复**：把该 Issue 置为原生 `Duplicate` 状态并关联被重复的 Issue（`gh issue close <编号> --reason duplicate --duplicate-of <被重复 Issue 编号或 URL>`，等价于 `setIssueStatus` 传 `duplicateIssueId`），在评论中写明已实现的证据。重复状态必须指向被重复的 Issue；没有可指向对象或结论有争议时先回报，不擅自关闭，也不用标签代替原生状态。
-4. **未实现则完成设计**：按项目现行约束（共享核心与各端分层、唯一接口契约、既有功能规则）给出设计方案，写在该 Issue 的评论里，至少包含单一目标、范围与不做、现状证据、跨端与契约影响、待确认项和独立验证方式。
-5. **状态改为 Todo**：设计完成后把该 Issue 的 GitHub 原生状态设为 `Todo`：先读 `repository.planningStatuses` 取得当次 `Todo` 的 `id`，再用 `setIssueStatus(input:{issueId,statusId})` 设置，并读回 `issue.status.name` 确认。状态只用原生状态流转，不使用 Project，也不用标签代替状态；状态 ID 不写死。
-6. 本阶段只产出 Issue 评论与原生状态（`Duplicate` 或 `Todo`），不改仓库代码与正式文档，也不授权实施、提交、合并、推送或发布。
+4. **已设计未实施则跳过**：未实现时先查该 Issue 是否已有本阶段的设计评论（覆盖单一目标、范围与不做、现状证据、跨端与契约影响、待确认项与独立验证方式），并用 `gh issue develop --list <编号>` 与开放 PR 关联（PR 正文 `Closes #<编号>`）确认尚无分支、无 PR，原生状态仍为 `Todo` 或 `Backlog`。判定为“已完成设计、尚未实施”时直接跳过该 Issue：不追加第二份设计评论、不重写或修订已有设计、不再次设置同一状态，也不改用 `Duplicate` 等状态代替跳过；跳过项在本阶段汇总中列出编号与已有设计评论链接，交回人工决定是进入代码编写还是明确要求重新设计。仅当设计评论缺失，或已有评论明确不覆盖上述要点（如缺独立验证方式、缺契约影响）时，才按下一条补全设计，并在评论写明是对既有设计的补全而非重做。
+5. **未实现则完成设计**：按项目现行约束（共享核心与各端分层、唯一接口契约、既有功能规则）给出设计方案，写在该 Issue 的评论里，至少包含单一目标、范围与不做、现状证据、跨端与契约影响、待确认项和独立验证方式。
+6. **状态改为 Todo**：设计完成后把该 Issue 的 GitHub 原生状态设为 `Todo`：先读 `repository.planningStatuses` 取得当次 `Todo` 的 `id`，再用 `setIssueStatus(input:{issueId,statusId})` 设置，并读回 `issue.status.name` 确认。状态只用原生状态流转，不使用 Project，也不用标签代替状态；状态 ID 不写死。
+7. 本阶段只产出 Issue 评论与原生状态（`Duplicate` 或 `Todo`）；按第 4 条跳过的 Issue 不留评论、不动状态。不改仓库代码与正式文档，也不授权实施、提交、合并、推送或发布。
 
-### 实施
+### 代码编写
 
-1. **拉取待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `Todo` 的 Issue，逐条处理；不凭记忆或标签判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回设计阶段，不直接实现。
+1. **拉取待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `Todo` 的 Issue，逐条处理；不凭记忆或标签判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回架构设计阶段，不直接实现。
 2. **状态改为 In progress**：读当次 `planningStatuses` 取得 `In progress` 的 `id`，用 `setIssueStatus` 设置并读回 `status.name` 确认；不写死状态 ID，也不沿用旧值。
 3. **拉代码建分支**：在独立 git worktree 中基于最新默认分支创建专属功能分支（`git fetch` 后 `git worktree add <路径> -b <分支> origin/master`），或用 `gh issue develop <编号> --base master --name <分支> --checkout` 创建并原生关联分支；不在 `master` 或其他功能工作区直接开发。分支名必须与规划分类对应：前缀取该 Issue 分类标签对应的规划目录名（`core/`、`auxiliary/`、`ui/`、`deployment/`），其后依次为规划编号（小写，如 `u161`、`d001`）与简短描述，即 `<分类>/<规划编号>-<简短描述>`（例：`ui/u161-mint-theme-web`、`deployment/d001-github-release-feed`）；没有对应 plan 编号时用 Issue 编号（例：`auxiliary/issue17-hide-menubar`）。分类标签缺失或与规划目录不一致时先回报，不自行选前缀。
 4. **按设计实现**：只实现该 Issue 设计评论确定的范围，不顺带扩展；共享逻辑在共享核心实现一次，接口变化同步唯一契约与各端独立 fixture。设计与现状冲突或有缺口时回到 Issue 讨论，不擅自改设计。
@@ -62,7 +63,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 6. **保留人工核验环境**：同时保留可供人工核验的环境或产物（Web 预览地址、桌面安装包、移动构建产物等），在报告中写明访问方式、所需授权与保留期限；部署到公网或生产需另行授权，不擅自部署。
 7. **人工确认通过**：用户明确确认可以合入主分支后，执行 `gh pr merge` 合入 `master`（合并策略由用户指定），PR 随合并关闭，Issue 由 PR 正文的 `Closes #<编号>` 自动关闭；随后仍用 `setIssueStatus` 把该 Issue 原生状态设为 `Done` 并读回确认（原生规划状态与 Issue 关闭状态相互独立）；该确认即合并授权，本阶段不自行决定合并。
 8. **人工不通过**：执行 `gh pr close` 关闭该 PR，把用户意见原文评论到 PR（`gh pr comment`），并用 `setIssueStatus` 把 Issue 原生状态退回 `Backlog`，等待重新设计；不删除分支、不改写用户意见。
-9. 无论通过与否，都在 Issue 记录人工结论；归档仍按规划阶段的“测试与归档”执行（先写 features 记录再移除 plan），本阶段不直接删除 plan、不发布。
+9. 无论通过与否，都在 Issue 记录人工结论；归档仍按产品规划阶段的“测试与归档”执行（先写 features 记录再移除 plan），本阶段不直接删除 plan、不发布。
 
 ## 命令与运行边界
 
@@ -86,7 +87,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 ```text
 qoder-bot/
-├── AGENTS.md               项目总览、rules、命令与功能索引
+├── AGENTS.md               项目总览、开发规范、命令与功能索引
 ├── CHANGELOG.md            用户向变更日志，每次发版时更新
 ├── compose.yaml            本地 Docker 联调配置
 ├── docs/
@@ -121,7 +122,7 @@ qoder-bot/
 
 ## 文档入口
 
-本文件是项目总览、rules 与功能索引。实现与回归定位按共用层与各端分列：[共享业务核心](docs/core.md)描述跨端共用的上游适配、模块职责、实现机制与回归定位；[服务器版](docs/server.md)描述 BFF 入口、凭据存储、部署与回归定位；[Web 前端](docs/web.md)、[桌面端](docs/desktop.md)、[移动端](docs/mobile.md)分别描述各端实现、平台适配和历史证据。各功能说明见下表，[接口契约](docs/api-contract.md)集中维护 HTTP/SSE 格式，只覆盖服务器版 BFF，桌面 IPC 与移动 App 内业务层不走该契约。
+本文件是项目总览、开发规范与功能索引。实现与回归定位按共用层与各端分列：[共享业务核心](docs/core.md)描述跨端共用的上游适配、模块职责、实现机制与回归定位；[服务器版](docs/server.md)描述 BFF 入口、凭据存储、部署与回归定位；[Web 前端](docs/web.md)、[桌面端](docs/desktop.md)、[移动端](docs/mobile.md)分别描述各端实现、平台适配和历史证据。各功能说明见下表，[接口契约](docs/api-contract.md)集中维护 HTTP/SSE 格式，只覆盖服务器版 BFF，桌面 IPC 与移动 App 内业务层不走该契约。
 
 ## 功能点文档
 
