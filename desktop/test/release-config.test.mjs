@@ -17,14 +17,15 @@ test('桌面 publish 指向 xjq/qoder-bot GitHub Release，pack/dist 保持 --pu
 test('release 工作流两段式：build 不接触 Release API，publish 无审批门禁且权限最小化', async () => {
   const yaml = await readWorkflow();
   const buildStart = yaml.indexOf('\n  build:');
+  const androidStart = yaml.indexOf('\n  android-assets:');
   const publishStart = yaml.indexOf('\n  publish:');
-  assert.ok(buildStart > 0 && publishStart > buildStart, 'build/publish job sections not found');
-  const buildSection = yaml.slice(buildStart, publishStart);
+  assert.ok(buildStart > 0 && androidStart > buildStart && publishStart > androidStart, 'build/android-assets/publish job sections not found in order');
+  const buildSection = yaml.slice(buildStart, androidStart);
   const publishSection = yaml.slice(publishStart);
   assert.ok(!buildSection.includes('gh release'), 'build job must not touch Release API');
   assert.ok(!buildSection.includes('contents: write'), 'build job must stay read-only');
   assert.match(buildSection, /actions\/upload-artifact@v4/);
-  assert.match(publishSection, /needs: build/);
+  assert.match(publishSection, /needs: \[build, android-assets\]/);
   assert.ok(!publishSection.includes('environment:'), 'publish job must not gate on an approval environment');
   assert.match(publishSection, /permissions:\s*\n\s*contents: write/);
   assert.match(yaml, /permissions:\n  contents: read/);
@@ -33,6 +34,71 @@ test('release 工作流两段式：build 不接触 Release API，publish 无审�
   assert.ok(!yaml.includes('workflow_dispatch'), 'release must trigger on tag push only');
   assert.ok(!yaml.includes('inputs.tag'), 'tag must come from github.ref_name, not a manual input');
   assert.match(yaml, /github\.ref_name/);
+});
+
+test('release 工作流 android-assets 段只读签名/验签/读回，不接触 Release API，测试签名 APK 被负对照拒绝', async () => {
+  const yaml = await readWorkflow();
+  const androidStart = yaml.indexOf('\n  android-assets:');
+  const publishStart = yaml.indexOf('\n  publish:');
+  assert.ok(androidStart > 0 && publishStart > androidStart, 'android-assets job section not found');
+  const androidSection = yaml.slice(androidStart, publishStart);
+  // android-assets 与 build 同为只读构建段：不接触 Release API、不提权 write。
+  assert.ok(!androidSection.includes('gh release'), 'android-assets job must not touch Release API');
+  assert.ok(!androidSection.includes('contents: write'), 'android-assets job must stay read-only');
+  assert.match(androidSection, /permissions:\s*\n\s*contents: read\s*\n\s*actions: read/);
+  assert.match(androidSection, /actions\/upload-artifact@v4/);
+  assert.match(androidSection, /name: release-android-\$\{\{ github\.ref_name \}\}/);
+  // 同构复制 #26 D406 签名序列（含 D1 修复）：apksigner 显式重签 v1/v2/v3 + 强制校验 v1。
+  assert.match(androidSection, /apksigner" sign/);
+  assert.match(androidSection, /--v1-signing-enabled true/);
+  assert.match(androidSection, /--v2-signing-enabled true/);
+  assert.match(androidSection, /--v3-signing-enabled true/);
+  assert.match(androidSection, /--min-sdk-version 23/);
+  assert.match(androidSection, /Verified using v1 scheme \(JAR signing\): true/);
+  assert.match(androidSection, /37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2/);
+  // aapt2 读回 versionCode/versionName/package，不信任构建输入。
+  assert.match(androidSection, /aapt2" dump badging/);
+  assert.match(androidSection, /APK versionName \$actual_name != tag version/);
+  assert.match(androidSection, /APK versionCode \$actual_code != app\.json/);
+  // 负对照：篡改副本与测试签名 APK 必须被拒绝。
+  assert.match(androidSection, /Tampered APK unexpectedly passed signature verification/);
+  assert.match(androidSection, /Test-signed APK unexpectedly matched the release pin/);
+  assert.match(androidSection, /fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c/);
+  // 签名 secret 仅出现在 android-assets 段，publish 段不接触。
+  assert.match(androidSection, /ANDROID_RELEASE_KEYSTORE_BASE64/);
+  const publishSection = yaml.slice(publishStart);
+  assert.ok(!publishSection.includes('ANDROID_RELEASE_KEYSTORE_BASE64'), 'publish job must not touch signing secrets');
+  assert.ok(!publishSection.includes('ANDROID_RELEASE_STORE_PASSWORD'), 'publish job must not touch signing secrets');
+});
+
+test('release 工作流 publish Android 段：递增门禁前置、url 取 pinned API 资产、三字段清单与三方一致读回', async () => {
+  const yaml = await readWorkflow();
+  const publishStart = yaml.indexOf('\n  publish:');
+  const publishSection = yaml.slice(publishStart);
+  // 递增门禁在 gh release create 之前执行（决策 2：现读上一 full release 清单）。
+  const gateIdx = publishSection.indexOf('Android versionCode increment gate');
+  const createIdx = publishSection.indexOf('Create release and upload assets');
+  assert.ok(gateIdx > 0 && createIdx > gateIdx, 'increment gate must run before release create');
+  assert.match(publishSection, /gh release list --repo "\$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases/);
+  assert.match(publishSection, /must be strictly greater than previous full release/);
+  assert.match(publishSection, /no earlier full release, baseline pass/);
+  assert.match(publishSection, /has no android-update\.json, no Android baseline, pass/);
+  // 清单 url 逐字取自 APK 资产 Release API assets[].url（R1 决策 1），断言 pinned 形态。
+  assert.match(publishSection, /\^https:\/\/api\\\.github\\\.com\/repos\/xjq\/qoder-bot\/releases\/assets\/\[0-9\]\+\$/);
+  assert.ok(!publishSection.includes('browser_download_url'), 'manifest url must not use browser_download_url');
+  assert.match(publishSection, /resolveSize would miss/);
+  // 资产 url 必须经 REST releases/tags 读取（assets[].url = API 资产 URL，与 D407 /releases/latest 同源）；
+  // gh release view --json assets 的 url 映射为 browser_download_url，不得用于清单 url 提取。
+  assert.match(publishSection, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/tags\/\$TAG" > assets\.json/);
+  assert.match(publishSection, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/tags\/\$prev_tag" > prev-assets\.json/);
+  // 三字段冻结清单渲染与三方一致读回（本地 == 清单 == 已发布资产）。
+  assert.match(publishSection, /writeFileSync\('android-update\.json'/);
+  assert.match(publishSection, /published manifest sha256 != published APK asset hash/);
+  assert.match(publishSection, /local APK sha256 != published APK asset hash/);
+  assert.match(publishSection, /published manifest versionCode mismatch/);
+  assert.match(publishSection, /android sha256 mismatch, refusing to publish/);
+  // Windows 段既有读回循环不弱化。
+  assert.match(publishSection, /latest\.yml url asset missing/);
 });
 
 test('release 工作流强制版本核对与 sha512 自检，发布用 --verify-tag 与 --clobber 并读回资产', async () => {
