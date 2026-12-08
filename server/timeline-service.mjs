@@ -44,6 +44,41 @@ export function mergeMessages(sessions, messagesFor) {
   return items;
 }
 
+const PREVIEW_LIMIT = 200;
+
+// Single-line first sentence for list previews: whitespace collapsed to single spaces, other
+// control characters removed, sentence-final punctuation kept. ASCII '.' between digits is not
+// a sentence boundary; overlong results are truncated by Unicode code point without ellipsis.
+export function firstSentence(text) {
+  if (typeof text !== 'string') return null;
+  const normalized = text.replace(/\r\n?/gu, '\n').replace(/\s+/gu, ' ').replace(/\p{Cc}/gu, '').trim();
+  if (!normalized) return null;
+  let end = normalized.length;
+  const marks = /[。！？!?….]/gu;
+  let match;
+  while ((match = marks.exec(normalized)) !== null) {
+    if (match[0] === '.' && /\d/u.test(normalized[match.index - 1] ?? '') && /\d/u.test(normalized[match.index + 1] ?? '')) continue;
+    end = match.index + 1;
+    break;
+  }
+  const sentence = normalized.slice(0, end);
+  const points = [...sentence];
+  return points.length > PREVIEW_LIMIT ? points.slice(0, PREVIEW_LIMIT).join('') : sentence;
+}
+
+// Latest non-empty text message in merged-timeline order (same semantics as the merged history),
+// reduced to its first sentence; null when no usable cached message exists.
+export function botPreview(sessions, messagesFor) {
+  const merged = mergeMessages(sessions, messagesFor);
+  for (let index = merged.length - 1; index >= 0; index -= 1) {
+    const text = merged[index].text;
+    if (typeof text !== 'string' || !text.trim()) continue;
+    const preview = firstSentence(text);
+    if (preview) return preview;
+  }
+  return null;
+}
+
 const TOKEN_PREFIX = 'tl1.';
 
 // Local opaque continuation token: per-session cloud next_page values are stored verbatim and

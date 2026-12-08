@@ -10,7 +10,7 @@ export function createIdentity(identity, scenario = 'normal') {
   const starSession = `sess_mock_${identity}_star`;
   const bunnySession = `sess_mock_${identity}_bunny`;
   const bots = new Map([
-    [starId, { bot: { id: starId, name: `星星助手 ${suffix}`, avatar: { shape: 'star', color: 'blue' }, group: null }, archived: scenario === 'archived' }],
+    [starId, { bot: { id: starId, name: `星星助手 ${suffix}`, avatar: { shape: 'star', color: 'blue' }, group: null, preview: '从一个小目标开始。' }, archived: scenario === 'archived' }],
     [bunnyId, { bot: { id: bunnyId, name: `灵感兔 ${suffix}`, avatar: { shape: 'bunny', color: 'orange' }, group: null }, archived: false }],
   ]);
   const sessions = new Map([

@@ -2,6 +2,7 @@ import { AppError, isTransient } from './errors.mjs';
 import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel, buildAgentBody,
   validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate } from './bot-format.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
+import { botPreview } from './timeline-service.mjs';
 
 export function createBotService() {
   const guards = new Map(), pendingSessions = new Map();
@@ -303,6 +304,14 @@ export function createBotService() {
       if (guard.archiveMutation === mutation) guard.archiveMutation = false;
     }
   };
+  // Previews are response-only derived fields, attached after cache writes so bot/page payloads
+  // and cache generation stay untouched; derivation failures never fail the list.
+  const attachPreviews = (context, result) => ({ ...result, items: result.items.map(bot => {
+    try {
+      const preview = botPreview(context.cache.listSessions(bot.id), id => context.cache.listMessages(id));
+      return preview ? { ...bot, preview } : bot;
+    } catch { return bot; }
+  }) });
   const listBots = async (context, page = null) => {
     const scope = JSON.stringify(['bots', page]);
     const generation = cacheGeneration(context);
@@ -323,15 +332,15 @@ export function createBotService() {
         }
         cache.savePage(scope, result);
       });
-      return result;
+      return attachPreviews(context, result);
     } catch (error) {
       assertCurrent(context);
       if (!isTransient(error)) throw error;
       context.markStale?.();
       const cached = context.cache.readPage(scope);
       if (!cached) throw error;
-      return { ...cached, items: cached.items.filter(bot => !archivedLocally(context, bot.id)),
-        cache: { source: 'cache', syncedAt: cached.cache?.syncedAt ?? null, stale: true } };
+      return attachPreviews(context, { ...cached, items: cached.items.filter(bot => !archivedLocally(context, bot.id)),
+        cache: { source: 'cache', syncedAt: cached.cache?.syncedAt ?? null, stale: true } });
     }
   };
   const createBot = async (context, input) => {

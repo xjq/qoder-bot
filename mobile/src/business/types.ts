@@ -1,6 +1,6 @@
 export interface Avatar { shape: string; color: string }
 export interface BotGroup { id: string; name: string }
-export interface Bot { id: string; name: string; avatar: Avatar; group: BotGroup | null; welcomeEnabled?: boolean }
+export interface Bot { id: string; name: string; avatar: Avatar; group: BotGroup | null; welcomeEnabled?: boolean; preview?: string }
 export interface Welcome { status: 'pending' | 'unknown' | 'sent'; messageId: string | null }
 export interface Session {
   id: string;

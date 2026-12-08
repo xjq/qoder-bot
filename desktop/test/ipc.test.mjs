@@ -90,6 +90,15 @@ test('registers only fixed business and control channels and returns normalized 
   assert.ok(f.calls[0].options.signal instanceof AbortSignal);
 });
 
+test('listBots previews pass through the sanitized IPC envelope untouched', async t => {
+  const page = { items: [
+    { id: 'agent_1', name: '已聊', avatar: { shape: 'star', color: 'blue' }, group: null, preview: '从一个小目标开始。' },
+    { id: 'agent_2', name: '未聊', avatar: { shape: 'bunny', color: 'orange' }, group: null },
+  ], nextPage: null, cache: { source: 'cloud', syncedAt: '2026-12-08T00:00:00Z', stale: false } };
+  const f = await setup(t, { execute: async () => ({ data: page, revision: 'rev-one' }) });
+  assert.deepEqual(await f.business('listBots'), { ok: true, data: page, revision: 'rev-one' });
+});
+
 test('rejects other windows, child frames, external origins and file URLs before runtime execution', async t => {
   const f = await setup(t);
   const sources = [

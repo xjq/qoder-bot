@@ -6,9 +6,9 @@
 
 2026-11-30 确认的[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)保留本 HTTP/SSE 契约及服务器版前后端；桌面 IPC 与移动 App 内业务层目标复用归一化语义，但不复制字段表或冒充 HTTP 传输。此次仅补充适用边界，不改接口格式、版本或当前实现。
 
-## 共同接口契约 v12
+## 共同接口契约 v13
 
-这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v12变更会话连接与历史渲染（2026-12-08，issue #29）：`GET /api/bots/:botId/session` 改为恢复**最老创建**的非归档可用会话（完整分页后按云创建时间升序判定，不按 ID 字典序、不解析页令牌）；`Session` 对象增加 `createdAt`；新增 Bot 级合并时间线 `GET /api/bots/:botId/messages`，把该 Bot 全部已缓存 Session 的消息按事件时间升序、跨 Session 按真实事件 ID 去重后无感合并。v11 的 Managed Deployment 定时任务语义与 v10 全部既有语义（消息附件、名称更新与只读核对、自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式）保留；单会话历史、SSE、发送/取消接口不变。旧日期实测记录不代表 v12 已验收。创建定时任务没有独立 HTTP 入口，只来自 Agent 的 `create_deployment` Custom Tool 调用。
+这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v13新增 Bot 最近消息预览（2026-12-08，issue #37）：`GET /api/bots` 的 items 中 Bot 对象新增可选 `preview` 字段，仅由本地消息缓存派生，规则见下文；v12 全部既有语义保留。v12变更会话连接与历史渲染（2026-12-08，issue #29）：`GET /api/bots/:botId/session` 改为恢复**最老创建**的非归档可用会话（完整分页后按云创建时间升序判定，不按 ID 字典序、不解析页令牌）；`Session` 对象增加 `createdAt`；新增 Bot 级合并时间线 `GET /api/bots/:botId/messages`，把该 Bot 全部已缓存 Session 的消息按事件时间升序、跨 Session 按真实事件 ID 去重后无感合并。v11 的 Managed Deployment 定时任务语义与 v10 全部既有语义（消息附件、名称更新与只读核对、自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式）保留；单会话历史、SSE、发送/取消接口不变。旧日期实测记录不代表 v13 已验收。创建定时任务没有独立 HTTP 入口，只来自 Agent 的 `create_deployment` Custom Tool 调用。
 
 ### 对象与错误
 
@@ -34,6 +34,8 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 
 `Bot.group` 为 `{id,name}` 或 `null`；`null` 表示内置未分组。输入分组 ID 为 UUID，名称 trim 后 1–50 个 Unicode 字符，不含控制字符，不能为保留名称“未分组”；不接受额外字段。新 Bot 的云 `description` 为 `JSON.stringify({shape,color,group:null})`，既有组写入同一对象的 `group` 字段。旧描述缺失或非法 group 读取为 null，头像读取规则不变；description 不向 UI 返回。分组仅由未归档成员的描述汇总，没有独立组资源或空组创建接口；未完成列表分页不能把未发现的组当作删除。
 
+`Bot.preview` 为可选单行纯文本字符串（≤200 个 Unicode 码点，不含控制字符，核心侧截断不追加省略号），**仅在 `GET /api/bots` 的 items 中出现**（cloud 与 stale 页均适用）；其余返回 Bot 的接口（创建/改名/分组/getBot）不计算、不携带该字段。派生规则：对该 Bot 已缓存 Session（含归档只读快照）按与合并时间线完全一致的升序、欢迎过滤与跨 Session 去重语义，取最后一条文本非空消息（user 或 assistant）截取第一句：句末标点为 `。！？!?…` 与英文句点 `.`（两侧均为数字的 `.` 不作句末），在首个匹配处截断并保留该标点；无句末标点取全文；换行与连续空白归一为单个空格，去除其余控制字符。仅图片/空文本消息跳过取更早一条；无缓存消息、全部为空或派生失败的 Bot 缺失该字段，由各端回退既有文案。预览只从本地消息缓存派生，不为列表新增云端拉取，不持久化到 bots/pages 缓存，不改变 cloud/cache/stale 语义与分页行为。
+
 错误代码固定：`INVALID_INPUT`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`/`ROUTINE_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`/`BOT_UPDATE_CONFLICT`/`BOT_DESCRIPTION_INVALID`/`FILE_TOOLS_UNAVAILABLE`(409)、`BOT_ARCHIVED`(410)、`FILE_TOO_LARGE`(413)、`FILE_TYPE_UNSUPPORTED`(415)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`/`UPDATE_OUTCOME_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。
 
 ### HTTP 表
@@ -49,7 +51,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | POST `/api/config` | `{pat:string}` | 200 `{configured:true,revision,sync}` | 覆盖启动恢复；候选验证、默认环境与对应业务SQLite首次同步成功后，同步保存当前PAT成功再原子激活；写凭据失败CACHE_ERROR保留旧配置/凭据，较早候选失效报409 |
 | DELETE `/api/config` | 无 | 204，响应头 `X-QoderBot-Revision` | 幂等断开：清空内存及凭据表PAT、失效候选/恢复、取消请求/流并关闭业务库；保留业务SQLite文件及云资源，凭据删除失败CACHE_ERROR且不能返回204 |
 | POST `/api/environment/default` | `{}` | 200 `{environment:{id,name}}` | 已验证配置下每次界面启动检测qoder-bot-env，缺失则创建；不提供选择器 |
-| GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache}` | 查询云端并更新对应PAT缓存；仅返回云名以qoderbot_开头且未归档的Agent，其余隐藏（2026-12-03，issue #3），页令牌不因过滤改变；临时失败可返回明确标记stale的缓存页 |
+| GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache}` | 查询云端并更新对应PAT缓存；仅返回云名以qoderbot_开头且未归档的Agent，其余隐藏（2026-12-03，issue #3），页令牌不因过滤改变；临时失败可返回明确标记stale的缓存页；items 可携带可选 `preview` 最近消息预览（v13，2026-12-08，issue #37） |
 | POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot,session:Session|null,initializationError?:{code,message,retryable}}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=`[{type:'agent_toolset_20260401'},{type:'custom',name:'create_deployment',...}]`（全部内置工具 + 定时任务自定义工具，仅新建 Bot）；自动初始化云Session与欢迎语，初始化失败仍保留已确认Bot并返回部分成功；不接受创建时指定分组 |
 | GET `/api/bots/:botId` | 无 | 200 `{bot:Bot,archived:boolean}` | 精确查询云Agent归档状态，含已归档对象；不用列表缺失或旧缓存代替确认 |
 | DELETE `/api/bots/:botId` | `{}` | 200 `{botId,archived:true}` | 用户确认后检查全部会话空闲，再归档Agent；BOT_BUSY拒绝，保留历史，不cancel |

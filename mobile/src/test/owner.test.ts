@@ -35,6 +35,18 @@ describe('mobile business owner', () => {
     expect(execute).toHaveBeenLastCalledWith('listBots', { page: 'page-2' }, { revision: 'r1' });
   });
 
+  test('listBots passes through the optional preview field untouched', async () => {
+    const { owner, execute } = setup();
+    execute.mockResolvedValueOnce({ data: config('r1'), revision: 'r1' });
+    await owner.init();
+    const page = { items: [
+      { id: 'agent_1', name: '已聊', avatar: { shape: 'star', color: 'blue' }, group: null, preview: '从一个小目标开始。' },
+      { id: 'agent_2', name: '未聊', avatar: { shape: 'bunny', color: 'orange' }, group: null },
+    ], nextPage: null };
+    execute.mockResolvedValueOnce({ data: page, revision: 'r1' });
+    await expect(owner.listBots()).resolves.toMatchObject({ data: page });
+  });
+
   test('configure adopts the new revision and aborts the running subscription', async () => {
     const { owner, execute, subscribe } = setup();
     execute.mockResolvedValueOnce({ data: config('r1'), revision: 'r1' });
