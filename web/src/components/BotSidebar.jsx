@@ -7,7 +7,9 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onM
   const [menu, setMenu] = useState(null);
   const [folded, setFolded] = useState([]);
   const [dropTarget, setDropTarget] = useState(null);
+  const [scrolling, setScrolling] = useState(false);
   const dragged = useRef(null);
+  const scrollTimer = useRef(null);
   const menuElement = useRef(null);
   const menuTrigger = useRef(null);
   const nameInput = useRef(null);
@@ -21,6 +23,12 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onM
   const canDrag = bot => !collapsed && !blockedIds.includes(bot.id) && !movingIds.includes(bot.id)
     && !renameLocked(bot.id) && renaming?.editing?.bot.id !== bot.id;
   const closeMenu = () => { setMenu(null); menuTrigger.current?.focus(); };
+  const pokeScroll = () => {
+    setScrolling(true);
+    clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(() => setScrolling(false), 800);
+  };
+  useEffect(() => () => clearTimeout(scrollTimer.current), []);
   useEffect(() => {
     if (!menu) return;
     menuElement.current?.querySelector('button:not(:disabled)')?.focus();
@@ -88,7 +96,7 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onM
     <div className="bt-brand"><StackIcon size={20} />{!collapsed && <span>QoderBot</span>}</div>
     <button type="button" className="bt-round" aria-label="折叠或展开侧栏" onClick={() => { cancelEdit(); setMenu(null); onToggle(); }}><SidebarIcon /></button>
     {!collapsed && <button type="button" className="bt-round" aria-label="新建 Bot" onClick={onCreate}><PlusIcon /></button>}
-  </div><div className="dsb-side-list bt-list" onScroll={() => setMenu(null)}>
+  </div><div className="dsb-side-list bt-list" data-scrolling={scrolling || undefined} onScroll={() => { setMenu(null); pokeScroll(); }}>
     {loading && !bots.length && <p className="bt-empty">正在加载 Bot…</p>}
     {!loading && !bots.length && <div className="qb-side-empty"><p>还没有 Bot</p><button type="button" className="qb-secondary" onClick={onCreate}>创建第一个 Bot</button></div>}
     {collapsed ? bots.map(row) : [...grouped].map(([key, entry]) => <section key={key} className="qb-bot-group" role="region" aria-label={`分组 ${entry.group?.name || '未分组'}`} data-drop-target={dropTarget === key || undefined}
