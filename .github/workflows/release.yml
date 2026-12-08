@@ -6,6 +6,15 @@ name: Release
 #   publish job 在 build 通过后自动创建/挂载 GitHub Release 资产。
 # tag 规范 vX.Y.Z 或 vX.Y.Z-rc.N / -beta.N（后缀推导为 prerelease），
 # 须与 desktop/package.json version 完全一致（build job 强制校验）。
+#
+# D002（Issue #28）新增 Android 资产段：build（Windows）∥ android-assets（正式签名 APK）
+#   → publish（needs: [build, android-assets]）。android-assets 同构复制 #26 D406 已验证签名
+#   序列（含 D1 修复：apksigner CLI 显式重签 v1/v2/v3 + --min-sdk-version 23 强制校验 v1），
+#   只做签名/验签/读回/一致性门禁，不接触 Release API；递增门禁与清单挂载落 publish。
+#   清单 android-update.json 字段冻结 {versionCode, url, sha256}：versionCode 用 aapt2 从 APK
+#   读回，url 为该 tag 正式 APK 资产的 Release API assets[].url（api.github.com 资产 URL，
+#   R1 决策 1；不用 github.com browser_download_url），sha256 为 APK 实际哈希。
+#   android-package.yml 的测试签名 APK 不得作为本流水线资产（负对照门禁强制拒绝）。
 
 on:
   push:
@@ -91,11 +100,186 @@ jobs:
             desktop/dist-pack/latest.yml
           if-no-files-found: error
 
+  android-assets:
+    name: Build Android release-signed assets (no release access)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # 正式签名 secret 仅出现在本 job；contents: read 保持只读，actions: read 供负对照
+    # 只读下载测试轨（android-package.yml）最新成功 artifact。本 job 不接触 Release API。
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validate tag format
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+|-beta\.[0-9]+)?$'; then
+            echo "::error::tag must match vX.Y.Z (optionally -rc.N or -beta.N), got: $TAG"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          # 默认 packages 含已被 Google 下架的 legacy "tools"，安装必失败；所需包由下一步精确安装
+          packages: ''
+      - name: Install SDK packages
+        # 新版 platform 包号带次版本后缀（android-37.0），旧式 android-37 已不存在
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+      - name: Install mobile dependencies
+        run: npm --prefix mobile ci
+      - name: Generate Android project
+        run: npm --prefix mobile run prebuild:android -- --no-install
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret ANDROID_RELEASE_KEYSTORE_BASE64 is not set"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > mobile/android/app/qoderbot-release.keystore
+      - name: Build release APK
+        working-directory: mobile/android
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets (store password / key alias / key password) are not fully configured"
+            exit 1
+          fi
+          ./gradlew assembleRelease --no-daemon --console=plain \
+            -Pandroid.injected.signing.store.file="$PWD/app/qoderbot-release.keystore" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+      - name: Re-sign APK with v1/v2/v3 schemes
+        # AGP 9.2.1 在 minSdk>=24 下忽略 signingConfig 的 v1SigningEnabled（缺陷 D1），
+        # 故 assembleRelease 后用 apksigner CLI 以同一 release 身份显式重签，
+        # 强制产出 v1/v2/v3 三方案（CLI 不受 AGP minSdk 门控；口令经 env 传递，不入日志）。
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets (store password / key alias / key password) are not fully configured"
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+            --ks mobile/android/app/qoderbot-release.keystore \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            mobile/android/app/build/outputs/apk/release/app-release.apk
+      - name: Verify APK signature (v1/v2/v3 + release cert pin)
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs \
+            mobile/android/app/build/outputs/apk/release/app-release.apk | tee /tmp/release-apk-certs.txt
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/release-apk-certs.txt \
+            || { echo "::error::APK not verified with v2 scheme"; exit 1; }
+          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/release-apk-certs.txt \
+            || { echo "::error::APK not verified with v3 scheme"; exit 1; }
+          grep -qi '37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2' /tmp/release-apk-certs.txt \
+            || { echo "::error::APK certificate does not match the release keystore pin"; exit 1; }
+          # verify 默认按 APK minSdk(24) 选择校验方案：v2 存在时跳过 v1 并报 false，
+          # 须显式降 min-sdk 强制校验 v1 JAR 签名（缺陷 D1 第二层成因，合成重签实测证实）。
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --min-sdk-version 23 \
+            mobile/android/app/build/outputs/apk/release/app-release.apk | tee /tmp/release-apk-v1.txt
+          grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/release-apk-v1.txt \
+            || { echo "::error::APK not verified with v1 scheme"; exit 1; }
+      - name: Read back version metadata and stage Android release assets
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          APK=mobile/android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" > /tmp/release-badging.txt
+          version="${TAG#v}"
+          EXPECTED_CODE=$(node -p "require('./mobile/app.json').expo.android.versionCode")
+          EXPECTED_PKG=$(node -p "require('./mobile/app.json').expo.android.package")
+          # 不信任构建输入：从 APK 读回实际 package/versionCode/versionName 再比对。
+          line=$(grep -E "^package: name=" /tmp/release-badging.txt | head -1)
+          actual_pkg=$(printf '%s' "$line" | sed -E "s/^package: name='([^']+)'.*/\1/")
+          actual_code=$(printf '%s' "$line" | sed -E "s/.*versionCode='([^']+)'.*/\1/")
+          actual_name=$(printf '%s' "$line" | sed -E "s/.*versionName='([^']+)'.*/\1/")
+          [ "$actual_pkg" = "$EXPECTED_PKG" ] || { echo "::error::APK package $actual_pkg != app.json $EXPECTED_PKG"; exit 1; }
+          [ "$actual_code" = "$EXPECTED_CODE" ] || { echo "::error::APK versionCode $actual_code != app.json $EXPECTED_CODE"; exit 1; }
+          [ "$actual_name" = "$version" ] || { echo "::error::APK versionName $actual_name != tag version $version"; exit 1; }
+          sha=$(sha256sum "$APK" | cut -d' ' -f1)
+          mkdir -p release-android
+          cp "$APK" "release-android/QoderBot-Android-${actual_name}.apk"
+          node -e "require('fs').writeFileSync('release-android/android-meta.json', JSON.stringify({versionCode: Number(process.argv[1]), versionName: process.argv[2], sha256: process.argv[3], package: process.argv[4]}, null, 2))" "$actual_code" "$actual_name" "$sha" "$actual_pkg"
+          echo "Android assets staged: QoderBot-Android-${actual_name}.apk versionCode=$actual_code sha256=$sha"
+      - name: Negative control - tampered APK must fail verification
+        run: |
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk /tmp/tampered.apk
+          python3 - <<'PY'
+          import os
+          path = '/tmp/tampered.apk'
+          with open(path, 'r+b') as f:
+              off = os.path.getsize(path) // 4
+              f.seek(off)
+              b = f.read(1)
+              f.seek(off)
+              f.write(bytes([b[0] ^ 0xFF]))
+          PY
+          if "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify /tmp/tampered.apk; then
+            echo "::error::Tampered APK unexpectedly passed signature verification"
+            exit 1
+          fi
+          echo "Tampered APK rejected as expected"
+      - name: Negative control - test-signed APK must fail release pin assertion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-package.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::No successful test-track run available for wrong-cert negative control"
+            exit 1
+          fi
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name qoderbot-android-apk --dir /tmp/test-apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs /tmp/test-apk/app-release.apk > /tmp/test-apk-certs.txt
+          grep -qi 'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c' /tmp/test-apk-certs.txt \
+            || { echo "::error::Downloaded control APK does not carry the test certificate"; exit 1; }
+          if grep -qi '37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2' /tmp/test-apk-certs.txt; then
+            echo "::error::Test-signed APK unexpectedly matched the release pin"
+            exit 1
+          fi
+          echo "Wrong-cert control rejected by release pin assertion as expected"
+      - name: Upload Android release assets as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android-${{ github.ref_name }}
+          path: |
+            release-android/*.apk
+            release-android/android-meta.json
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub Release (auto on tag push)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: build
+    timeout-minutes: 15
+    needs: [build, android-assets]
     permissions:
       contents: write
     steps:
@@ -119,6 +303,62 @@ jobs:
           [ -f "$yml_path" ] || { echo "installer $yml_path missing"; exit 1; }
           actual_sha512=$(openssl dgst -sha512 -binary "$yml_path" | base64 -w0)
           [ "$yml_sha512" = "$actual_sha512" ] || { echo "sha512 mismatch, refusing to publish"; exit 1; }
+      - name: Download Android release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-android-${{ github.ref_name }}
+          path: release-android
+      - name: Re-verify Android assets before upload
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-android
+          version="${TAG#v}"
+          apk="QoderBot-Android-${version}.apk"
+          [ -f "$apk" ] || { echo "android apk $apk missing"; exit 1; }
+          meta_code=$(node -p "require('./android-meta.json').versionCode")
+          meta_name=$(node -p "require('./android-meta.json').versionName")
+          meta_sha=$(node -p "require('./android-meta.json').sha256")
+          meta_pkg=$(node -p "require('./android-meta.json').package")
+          [ "$meta_name" = "$version" ] || { echo "android meta versionName mismatch"; exit 1; }
+          [ "$meta_pkg" = "com.qoderbot.mobile" ] || { echo "android meta package mismatch"; exit 1; }
+          actual_sha=$(sha256sum "$apk" | cut -d' ' -f1)
+          [ "$meta_sha" = "$actual_sha" ] || { echo "android sha256 mismatch, refusing to publish"; exit 1; }
+      - name: Android versionCode increment gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-android
+          meta_code=$(node -p "require('./android-meta.json').versionCode")
+          # 递增基线现读上一 full release 清单（决策 2）：API 读取/解析失败即拒发，不静默跳过。
+          gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName > releases.json
+          prev_tag=$(node -e "const r=require('./releases.json');const t=r.map(x=>x.tagName).filter(x=>x!==process.argv[1])[0];process.stdout.write(t||'')" "$TAG")
+          if [ -z "$prev_tag" ]; then
+            echo "Android increment gate: no earlier full release, baseline pass (first Android release)"
+          else
+            # 用 REST releases/tags 读资产：其 assets[].url 即 API 资产 URL（D407 从 /releases/latest
+            # 消费的同源字段）；gh release view --json assets 的 url 为 github.com 下载直链，不可用。
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$prev_tag" > prev-assets.json
+            prev_url=$(node -e "const a=require('./prev-assets.json').assets.find(x=>x.name==='android-update.json');process.stdout.write(a?a.url:'')")
+            if [ -z "$prev_url" ]; then
+              echo "Android increment gate: previous full release $prev_tag has no android-update.json, no Android baseline, pass"
+            else
+              prev_id=$(printf '%s' "$prev_url" | sed -E 's#^.*/assets/([0-9]+)$#\1#')
+              [ -n "$prev_id" ] || { echo "cannot parse previous manifest asset id"; exit 1; }
+              gh api "repos/$GITHUB_REPOSITORY/releases/assets/$prev_id" -H 'Accept: application/octet-stream' > prev-android-update.json
+              prev_code=$(node -p "require('./prev-android-update.json').versionCode")
+              if [ "$meta_code" -le "$prev_code" ]; then
+                echo "Android versionCode $meta_code must be strictly greater than previous full release $prev_tag versionCode $prev_code; refusing to publish"
+                exit 1
+              fi
+              echo "Android increment gate: versionCode $meta_code > previous $prev_code ($prev_tag), pass"
+            fi
+          fi
       - name: Create release and upload assets
         shell: bash
         env:
@@ -136,6 +376,30 @@ jobs:
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             ./*.exe ./*.exe.blockmap ./latest.yml
+      - name: Upload Android APK and render update manifest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-android
+          version="${TAG#v}"
+          apk="QoderBot-Android-${version}.apk"
+          meta_code=$(node -p "require('./android-meta.json').versionCode")
+          meta_sha=$(node -p "require('./android-meta.json').sha256")
+          # 先上传 APK 资产，再读回其 Release API assets[].url 原样作为清单 url（R1 决策 1）。
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$apk"
+          # REST releases/tags 的 assets[].url 即 API 资产 URL，与 D407 /releases/latest 消费同源；
+          # 原样取作清单 url（R1 决策 1），不用 gh release view 的 url（github.com 下载直链）。
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > assets.json
+          apk_url=$(node -e "const a=require('./assets.json').assets.find(x=>x.name===process.argv[1]);process.stdout.write(a?a.url:'')" "$apk")
+          [ -n "$apk_url" ] || { echo "APK asset url not found after upload"; exit 1; }
+          printf '%s' "$apk_url" | grep -Eq '^https://api\.github\.com/repos/xjq/qoder-bot/releases/assets/[0-9]+$' \
+            || { echo "APK asset url is not a pinned api.github.com asset URL: $apk_url"; exit 1; }
+          # 清单三字段冻结，无多余字段；url 逐字取自 APK 资产 assets[].url（resolveSize 命中条件）。
+          node -e "require('fs').writeFileSync('android-update.json', JSON.stringify({versionCode: Number(process.argv[1]), url: process.argv[2], sha256: process.argv[3]}))" "$meta_code" "$apk_url" "$meta_sha"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber android-update.json
       - name: Read back release assets and verify
         shell: bash
         env:
@@ -153,9 +417,36 @@ jobs:
           echo "$assets" | grep -Fxq "$yml_path" || { echo "latest.yml url asset missing"; exit 1; }
           echo "Release $TAG assets verified:"
           echo "$assets"
-
-# Android 资产段（预留，本片不启用，依赖 D405 签名段，见 Issue #11）：
-# D405 正式签名身份与 secret 就绪后新增 android-assets job：正式签名 APK 产出后生成
-# android-update.json（字段冻结为 {versionCode, url, sha256}：versionCode 用 aapt/apkanalyzer
-# 从 APK 读取，url 为该 tag Release 资产下载地址，sha256 为 APK 实际哈希），随同 tag 挂载。
-# android-package.yml 的测试签名 APK 不得作为本流水线资产。
+      - name: Read back Android assets and verify manifest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-android
+          version="${TAG#v}"
+          apk="QoderBot-Android-${version}.apk"
+          meta_code=$(node -p "require('./android-meta.json').versionCode")
+          meta_sha=$(node -p "require('./android-meta.json').sha256")
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > assets.json
+          names=$(node -e "process.stdout.write(require('./assets.json').assets.map(x=>x.name).join('\n'))")
+          echo "$names" | grep -Fxq "$apk" || { echo "APK asset $apk missing from release"; exit 1; }
+          echo "$names" | grep -Fxq "android-update.json" || { echo "android-update.json missing from release"; exit 1; }
+          # 经 API 资产 URL（Accept: application/octet-stream）下载已发布清单并断言三字段。
+          manifest_url=$(node -e "const a=require('./assets.json').assets.find(x=>x.name==='android-update.json');process.stdout.write(a?a.url:'')")
+          manifest_id=$(printf '%s' "$manifest_url" | sed -E 's#^.*/assets/([0-9]+)$#\1#')
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$manifest_id" -H 'Accept: application/octet-stream' > published-android-update.json
+          pub_code=$(node -p "require('./published-android-update.json').versionCode")
+          pub_url=$(node -p "require('./published-android-update.json').url")
+          pub_sha=$(node -p "require('./published-android-update.json').sha256")
+          apk_url=$(node -e "const a=require('./assets.json').assets.find(x=>x.name===process.argv[1]);process.stdout.write(a?a.url:'')" "$apk")
+          [ "$pub_code" = "$meta_code" ] || { echo "published manifest versionCode mismatch"; exit 1; }
+          [ "$pub_url" = "$apk_url" ] || { echo "published manifest url != APK assets[].url (resolveSize would miss)"; exit 1; }
+          # 复下载已发布 APK 资产实算哈希：本地 == 清单 == 已发布资产三方一致。
+          apk_id=$(printf '%s' "$apk_url" | sed -E 's#^.*/assets/([0-9]+)$#\1#')
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$apk_id" -H 'Accept: application/octet-stream' > published.apk
+          published_sha=$(sha256sum published.apk | cut -d' ' -f1)
+          [ "$pub_sha" = "$published_sha" ] || { echo "published manifest sha256 != published APK asset hash"; exit 1; }
+          [ "$meta_sha" = "$published_sha" ] || { echo "local APK sha256 != published APK asset hash"; exit 1; }
+          echo "Android release assets verified: versionCode=$pub_code url=$pub_url sha256 OK"
