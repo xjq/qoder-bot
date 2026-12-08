@@ -4,8 +4,9 @@ name: arch-qoderwake-xcoding
 #   1) 新 Issue 被提交          -> issues.opened
 #   2) Issue 状态被改成 Backlog -> issues.status_changed 且新状态 category=backlog（含 name=Backlog 兜底）
 # 其余状态流转（Todo / In progress / In review / Done / Not planned / Duplicate）与 PR 事件均不触发。
-# Issue 状态是 GitHub public preview 能力，载荷形状可能变动：job 内统一用 GraphQL 重新读取
-# Issue 与当前状态后再决定是否调用，不单独信任事件载荷（REST Issue 载荷本身不含 status）。
+# 载荷只带 Issue 编号（加 repository 与 event 供路由），正文、标签等由自动化自行按编号拉取。
+# Issue 状态是 GitHub public preview 能力且 REST 载荷不含 status：job 内用 GraphQL 复核当前状态，
+#   已继续流转（如紧接着改成 Todo）时跳过调用。
 # 与 deploy-qoderwake-xcoding.yml 同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
 
 on:
@@ -40,7 +41,7 @@ jobs:
     env:
       QODERWAKE_ENDPOINT: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_IXA5QTX63YACODYQU6G5LA7QZOTHX2GR
     steps:
-      - name: Resolve issue context
+      - name: Resolve issue number
         id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -49,27 +50,13 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}
-          FROM_NAME: ${{ github.event.changes.status.from.name }}
-          FROM_CATEGORY: ${{ github.event.changes.status.from.category }}
-          TO_NAME: ${{ github.event.status.name }}
-          TO_CATEGORY: ${{ github.event.status.category }}
-          ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
-          # 事件载荷字段在 preview 能力下可能整体缺失，统一给空串兜底避免 set -u 退出
-          FROM_NAME="${FROM_NAME:-}"; FROM_CATEGORY="${FROM_CATEGORY:-}"
-          TO_NAME="${TO_NAME:-}"; TO_CATEGORY="${TO_CATEGORY:-}"
           owner="${REPOSITORY%%/*}"
           name="${REPOSITORY##*/}"
-          query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title url state stateReason body labels(first:20){ nodes { name } } author { login } status { name category { key } } } } }'
 
           if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
             event='manual.dispatch'
-            action='workflow_dispatch'
-            FROM_NAME=''
-            FROM_CATEGORY=''
-            TO_NAME=''
-            TO_CATEGORY=''
             number="${INPUT_ISSUE_NUMBER:-}"
             if [ -z "$number" ]; then
               # 未指定编号时取最新创建的开放 Issue，显式排序不依赖返回顺序
@@ -79,61 +66,35 @@ jobs:
             fi
           else
             event="issues.$EVENT_ACTION"
-            action="$EVENT_ACTION"
             number="${ISSUE_NUMBER:-}"
           fi
 
-          if [ -z "$number" ] || [ "$number" = 'null' ] || [ "$number" = 'none' ]; then
-            echo "::error::No issue number resolved (dispatch with an explicit issue_number if there is no open issue)"
+          number="$(tr -dc '0-9' <<< "$number")"
+          if [ -z "$number" ]; then
+            echo "::error::No numeric issue number resolved (dispatch with an explicit issue_number if there is no open issue)"
             exit 1
           fi
 
-          # 权威上下文：以 GraphQL 读取当前状态、标签与正文
-          gh api graphql -f query="$query" -f owner="$owner" -f name="$name" -F number="$number" \
-            --jq '.data.repository.issue | {
-              issue_number: .number,
-              issue_title: .title,
-              issue_url: .url,
-              issue_state: .state,
-              issue_state_reason: (.stateReason // ""),
-              issue_author: (.author.login // ""),
-              issue_labels: [.labels.nodes[].name],
-              issue_status: (.status.name // ""),
-              issue_status_category: (.status.category.key // ""),
-              issue_body: (.body // "")
-            }' > /tmp/arch-issue.json
+          # 复核用：Issue 存在性、当前状态与标题（标题只进日志，不进载荷）
+          gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state status { name category { key } } } } }' \
+            -f owner="$owner" -f name="$name" -F number="$number" \
+            --jq '.data.repository.issue | {number, title, state, status: (.status.name // ""), category: (.status.category.key // "")}' \
+            > /tmp/arch-issue.json
+          current_status=$(jq -r '.status' /tmp/arch-issue.json)
+          current_category=$(jq -r '.category' /tmp/arch-issue.json)
+          echo "issue #${number} $(jq -r '.title' /tmp/arch-issue.json) — status: ${current_status:-<none>} (${current_category:-<none>})"
 
-          current_status=$(jq -r '.issue_status' /tmp/arch-issue.json)
-          current_category=$(jq -r '.issue_status_category' /tmp/arch-issue.json)
-          echo "issue #$number  current status: ${current_status:-<none>} (${current_category:-<none>})"
-
-          if [ "$action" = 'status_changed' ] \
+          if [ "$event" = 'issues.status_changed' ] \
             && [ "$current_category" != 'backlog' ] && [ "$current_status" != 'Backlog' ]; then
-            # 事件声明改成 Backlog，但当前状态已继续流转（如紧接着改成 Todo）时不再触发设计
             echo "::notice::Issue #$number is no longer in Backlog (status=$current_status/$current_category), skipping invocation"
             echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
             echo "skipped: issue #$number status=$current_status" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          jq -n \
-            --slurpfile issue /tmp/arch-issue.json \
-            --arg repository "$REPOSITORY" \
-            --arg event "$event" \
-            --arg action "$action" \
-            --arg actor "$ACTOR" \
-            --arg from_name "$FROM_NAME" \
-            --arg from_category "$FROM_CATEGORY" \
-            --arg to_name "$TO_NAME" \
-            --arg to_category "$TO_CATEGORY" \
-            '($issue[0] | .issue_body = ((.issue_body // "")[0:20000])) as $issue_ctx |
-             {repository: $repository, event: $event, action: $action, actor: $actor} + $issue_ctx +
-             {from_status: (if $from_name == "" then null else {name: $from_name, category: $from_category} end),
-              to_status: (if $to_name == "" then null else {name: $to_name, category: $to_category} end)}' \
-            > /tmp/arch-payload.json
-
-          jq '{event, repository, action, actor, issue_number, issue_title, issue_state, issue_status, issue_status_category, issue_labels, from_status, to_status, body_chars: (.issue_body | length)}' \
-            /tmp/arch-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -n --arg repository "$REPOSITORY" --arg event "$event" --argjson number "$number" \
+            '{repository: $repository, event: $event, issue_number: $number}' > /tmp/arch-payload.json
+          cat /tmp/arch-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
           echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
       - name: Invoke automation
         if: steps.resolve.outputs.invoke_needed == 'true'
