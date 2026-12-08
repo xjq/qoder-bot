@@ -1,4 +1,4 @@
-name: QoderWake Automation
+name: deploy-qoderwake-xcoding
 
 on:
   pull_request:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   invoke:
-    name: Invoke QoderWake automation for latest master merge
+    name: Invoke QoderWake (xcoding) automation for latest master merge
     if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'master')
     runs-on: ubuntu-latest
     timeout-minutes: 5
