@@ -42,6 +42,12 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 - 删除后重推 v0.1.0（run 47646125509）：build 1m53s + publish 16s 全绿；tag 格式/版本一致性/latest.yml sha512 自检、上传前二次自检、资产读回核对全部通过。
 - 发布结果核对：[Release v0.1.0](https://github.com/xjq/qoder-bot/releases/tag/v0.1.0) 正式版（非 draft/prerelease），资产 3 项：`QoderBot-Setup-0.1.0.exe`（约 121.9MB）、`.exe.blockmap`、`latest.yml`；`latest.yml` version=0.1.0、path 与资产名一致；`releases/latest` 返回 v0.1.0（prerelease=false）；exe 匿名下载 HTTP 200；Release 正文为用户向 changelog（读回与批准稿一致）。
 
+**v0.1.1 正式发布（2026-12-08，自动任务「每日发版」，v0.1.0 后合并 5 个 PR 达阈值）**：
+
+- 归档与版本 bump 提交 `81b56ac`（desktop/package.json 0.1.1，desktop ci + test 157/157）推送 master 后推 tag v0.1.1；run 48047223759 build + publish 全绿，一次通过，无门禁拒发。
+- 发布结果核对：[Release v0.1.1](https://github.com/xjq/qoder-bot/releases/tag/v0.1.1) 正式版（非 draft/prerelease），资产 3 项：`QoderBot-Setup-0.1.1.exe`（122199562 字节）、`.exe.blockmap`、`latest.yml`；`latest.yml` version=0.1.1、path 与资产名一致、sha512 经 CI 双重自检；`releases/latest` 返回 v0.1.1；三资产匿名下载均 HTTP 200；Release 正文读回与批准稿一致（仅末尾换行归一化差异）。
+- 本次发布使 D204 真实源升级全链路验收解除发布依赖（待 Windows 真机执行）；D406 CI 取证 dispatch 仍待执行。
+
 ## 未验证面与剩余范围
 
 - 预发布语义验证（`-rc.N`/`-beta.N` tag 的 `releases/latest` 不返回 prerelease）：未执行，留待首次预发布。

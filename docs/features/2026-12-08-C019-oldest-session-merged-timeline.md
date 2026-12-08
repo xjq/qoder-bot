@@ -45,4 +45,4 @@ PR：[#30](https://github.com/xjq/qoder-bot/pull/30)（merge commit `bda144d`，
 ## 关联
 
 - [Issue #29](https://github.com/xjq/qoder-bot/issues/29) · [PR #30](https://github.com/xjq/qoder-bot/pull/30) · [接口契约 v12](../api-contract.md)
-- 发布：随 v0.1.1 正式发布（见根目录 CHANGELOG.md 与对应 Release）。
+- 发布：已随 [Release v0.1.1](https://github.com/xjq/qoder-bot/releases/tag/v0.1.1) 正式发布（2026-12-08，自动任务「每日发版」核验 v0.1.0 后合并 5 个 PR 达阈值触发；run 48047223759 全绿，资产三件套与 latest.yml 核对通过）。
