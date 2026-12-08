@@ -54,7 +54,7 @@ textarea { caret-color: var(--bt-accent); }
 .qb-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bt-green); }
 .dsb-frame[data-rail] .dsb-side-foot { flex-direction: column; }
 .qb-welcome, .qb-session-start { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 32px; text-align: center; gap: 16px; }
-.qb-welcome svg { color: var(--bt-accent); }
+.qb-welcome-logo { width: 72px; height: 72px; }
 .qb-welcome h1 { font-size: 24px; font-weight: 600; margin: 0; }
 .qb-welcome p { color: var(--bt-ink-2); font-size: 14px; margin: 0 0 8px; }
 .qb-session-start h2 { font-size: 20px; font-weight: 500; margin: 0; }
