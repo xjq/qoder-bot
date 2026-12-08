@@ -198,6 +198,12 @@ function parameterRoute(method, expression, resolver) {
 function isArchived(record) {
   return record.archived || (getScenario() === 'archived' && record.bot.id.endsWith('_star'));
 }
+// v12: connection reuse is oldest-created-first; null createdAt sorts after known times.
+function oldestAvailable(store, botId) {
+  return [...store.sessions.values()]
+    .filter(item => item.botId === botId && !item.archived && item.status !== 'unavailable')
+    .sort((a, b) => (Date.parse(a.createdAt) || Infinity) - (Date.parse(b.createdAt) || Infinity));
+}
 function findBot(store, id, active = false) {
   const record = store.bots.get(id);
   if (!record) reject('BOT_NOT_FOUND');
@@ -294,12 +300,12 @@ function reconcileWelcome(store, session) {
 }
 function initializeBot(store, botId) {
   const record = findBot(store, botId, true);
-  let session = [...store.sessions.values()].filter(item => item.botId === botId && !item.archived && item.status !== 'unavailable').at(-1) || null;
+  let session = oldestAvailable(store, botId)[0] || null;
   try {
     if (!session) {
       if (getScenario() === 'welcome-no-session') reject('CLOUD_ERROR');
       const environment = ensureEnvironment(store);
-      session = { id: opaque('sess'), botId, environmentId: environment.id, status: 'idle', archived: false, welcome: { status: 'pending', messageId: null } };
+      session = { id: opaque('sess'), botId, environmentId: environment.id, status: 'idle', archived: false, createdAt: MOCK_TIME, welcome: { status: 'pending', messageId: null } };
       store.sessions.set(session.id, session); store.history.set(session.id, []);
     }
     if (session.welcome?.status === 'pending') {
@@ -541,8 +547,23 @@ export const handlers = [
   }),
   parameterRoute('get', '/api/bots/[^/?]+/session', ({ id, store, revision }) => {
     findBot(store, id, true);
-    const session = [...store.sessions.values()].filter((item) => item.botId === id && !item.archived && item.status !== 'unavailable').at(-1) || null;
+    const session = oldestAvailable(store, id)[0] || null;
     return reply({ session: reconcileWelcome(store, session), cache: cache(store) }, 200, revision);
+  }),
+  parameterRoute('get', '/api/bots/[^/?]+/messages', ({ url, id, store, revision }) => {
+    findBot(store, id, true);
+    const merged = [], seen = new Set();
+    for (const session of store.sessions.values()) {
+      if (session.botId !== id || ['pending', 'unknown'].includes(session.welcome?.status)) continue;
+      for (const message of store.history.get(session.id) ?? []) {
+        if (store.hiddenMessageIds.has(message.id) || seen.has(message.id)) continue;
+        seen.add(message.id);
+        merged.push(message);
+      }
+    }
+    merged.sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+    const token = url.searchParams.get('page');
+    return reply({ ...page(store, `timeline:${id}`, merged, token), cache: cache(store) }, 200, revision);
   }),
   parameterRoute('post', '/api/bots/[^/?]+/session', async ({ request, id, store, revision }) => {
     await jsonBody(request, []);

@@ -1,10 +1,10 @@
 # 2026-11-29 消息历史与恢复
 
-日期：2026-11-29。本文记录功能需求与验收要求，不代表已完成或已验证。
+日期：2026-11-29。本文记录功能需求与验收要求，不代表已完成或已验证。2026-12-08 按 C019（Issue #29）新增 Bot 级合并时间线：聊天页把该 Bot 全部已缓存 Session 的消息无感合并为一条时间线；单会话历史接口与所连接 Session 的实时边界不变。契约 v12，五端真实环境验收待测试阶段执行。
 
 ## 目标
 
-以云端完整事件为权威，分页恢复同 Session 的聊天历史，使刷新、重启和断网补齐后消息不丢失、不重复且保持正确顺序。
+以云端完整事件为权威，分页恢复同 Session 的聊天历史，使刷新、重启和断网补齐后消息不丢失、不重复且保持正确顺序；多 Session 的 Bot 以合并时间线呈现全部会话历史，消除历史割裂（C019）。
 
 ## 行为与边界
 
@@ -18,16 +18,27 @@
 - 查询优先云端；仅临时网络、429 或 5xx 可返回同 revision、同查询范围且明确标记 stale/同步时间的只读缓存。401/403/404/410 不回退，失败分页不当资源删除；缓存不能证明可发送、停止或本次云首页边界。
 - 刷新和正常重启先验证配置、恢复同 Session，再取历史；旧 revision、generation 或归档前的迟到页不能写新库、覆盖新视图或复活资源。
 
+## Bot 级合并时间线（2026-12-08 C019 新增）
+
+- 聊天页进入时先取所连接 Session 的云首页（单会话接口，提供 `latestEventId` 与状态），再取 `GET /api/bots/:botId/messages` 合并快照；SSE、发送、打断与重连补齐仅作用于所连接的最老 Session，其他 Session 内容为进入时快照，不轮询、不实时刷新。
+- 合并快照缓存优先：用本地缓存的 Session 列表与各 Session 消息合成，不发起一次性全量云拉取；二次进入对其他 Session 的云 List Events 调用为零。缓存从未覆盖的 Session 按需顺序补拉，一次一个 Session、只取首页（≤100 原始事件），可被 revision/generation/abort 打断；失败分页不删除、不覆盖已缓存历史。
+- 合并规则：按事件时间（云 `processed_at`）升序、跨 Session 按真实云事件 ID 去重，不丢不重；无感拼接，不加 Session 分隔线或标签。null 时间消息锚定同 Session 内前一条已知时间消息之后、保持会话内相对顺序，不造时间。存储仍按 (session_id, event_id) 隔离，仅视图层去重；同文本不同 ID 不合并。
+- 欢迎过滤逐 Session 独立：每个 Session 只按自身已核对的引导事件 ID 排除；welcome 为 pending/unknown 的 Session 整段不进入合并时间线，直至核对恢复。后续相同文本用户消息照常显示。
+- 缓存中的归档 Session 以只读快照纳入时间线；连接选择仍排除归档。不主动云拉归档对象，其补拉失败仅保留缓存快照、不报错清空。
+- 合并页 `nextPage` 是本地不透明令牌，编码各 Session 云续拉游标（只透传不解析）；"加载更早"按令牌逐 Session 续拉，旧页不倒退所连接 Session 的 live 恢复游标，`latestEventId` 仍只由所连接 Session 云首页最近完整原始事件决定。
+- 合并入口的 stale/权限/归档错误边界沿用共同规则：Bot 已归档报 410，权限失败不回退；其他 Session 补拉临时失败标记 stale 并保留已有快照。
+
 ## 验收要求
 
 - 用至少 205 个合成原始事件覆盖多页、非显示最新事件、页内顺序、重复完整事件、旧页晚到和不同 Session/PAT 使用相同 ID 的隔离。
 - 覆盖首页完整游标、旧页不更新 live 游标、分页失败不删历史、临时 stale 可展示而权限/归档不可回退，以及未确认 delta 不入库。
 - 临时目录中模拟刷新、后端正常退出/重启、断流补齐和取消后最终消息，确认同 Session、相同 ID 仅一条；不读取用户缓存或凭据。
 - 真实历史恢复、两轮对话和断网最终消息去重需另获目标资源及云费用授权；缺少实测时明确未验证。
+- 合并时间线（C019）：多 Session 合成事件（≥205 原始事件规模）严格升序、跨 Session 事件 ID 去重不丢不重；null 时间锚定不造时间；逐 Session 欢迎独立过滤；缓存优先二次进入零云 List Events；无缓存 Session 顺序补拉仅首页、可打断；加载更早逐页续拉、旧页不倒退 live 游标；归档 Session 只读快照与补拉失败兜底；刷新/切 Bot/重启恢复后合并渲染稳定可复现。
 
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)：产品目标、共享边界与功能索引。
 - [接口契约](../api-contract.md)：历史分页与恢复边界；[共享业务核心](../core.md) §4、§6；[Web 前端](../web.md) §7。
-- 定位入口：[会话服务](../../server/session-service.mjs)、[同步服务](../../server/sync-service.mjs)、[重启历史回归](../../server/test/restart-history.test.mjs)、[聊天状态](../../web/src/chat-state.js)。
+- 定位入口：[会话服务](../../server/session-service.mjs)、[同步服务](../../server/sync-service.mjs)、[合并时间线纯模块](../../server/timeline-service.mjs)、[合并时间线回归](../../server/test/timeline.test.mjs)、[重启历史回归](../../server/test/restart-history.test.mjs)、[聊天状态](../../web/src/chat-state.js)。
 - 配套功能：[会话生命周期](./2026-11-29-session-lifecycle.md)、[SSE 聊天](./2026-11-29-sse-chat.md)、[缓存同步](./2026-11-29-cache-sync.md)。

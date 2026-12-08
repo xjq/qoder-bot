@@ -3,13 +3,18 @@ import type { BusinessOwner } from '../business/owner';
 import { useChatSession } from '../chat/useChatSession';
 import type { HistoryPage, Session, StreamFrame } from '../business/types';
 
-const session: Session = { id: 'session-1', botId: 'bot-1', environmentId: 'env-1', status: 'idle', archived: false };
+const session: Session = { id: 'session-1', botId: 'bot-1', environmentId: 'env-1', status: 'idle', archived: false, createdAt: '2026-12-01T00:00:00.000Z' };
 const history: HistoryPage = {
   items: [{ id: 'm0', sessionId: session.id, role: 'user', text: '早', images: [], createdAt: null }],
   nextPage: null,
   latestEventId: 'e0',
   session,
   cache: { source: 'cloud', syncedAt: null, stale: false },
+};
+const timeline = {
+  items: history.items,
+  nextPage: null,
+  cache: { source: 'cache', syncedAt: null, stale: false },
 };
 
 function fakeOwner() {
@@ -18,6 +23,7 @@ function fakeOwner() {
   let finish: (() => void) | null = null;
   const owner = {
     getHistory: jest.fn().mockResolvedValue({ data: history, revision: 'r1' }),
+    getTimeline: jest.fn().mockResolvedValue({ data: timeline, revision: 'r1' }),
     getSession: jest.fn().mockResolvedValue({ data: { session }, revision: 'r1' }),
     subscribeSession: jest.fn((_id: string, nextCursor: string | null, handlers: { onEvent: (frame: StreamFrame) => void }) => {
       cursor = nextCursor;
@@ -82,5 +88,35 @@ describe('useChatSession against the in-App owner', () => {
     expect(result.current.state.draft).toBe('待确认消息');
     expect(result.current.state.error?.code).toBe('SEND_OUTCOME_UNKNOWN');
     expect(result.current.state.turnPending).toBe(true);
+  });
+
+  test('merged timeline adds other-session history and loadOlder follows the bot-level local token', async () => {
+    const fake = fakeOwner();
+    const older = { id: 'old-1', sessionId: 'session-0', role: 'user' as const, text: '更早', images: [], createdAt: null };
+    fake.owner.getTimeline.mockResolvedValue({ data: { items: [older, ...history.items], nextPage: 'tl1.token', cache: timeline.cache }, revision: 'r1' });
+    const { result } = renderHook(() => useChatSession(fake.owner, session, 'r1', false, () => undefined));
+    await waitFor(() => expect(fake.owner.subscribeSession).toHaveBeenCalled());
+    expect(fake.owner.getTimeline).toHaveBeenCalledWith('bot-1');
+    expect(result.current.state.messages.map(item => item.id)).toEqual(['old-1', 'm0']);
+    expect(result.current.state.timelineReady).toBe(true);
+    expect(result.current.state.cursor).toBe('e0');
+    fake.owner.getTimeline.mockResolvedValue({ data: { items: [{ id: 'old-0', sessionId: 'session-0', role: 'user', text: '最早', images: [], createdAt: null }], nextPage: null, cache: timeline.cache }, revision: 'r1' });
+    await act(async () => { await result.current.loadOlder(); });
+    expect(fake.owner.getTimeline).toHaveBeenLastCalledWith('bot-1', 'tl1.token');
+    expect(fake.owner.getHistory).toHaveBeenCalledTimes(1);
+    expect(result.current.state.messages.map(item => item.id)).toEqual(['old-0', 'old-1', 'm0']);
+    expect(result.current.state.nextPage).toBeNull();
+  });
+
+  test('a failed timeline snapshot surfaces the safe error without blocking the connected stream', async () => {
+    const fake = fakeOwner();
+    fake.owner.getTimeline.mockRejectedValueOnce(Object.assign(new Error('offline'), { code: 'CLOUD_ERROR' }));
+    const { result } = renderHook(() => useChatSession(fake.owner, session, 'r1', false, () => undefined));
+    await waitFor(() => expect(fake.owner.subscribeSession).toHaveBeenCalled());
+    expect(result.current.state.messages.map(item => item.id)).toEqual(['m0']);
+    await act(async () => {
+      fake.emit?.({ event: { type: 'ready', sessionId: session.id }, frameId: null });
+    });
+    await waitFor(() => expect(result.current.state.connection).toBe('ready'));
   });
 });

@@ -20,6 +20,8 @@ const routes = [
   ['/api/bots/a/session', 'POST', {}, 'startSession', { botId: 'a' }],
   ['/api/sessions/s', 'GET', undefined, 'getSession', { sessionId: 's' }],
   ['/api/sessions/s/messages?page=p', 'GET', undefined, 'getHistory', { sessionId: 's', page: 'p' }],
+  ['/api/bots/b/messages', 'GET', undefined, 'getTimeline', { botId: 'b' }],
+  ['/api/bots/b/messages?page=tl1.p', 'GET', undefined, 'getTimeline', { botId: 'b', page: 'tl1.p' }],
   ['/api/sessions/s/messages', 'POST', { text: '你好' }, 'sendMessage', { sessionId: 's', text: '你好' }],
   ['/api/sessions/s/cancel', 'POST', {}, 'cancelSession', { sessionId: 's' }],
   ['/api/environment/default', 'POST', {}, 'ensureEnvironment', {}],

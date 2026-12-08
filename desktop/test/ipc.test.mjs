@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 
 const origin = 'http://127.0.0.1:8088';
-const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'sendMessage', 'cancelSession', 'ensureEnvironment',
+const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage', 'cancelSession', 'ensureEnvironment',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate',
   'getUpdateState', 'checkForUpdates', 'installUpdate'];
 const pause = () => new Promise(resolve => setImmediate(resolve));
@@ -372,7 +372,7 @@ test('every business capability accepts its permitted input and nothing else', a
     getBot: { botId: 'bot' }, renameBot: { botId: 'bot', name: 'new' }, checkBotName: { botId: 'bot', name: 'new' },
     moveBot: { botId: 'bot', group: null }, checkBotGroup: { botId: 'bot', group: null }, archiveBot: { botId: 'bot' },
     findSession: { botId: 'bot' }, startSession: { botId: 'bot' }, getSession: { sessionId: 'session' },
-    getHistory: { sessionId: 'session', page: 'opaque/page' }, sendMessage: { sessionId: 'session', text: 'hello' },
+    getHistory: { sessionId: 'session', page: 'opaque/page' }, getTimeline: { botId: 'bot', page: 'tl1.opaque' }, sendMessage: { sessionId: 'session', text: 'hello' },
     cancelSession: { sessionId: 'session' }, ensureEnvironment: {},
   };
   for (const [method, input] of Object.entries(inputs)) {

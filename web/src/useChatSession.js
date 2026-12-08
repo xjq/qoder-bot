@@ -28,6 +28,19 @@ export function useChatSession(session, revision, blocked = false) {
   const active = context => current.current === context && !context.controller.signal.aborted;
   const request = (context, path, options = {}) => apiRequest(path, { ...options, signal: context.controller.signal, revision: context.revision });
   const sessionPath = context => `/api/sessions/${encodeURIComponent(context.session.id)}`;
+  const timelinePath = context => `/api/bots/${encodeURIComponent(context.session.botId)}/messages`;
+  const loadTimeline = async (context, first) => {
+    try {
+      const timeline = await request(context, timelinePath(context));
+      if (!active(context)) return;
+      commit({ type: 'timeline.loaded', payload: timeline, first });
+      if (timeline.cache?.stale) {
+        commit({ type: 'error.changed', error: Object.assign(new Error('其他会话历史暂不完整，恢复网络后同步补齐'), { code: 'CLOUD_ERROR', retryable: true, status: 502 }) });
+      }
+    } catch (error) {
+      if (active(context)) commit({ type: 'error.changed', error });
+    }
+  };
 
   const confirmCancellation = async context => {
     if (!active(context) || context.confirming || !stateRef.current.cancelHttp) return;
@@ -60,6 +73,8 @@ export function useChatSession(session, revision, blocked = false) {
           if (history.session.archived || history.session.status === 'unavailable') throw outcome('SESSION_UNAVAILABLE', '该会话已不可用，历史仍保留');
           commit({ type: 'history.loaded', payload: history, first: true });
           if (history.cache?.stale) throw Object.assign(new Error('当前显示离线缓存，请恢复网络后同步'), { code: 'CLOUD_ERROR', retryable: true, status: 502 });
+          await loadTimeline(context, true);
+          if (!active(context)) return;
           const streamController = new AbortController();
           const abortStream = () => streamController.abort();
           context.controller.signal.addEventListener('abort', abortStream, { once: true });
@@ -190,9 +205,13 @@ export function useChatSession(session, revision, blocked = false) {
     const context = current.current;
     if (!context?.session || !active(context) || !stateRef.current.nextPage || context.loadingOlder) return;
     context.loadingOlder = true;
+    const merged = stateRef.current.timelineReady;
     try {
-      const history = await request(context, `${sessionPath(context)}/messages?page=${encodeURIComponent(stateRef.current.nextPage)}`);
-      if (active(context)) commit({ type: 'history.loaded', payload: history, first: false });
+      const path = merged
+        ? `${timelinePath(context)}?page=${encodeURIComponent(stateRef.current.nextPage)}`
+        : `${sessionPath(context)}/messages?page=${encodeURIComponent(stateRef.current.nextPage)}`;
+      const history = await request(context, path);
+      if (active(context)) commit({ type: merged ? 'timeline.loaded' : 'history.loaded', payload: history, first: false });
     } catch (error) { if (active(context)) commit({ type: 'error.changed', error }); }
     finally { context.loadingOlder = false; }
   };
@@ -205,6 +224,8 @@ export function useChatSession(session, revision, blocked = false) {
       if (!active(context)) return;
       // History merges by ID even when its status snapshot predates a new turn.
       commit({ type: 'history.loaded', payload: { ...history, session: { ...history.session, status: stateRef.current.status } }, first: true });
+      await loadTimeline(context, true);
+      if (!active(context)) return;
       const { session: latest } = await request(context, sessionPath(context));
       if (active(context) && context.statusEpoch === statusEpoch) {
         commit({ type: 'status.synced', status: latest.archived ? 'unavailable' : latest.status, releasePending: true });

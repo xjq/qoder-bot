@@ -14,7 +14,7 @@
 
 - [main.mjs](../desktop/src/main.mjs) 装配窗口和生命周期，[runtime.mjs](../desktop/src/runtime.mjs) 注入 Node 网络、SQLite 与密码学适配，[ipc.mjs](../desktop/src/ipc.mjs) 校验合法主窗口、主 frame、静态 origin 和固定方法参数；[preload.cjs](../desktop/src/preload.cjs) 仅暴露具名业务入口和受控订阅，不暴露原始 IPC、文件、SQL、shell 或读取 PAT。
 - 主窗口保持 `contextIsolation:true`、`sandbox:true`、`nodeIntegration:false`；[http.mjs](../desktop/src/http.mjs) 只提供静态资源，拒绝所有 `/api`，CSP 禁止 renderer 直接网络请求和 frame。
-- 业务操作字段必须三处同步：`desktop/src/ipc.mjs` 的 `BUSINESS` 白名单（声明允许字段并逐字段做类型校验，多余字段直接判非法）、[server/runtime.mjs](../server/runtime.mjs) 中该方法的 operations 实现与 fields 字段表、[web/src/desktop-transport.js](../web/src/desktop-transport.js) 与 [web/src/api.js](../web/src/api.js) 的传输分流。只改服务端会让桌面调用在 IPC 校验层被拒，只改白名单则共享核心仍按旧签名处理。
+- 业务操作字段必须三处同步：`desktop/src/ipc.mjs` 的 `BUSINESS` 白名单（声明允许字段并逐字段做类型校验，多余字段直接判非法）、[server/runtime.mjs](../server/runtime.mjs) 中该方法的 operations 实现与 fields 字段表、[web/src/desktop-transport.js](../web/src/desktop-transport.js) 与 [web/src/api.js](../web/src/api.js) 的传输分流。只改服务端会让桌面调用在 IPC 校验层被拒，只改白名单则共享核心仍按旧签名处理。2026-12-08 C019（Issue #29）按此同步新增 `getTimeline:['botId','page']`（Bot 级合并时间线），打包白名单 `prepare-runtime.mjs` 同步纳入 `timeline-service`。
 - `desktop/src/ipc.mjs` 另有 `FRAME_LIMIT=1MiB` 的单帧上限，大体积二进制不应直接进 IPC 帧；附件经 `stageAttachment` 分块暂存通道传输（≤1MiB/块、严格顺序、单附件与全局 100MB 预算、≤32 暂存请求、120s 超时、abort/revision 切换/窗口销毁/close 清理）。
 - 流以 owner/revision/Session 隔离，逐帧 ACK、有界积压及期限控制；注销只取消本地读取，不调用云取消。
 - 纯核心模块位置受镜像构建上下文约束：跨端共享的纯模块必须放在 `server/` 目录根，桌面端只打包纯模块与缓存适配，不包含 HTTP BFF 与外部 Node；边界由 [core-boundary.test.mjs](../server/test/core-boundary.test.mjs) 守护。

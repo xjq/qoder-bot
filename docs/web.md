@@ -104,6 +104,7 @@
 - [sse.js](../web/src/sse.js) 用 fetch/流式 TextDecoder/AbortSignal 解码，处理 UTF-8/事件跨 chunk、多行 data、注释/心跳、CRLF、同 chunk 多帧、取消与损坏 JSON；结构校验后才传给状态层。订阅错误分别处理 HTTP 建连、流内错误及 EOF，不假定写头后仍有 JSON HTTP 错误。
 - [chat-state.js](../web/src/chat-state.js) 将历史载入、stream event、草稿、发送、取消与连接变化分为 reducer action，维护消息 ID 合并、临时片段与完成消息、分页状态及恢复锚点；各类 ID 的推进条件取用契约和功能文档，不在组件中另推顺序。
 - [useChatSession.js](../web/src/useChatSession.js) 组织首页/旧页加载、订阅与实时状态核对；[MessageList.jsx](../web/src/components/MessageList.jsx) 承接气泡 DOM、纯文本节点、换行/折行、streaming 外形与底部跟随，消息渲染不使用 `dangerouslySetInnerHTML`。受控头像 SVG 的实现不属于消息渲染路径。
+- 合并时间线（2026-12-08 C019，Issue #29）：进入时先取所连接 Session 云首页（游标/状态），再取 `GET /api/bots/:botId/messages` 合并快照，`timeline.loaded` 按共享 ID 归并跨 Session 消息且不改写 live 游标与 cache；`timelineReady` 后"加载更早"与 resync 走 Bot 级合并入口，SSE/发送/打断仍锚定所连接 Session。桌面承载经 `desktop-transport.js` 将同一路径映射到 `getTimeline` IPC。
 
 ### 发送、打断、重连与切换适配（A6）
 

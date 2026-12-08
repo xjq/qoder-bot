@@ -1,7 +1,7 @@
 export const initialChatState = {
   messages: [], draft: '', attachments: [], status: 'idle', connection: 'loading', error: null, welcome: null,
   cursor: null, recoveryAnchor: null, hasAnchor: false, anchors: {}, seenIds: [], terminatedIds: [],
-  nextPage: null, cache: null, submitting: false, turnPending: false,
+  nextPage: null, timelineReady: false, cache: null, submitting: false, turnPending: false,
   canceling: false, cancelHttp: false, completedSinceSend: false, statusKnown: false,
 };
 
@@ -65,11 +65,25 @@ export function chatReducer(state, action) {
       const anchors = { ...state.anchors };
       for (const item of page.items) delete anchors[item.id];
       return {
-        ...state, messages, nextPage: page.nextPage, cache: page.cache,
+        ...state, messages, nextPage: page.nextPage, timelineReady: false, cache: page.cache,
         welcome: mergeWelcome(state.welcome, page.session.welcome),
         anchors, hasAnchor: Object.keys(anchors).length > 0, recoveryAnchor: Object.values(anchors)[0] ?? null,
         cursor: action.first && state.cursor === null && !state.hasAnchor ? page.latestEventId : state.cursor,
         status: action.first && !state.statusKnown ? page.session.status : state.status,
+        seenIds: [...new Set([...state.seenIds, ...page.items.map(item => item.id)])],
+        terminatedIds: state.terminatedIds.filter(id => !page.items.some(item => item.id === id)),
+      };
+    }
+    case 'timeline.loaded': {
+      const page = action.payload;
+      // Cross-session snapshot merges by shared IDs; live messages stay at the tail and the
+      // merged local token replaces the single-session cursor for "load older" only.
+      const messages = mergeHistory(state.messages, page.items, action.first, false);
+      const anchors = { ...state.anchors };
+      for (const item of page.items) delete anchors[item.id];
+      return {
+        ...state, messages, nextPage: page.nextPage, timelineReady: true,
+        anchors, hasAnchor: Object.keys(anchors).length > 0, recoveryAnchor: Object.values(anchors)[0] ?? null,
         seenIds: [...new Set([...state.seenIds, ...page.items.map(item => item.id)])],
         terminatedIds: state.terminatedIds.filter(id => !page.items.some(item => item.id === id)),
       };

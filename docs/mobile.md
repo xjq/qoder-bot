@@ -16,7 +16,7 @@
 
 ## 3. App 内业务层
 
-- [runtime.ts](../mobile/src/business/runtime.ts) 注入 `expo/fetch`/`expo-sqlite`/`expo-secure-store`/`expo-crypto`；[owner.ts](../mobile/src/business/owner.ts) 管理 revision、配置切换和订阅；[sqlite-cache.ts](../mobile/src/business/sqlite-cache.ts) 实现业务缓存；[useChatSession.ts](../mobile/src/chat/useChatSession.ts) 处理历史、增量、打断与前台重连。
+- [runtime.ts](../mobile/src/business/runtime.ts) 注入 `expo/fetch`/`expo-sqlite`/`expo-secure-store`/`expo-crypto`；[owner.ts](../mobile/src/business/owner.ts) 管理 revision、配置切换和订阅；[sqlite-cache.ts](../mobile/src/business/sqlite-cache.ts) 实现业务缓存；[useChatSession.ts](../mobile/src/chat/useChatSession.ts) 处理历史、增量、打断与前台重连。2026-12-08 C019（Issue #29）：owner 暴露 `getTimeline(botId, page?)` 复用共享核心合并时间线，Session 类型含 `createdAt`，聊天进入时合成跨 Session 快照、"加载更早"走 Bot 级本地令牌；缓存投影复用共享 `cache-shape`，不在移动端复制合并逻辑。
 - 凭据只进系统安全存储，缓存不含 PAT。
 - 共享核心的凭据接口改为可 `await`，Node 与移动适配共用 [cache-shape.mjs](../server/cache-shape.mjs) 的纯投影。纯核心模块必须放在 `server/` 目录根，边界由 [core-boundary.test.mjs](../server/test/core-boundary.test.mjs) 守护。
 

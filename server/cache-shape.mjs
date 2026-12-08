@@ -25,6 +25,7 @@ export function projectSession(value) {
   }
   return { id: string(value.id), botId: string(value.botId), environmentId: string(value.environmentId),
     status, archived: value.archived === true,
+    createdAt: typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt)) ? value.createdAt : null,
     ...(welcome ? { welcome: { status: welcome.status, messageId: welcome.messageId } } : {}) };
 }
 export function projectMessage(value) {

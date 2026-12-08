@@ -8,6 +8,7 @@ export interface Session {
   environmentId: string;
   status: 'idle' | 'running' | 'unavailable';
   archived: boolean;
+  createdAt: string | null;
   welcome?: Welcome;
 }
 export interface MessageImage { mediaType: string | null; sizeBytes: number | null; data: string | null }
@@ -36,6 +37,11 @@ export interface HistoryPage {
   nextPage: string | null;
   latestEventId: string | null;
   session: Session;
+  cache?: CacheInfo;
+}
+export interface TimelinePage {
+  items: Message[];
+  nextPage: string | null;
   cache?: CacheInfo;
 }
 export interface SendResult { userMessage: Message; session?: Session; status?: string }

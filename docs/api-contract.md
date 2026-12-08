@@ -6,16 +6,16 @@
 
 2026-11-30 确认的[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)保留本 HTTP/SSE 契约及服务器版前后端；桌面 IPC 与移动 App 内业务层目标复用归一化语义，但不复制字段表或冒充 HTTP 传输。此次仅补充适用边界，不改接口格式、版本或当前实现。
 
-## 共同接口契约 v11
+## 共同接口契约 v12
 
-这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v11增加 Managed Deployment 定时任务：当前 Bot 未归档任务列表/详情、内容/cron/时区修改、暂停/恢复、归档删除、只读核对与 SSE `routine.result`；保留 v10 全部既有语义（消息附件、名称更新与只读核对、自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式）。旧日期实测记录不代表 v11 已验收。创建定时任务没有独立 HTTP 入口，只来自 Agent 的 `create_deployment` Custom Tool 调用。
+这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v12变更会话连接与历史渲染（2026-12-08，issue #29）：`GET /api/bots/:botId/session` 改为恢复**最老创建**的非归档可用会话（完整分页后按云创建时间升序判定，不按 ID 字典序、不解析页令牌）；`Session` 对象增加 `createdAt`；新增 Bot 级合并时间线 `GET /api/bots/:botId/messages`，把该 Bot 全部已缓存 Session 的消息按事件时间升序、跨 Session 按真实事件 ID 去重后无感合并。v11 的 Managed Deployment 定时任务语义与 v10 全部既有语义（消息附件、名称更新与只读核对、自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式）保留；单会话历史、SSE、发送/取消接口不变。旧日期实测记录不代表 v12 已验收。创建定时任务没有独立 HTTP 入口，只来自 Agent 的 `create_deployment` Custom Tool 调用。
 
 ### 对象与错误
 
 ```js
 const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null };
 const group = { id: '11111111-1111-4111-8111-111111111111', name: '工作' };
-const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false };
+const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false, createdAt: '2026-01-02T00:00:00Z' };
 const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null };
 const routine = { id: 'dep_demo', name: '每日报告', content: '生成状态报告', cron: '0 9 * * *',
   timezone: 'Asia/Shanghai', enabled: true, updatedAt: '2026-12-05T00:00:00Z', upcomingRunsAt: [] };
@@ -24,7 +24,7 @@ const page = { items: [], nextPage: null };
 const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retryable: false } };
 ```
 
-`role` 只为 `user | assistant`，首版消息按纯文本安全渲染；`createdAt` 可为 ISO 字符串或 null。ID 与分页令牌均为不透明字符串，不能按字典序排序。`status`归一化为idle/running/unavailable，云rescheduling映射running、terminated映射unavailable，归档由独立布尔值表达；删除活动检查直接使用云原始status，不依赖缓存归一化值。
+`role` 只为 `user | assistant`，首版消息按纯文本安全渲染；`createdAt` 可为 ISO 字符串或 null。ID 与分页令牌均为不透明字符串，不能按字典序排序。`status`归一化为idle/running/unavailable，云rescheduling映射running、terminated映射unavailable，归档由独立布尔值表达；删除活动检查直接使用云原始status，不依赖缓存归一化值。`Session.createdAt` 为云创建时间投影，合法 ISO 字符串或 null，缺失/非法读 null，不造时间；连接选择与合并排序只按该时间判定，并列取云 desc 遍历更靠后对象，null 排在所有已知时间之后。
 
 `Message.images` 恒为数组，仅 user 消息可能非空，assistant 恒为 `[]`。元素 `{mediaType,sizeBytes,data}`：mediaType 为 `image/png|image/jpeg|image/webp|image/gif` 或 null（url/file 源未知类型），sizeBytes 为整数或 null，data 为 base64 字符串（云来源）或 null（缓存来源/SSE）。图片只以白名单 mediaType 的 data: URL 受控渲染，绝不渲染 SVG/HTML。SSE `message.complete` 的 images data 一律 null（单帧 1MB 上限）；前端 upsert 按索引保留已知非 null data，不被 null 覆盖。纯图 user 消息 text 为空串，不再被历史过滤。通用文件附件不加字段，以确定性文本附注写入正文。
 
@@ -57,7 +57,8 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | POST `/api/bots/:botId/name/check` | `{name:string}` | 200 `{bot:Bot,archived:boolean,confirmed:boolean}` | 只读精确查询云 Agent；按本进程当前 Bot 最近名称更新观察的基准 version、原始 name 和必要的 system 判定；无观察、目标不符、版本不足或核对期间观察/缓存代次变化时 confirmed:false；不发云写 |
 | POST `/api/bots/:botId/group` | `{group:{id,name}\|null}` | 200 `{bot:Bot}` | 精确读取未归档Agent，以current version仅更新description中的group；同组无写，云确认才更新缓存，允许运行中移动且不改Session |
 | POST `/api/bots/:botId/group/check` | `{group:{id,name}\|null}` | 200 `{bot:Bot,archived:boolean,confirmed:boolean}` | 只读精确查询云Agent，以本进程当前Bot最近归属更新观察的基准version与原始group字段判定；无观察、版本不足、原group非法或核对时缓存代次变化时confirmed:false；不发云写 |
-| GET `/api/bots/:botId/session` | 无 | 200 `{session:Session|null,cache}` | 云端恢复最新创建的非归档可用会话；Bot已归档报410，不静默创建替代；没有为null |
+| GET `/api/bots/:botId/session` | 无 | 200 `{session:Session|null,cache}` | 云端恢复最老创建的非归档可用会话：完整分页收集后按 createdAt 升序取首个未归档且云原始状态 idle/running/rescheduling 的对象，最老不可用顺延次老；Bot已归档报410，不静默创建替代；没有为null；分页失败不当作"没有会话" |
+| GET `/api/bots/:botId/messages?page=…` | 可选 page | 200 `{items:[Message],nextPage,cache}` | Bot 级合并时间线：全部已缓存 Session（含缓存中的归档 Session 只读快照）消息按事件时间升序无感合并，跨 Session 按真实云事件 ID 去重，不丢不重；进入时缓存优先、不一次性全量云拉取，无缓存 Session 顺序补拉仅首页（≤100 原始事件）且可被 revision/generation/abort 打断；page 为本地不透明令牌，编码各 Session 云续拉游标，只透传不解析；欢迎按各 Session 已核对事件 ID 独立过滤，pending/unknown Session 整段隐藏；null 时间消息锚定同 Session 前一条已知时间消息之后；加载更早不倒退所连接 Session 的 live 游标；失败分页不删除不覆盖已缓存历史；stale/权限/归档错误边界沿用共同规则 |
 | POST `/api/bots/:botId/session` | `{}` | 200 `{session:Session,initializationError?:{code,message,retryable}}` | 复用既有会话及原环境；没有才在qoder-bot-env创建并初始化欢迎；带pending标记的会话可重试，unknown只核对不重发；不接受前端environmentId |
 | GET `/api/bots/:botId/routines?page=…` | 可选 page | 200 `{items:[Routine],nextPage,cache}` | 查询云端未归档 Deployment 并按 Agent 过滤；临时失败只可回退同身份明确 stale 页；确认写后旧页不得复活 |
 | GET `/api/bots/:botId/routines/:routineId` | 无 | 200 `{routine:Routine}` | 只读精确查询；Agent 不匹配或已归档按 ROUTINE_NOT_FOUND，不用列表缺失代替确认 |
@@ -107,7 +108,7 @@ data: {"type":"message.complete","sessionId":"sess_demo","message":{"id":"evt_an
 
 生命周期固定：
 1. 页面启动先GET config并显示自动恢复等待/失败重试GET入口；后端读取已存PAT只读验证和同步，不产生云写操作。已连接后独立POST environment/default检测/缺失创建qoder-bot-env，不显示环境选择；手动POST config仍先确保默认环境再保存PAT、激活。选择Bot先GET复用原Session及原环境，不产生云写。创建Bot的POST在确认Agent后自动创建Session和欢迎引导，直接进入聊天；部分失败保留Bot并显示初始化重试/核对。旧Bot无会话仍可显式POST开始，已存在无标记会话不补发欢迎。
-2. 获取首页历史与最近完整 `latestEventId` → 打开 fetch SSE，携带此 `Last-Event-ID` → 收到 `ready` 才允许发送。后台在写本地 ready 前确认上游响应成功，不把本地响应头写出当作云端已订阅。
+2. 获取所连接 Session 的云首页历史与最近完整 `latestEventId`（单会话接口），并获取 Bot 级合并时间线快照 → 携带此 `Last-Event-ID` 打开 fetch SSE → 收到 `ready` 才允许发送。SSE、发送、打断与重连补齐仅作用于所连接的最老 Session；其他 Session 内容为进入时快照，刷新/切 Bot/重启后重新合成。后台在写本地 ready 前确认上游响应成功，不把本地响应头写出当作云端已订阅。
 3. 空历史没有恢复游标时：先建立并缓冲上游流，再重查历史补齐建连前后的窗口，按完整事件 ID 合并后发送 ready；缓冲队列设 1 MiB 上限，溢出关闭并要求重同步，不能无限积压。
 4. 连接断开后保留最终消息，清空未完成 delta 气泡，从最近成功处理的完整事件 ID 重连（1、2、4、8、15秒封顶，切 Bot/卸载即取消）。有在途delta消息时保存其start之前的完整事件ID作为恢复锚点，直到final complete；即使其间收到其他完整事件，重连仍从此锚点重建临时全文。无完整游标时重走补齐流程；失效游标400/404先刷新Session和首页历史，再重新订阅，不自动新建会话。
 5. 每个完整事件按 ID 幂等处理；delta 不以消息 ID 整体去重，每条均需追加，但已拥有final complete的消息必须忽略迟到start/delta，不能再次变成临时气泡。最终 `message.complete` 覆盖临时内容。旧页面的历史加载不得倒退 live cursor；不以云事件 ID 的字典序判断新旧。

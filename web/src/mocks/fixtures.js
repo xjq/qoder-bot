@@ -16,11 +16,12 @@ export function createIdentity(identity, scenario = 'normal') {
   const sessions = new Map([
     [`sess_mock_${identity}_older`, {
       id: `sess_mock_${identity}_older`, botId: starId, environmentId: `env_mock_${identity}_original`, status: 'unavailable', archived: true,
+      createdAt: '2025-12-01T00:00:00.000Z',
     }],
-    [starSession, { id: starSession, botId: starId, environmentId: `env_mock_${identity}_original`, status: 'idle', archived: false }],
-    [bunnySession, { id: bunnySession, botId: bunnyId, environmentId: `env_mock_${identity}_original`, status: 'idle', archived: false }],
+    [starSession, { id: starSession, botId: starId, environmentId: `env_mock_${identity}_original`, status: 'idle', archived: false, createdAt: '2026-01-01T00:00:00.000Z' }],
+    [bunnySession, { id: bunnySession, botId: bunnyId, environmentId: `env_mock_${identity}_original`, status: 'idle', archived: false, createdAt: '2026-01-01T00:00:00.000Z' }],
   ]);
-  const message = (id, sessionId, role, text) => ({ id, sessionId, role, text, images: [], createdAt: MOCK_TIME });
+  const message = (id, sessionId, role, text, createdAt = MOCK_TIME) => ({ id, sessionId, role, text, images: [], createdAt });
   const history = new Map([
     [starSession, [
       message(`evt_mock_${identity}_old_user`, starSession, 'user', '你好'),
@@ -32,7 +33,10 @@ export function createIdentity(identity, scenario = 'normal') {
       message(`evt_mock_${identity}_bunny_user`, bunnySession, 'user', '一起想一个新点子'),
       message(`evt_mock_${identity}_bunny_answer`, bunnySession, 'assistant', '把复杂问题拆成三个简单步骤。'),
     ]],
-    [`sess_mock_${identity}_older`, []],
+    [`sess_mock_${identity}_older`, [
+      message(`evt_mock_${identity}_ancient_user`, `sess_mock_${identity}_older`, 'user', '更早的提问', '2025-12-31T00:00:00.000Z'),
+      message(`evt_mock_${identity}_ancient_answer`, `sess_mock_${identity}_older`, 'assistant', '更早的回答', '2025-12-31T00:00:01.000Z'),
+    ]],
   ]);
   if (scenario === 'empty') {
     bots.clear();

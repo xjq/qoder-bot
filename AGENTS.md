@@ -139,8 +139,8 @@ qoder-bot/
 | 固定提示词 | 既定正文、字面插名及隐藏编辑入口 | [2026-11-29-system-prompt.md](docs/features/2026-11-29-system-prompt.md) |
 | 默认模型与上下文 | 后端 auto/1M 配置、目录档位校验与禁止降级 | [2026-11-29-default-model.md](docs/features/2026-11-29-default-model.md) |
 | 头像选择与恢复 | 形状/颜色白名单、description 存储与受控渲染 | [2026-11-29-avatar.md](docs/features/2026-11-29-avatar.md) |
-| 会话复用与开始 | 倒序分页复用、显式创建与旧环境保留 | [2026-11-29-session-lifecycle.md](docs/features/2026-11-29-session-lifecycle.md) |
-| 消息历史与分页 | 云权威历史、完整事件 ID、顺序与缓存恢复 | [2026-11-29-message-history.md](docs/features/2026-11-29-message-history.md) |
+| 会话复用与开始 | 最老可用复用（C019/#29）、显式创建与旧环境保留 | [2026-11-29-session-lifecycle.md](docs/features/2026-11-29-session-lifecycle.md) |
+| 消息历史与分页 | 云权威历史、完整事件 ID、顺序与缓存恢复；Bot 级合并时间线（C019/#29） | [2026-11-29-message-history.md](docs/features/2026-11-29-message-history.md) |
 | SSE 聊天与重连 | 安全发送、增量展示、最终消息与断线补齐 | [2026-11-29-sse-chat.md](docs/features/2026-11-29-sse-chat.md) |
 | 文件上传 | 图片 base64 随消息、文件上传挂载、气泡渲染与缓存元数据 | [2026-11-29-file-upload.md](docs/features/2026-11-29-file-upload.md) |
 | 桌面客户端文件上传 | 附件分块暂存 IPC、共享核心编排复用与桌面附件入口 | [2026-12-03-desktop-file-upload.md](docs/features/2026-12-03-desktop-file-upload.md) |

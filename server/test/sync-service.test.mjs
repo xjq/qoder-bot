@@ -80,3 +80,26 @@ test('metadata sync still fails closed on malformed agents', async () => {
     assert.equal(cache.listBots().length, 0);
   });
 });
+
+test('normalizeSession projects cloud created_at without inventing times', async () => {
+  const { normalizeSession } = await import('../sync-service.mjs');
+  const base = cloudSession();
+  assert.equal(normalizeSession(base).createdAt, '2026-01-02T00:00:00Z');
+  assert.equal(normalizeSession({ ...base, created_at: '2026-02-03T04:05:06.789Z' }).createdAt, '2026-02-03T04:05:06.789Z');
+  for (const created_at of [undefined, null, 42, '', 'not-a-date', {}]) {
+    assert.equal(normalizeSession({ ...base, created_at }).createdAt, null);
+  }
+});
+
+test('metadata sync caches session createdAt for oldest-first selection', async () => {
+  const cloud = mockCloud();
+  cloud.sessions.splice(0, cloud.sessions.length,
+    cloudSession('sess_old', 'agent_demo', { created_at: '2026-01-01T00:00:00Z' }),
+    cloudSession('sess_new', 'agent_demo', { created_at: '2026-02-01T00:00:00Z' }));
+  await withCache(async cache => {
+    await sync(cloud, cache);
+    const sessions = cache.listSessions('agent_demo');
+    assert.deepEqual(sessions.map(session => [session.id, session.createdAt]),
+      [['sess_new', '2026-02-01T00:00:00Z'], ['sess_old', '2026-01-01T00:00:00Z']]);
+  });
+});

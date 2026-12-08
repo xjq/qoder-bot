@@ -18,7 +18,7 @@ test('桌面构建只包含界面、共用核心与缓存适配，不复制HTTP 
   await writeFile(join(root, 'web/dist/assets/app.js'), 'export const source = true;');
   await writeFile(join(root, 'web/THIRD_PARTY_NOTICES.txt'), 'fixture notices');
   await writeFile(join(root, 'web/licenses/fixture.txt'), 'fixture license');
-  for (const name of ['attachments', 'bot-defaults', 'bot-format', 'bot-service', 'cache-shape', 'config-store', 'environment-service', 'errors', 'qca-client', 'routine-service', 'session-service', 'sync-service', 'stream', 'validation']) {
+  for (const name of ['attachments', 'bot-defaults', 'bot-format', 'bot-service', 'cache-shape', 'config-store', 'environment-service', 'errors', 'qca-client', 'routine-service', 'session-service', 'sync-service', 'timeline-service', 'stream', 'validation']) {
     await writeFile(join(root, `server/${name}.mjs`), 'export const fixtureModule = true;');
   }
   await writeFile(join(root, 'server/runtime.mjs'), 'export const fixture = true;');

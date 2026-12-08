@@ -21,7 +21,7 @@ const avatar = { shape: 'star', color: 'blue' };
 const bot = (id: string, name: string, group: { id: string; name: string } | null = null) =>
   ({ id, name, avatar, group });
 const session = (id: string, botId: string) =>
-  ({ id, botId, environmentId: 'env-1', status: 'idle', archived: false });
+  ({ id, botId, environmentId: 'env-1', status: 'idle', archived: false, createdAt: null });
 const message = (id: string, sessionId: string, role: 'user' | 'assistant', text: string) =>
   ({ id, sessionId, role, text, images: [], createdAt: '2026-12-01T00:00:00.000Z' });
 

@@ -32,6 +32,9 @@ export function createBotsRouter({ business, botService, sessionService, runtime
   router.get('/:botId/session', business, async (req, res) => {
     res.json(await sessionService.findSession(req.context, req.params.botId));
   });
+  router.get('/:botId/messages', business, async (req, res) => {
+    res.json(await sessionService.getTimeline(req.context, req.params.botId, readPageParameter(req)));
+  });
   router.post('/:botId/session', business, async (req, res) => {
     validateObject(req.body);
     res.json(await sessionService.startSession(req.context, req.params.botId));
