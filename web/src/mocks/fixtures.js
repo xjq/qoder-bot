@@ -49,3 +49,27 @@ export function createIdentity(identity, scenario = 'normal') {
     operations: new Map(), pages: new Map(), runs: new Map(), hiddenMessageIds: new Set(), syncedAt: MOCK_TIME,
   };
 }
+
+// Contract v13 previews: independent mock implementation of the shared-core text rules
+// (first sentence before 。！？!?…, single line, ≤100 code points, no ellipsis).
+const SENTENCE_END = /[。！？!?…]/u;
+export function previewText(text) {
+  const normalized = text.replace(/\s+/gu, ' ').replace(/\p{Cc}/gu, '').trim();
+  const end = SENTENCE_END.exec(normalized);
+  const sentence = (end ? normalized.slice(0, end.index) : normalized).trim();
+  return [...sentence].slice(0, 100).join('');
+}
+export function botPreviews(store, bots) {
+  const previews = {};
+  for (const bot of bots) {
+    const messages = [...store.sessions.values()]
+      .filter((session) => session.botId === bot.id)
+      .flatMap((session) => store.history.get(session.id) ?? [])
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    for (let index = messages.length - 1; index >= 0; index--) {
+      const preview = previewText(messages[index].text);
+      if (preview) { previews[bot.id] = preview; break; }
+    }
+  }
+  return previews;
+}

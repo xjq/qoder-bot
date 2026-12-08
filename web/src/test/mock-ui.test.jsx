@@ -222,4 +222,23 @@ describe('真实组件与MSW模拟服务', () => {
     await userEvent.click(screen.getByRole('button', { name: '连接' }));
     expect(await screen.findByText('还没有 Bot')).toBeInTheDocument();
   });
+  it('bots 列表响应携带 v13 previews 映射，值取夹具最新文本消息首句', async () => {
+    let previews;
+    const observe = async ({ request, response }) => {
+      if (request.method === 'GET' && new URL(request.url).pathname === '/api/bots') {
+        previews = (await response.clone().json()).previews;
+      }
+    };
+    server.events.on('response:mocked', observe);
+    try {
+      render(<App />);
+      await userEvent.type(await screen.findByLabelText('Qoder PAT'), 'demo-pat-a');
+      await userEvent.click(screen.getByRole('button', { name: '连接' }));
+      await screen.findAllByRole('button', { name: /打开 Bot/ });
+      await waitFor(() => expect(previews).toEqual({
+        agent_mock_a_star: '从一个小目标开始',
+        agent_mock_a_bunny: '把复杂问题拆成三个简单步骤',
+      }));
+    } finally { server.events.removeListener('response:mocked', observe); }
+  });
 });

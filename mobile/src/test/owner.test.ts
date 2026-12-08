@@ -30,8 +30,8 @@ describe('mobile business owner', () => {
     const { owner, execute } = setup();
     execute.mockResolvedValueOnce({ data: config('r1'), revision: 'r1' });
     await owner.init();
-    execute.mockResolvedValueOnce({ data: { items: [], nextPage: null }, revision: 'r1' });
-    await owner.listBots('page-2');
+    execute.mockResolvedValueOnce({ data: { items: [], nextPage: null, previews: {} }, revision: 'r1' });
+    await expect(owner.listBots('page-2')).resolves.toMatchObject({ data: { items: [], nextPage: null, previews: {} }, revision: 'r1' });
     expect(execute).toHaveBeenLastCalledWith('listBots', { page: 'page-2' }, { revision: 'r1' });
   });
 

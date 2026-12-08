@@ -6,9 +6,9 @@
 
 2026-11-30 确认的[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)保留本 HTTP/SSE 契约及服务器版前后端；桌面 IPC 与移动 App 内业务层目标复用归一化语义，但不复制字段表或冒充 HTTP 传输。此次仅补充适用边界，不改接口格式、版本或当前实现。
 
-## 共同接口契约 v12
+## 共同接口契约 v13
 
-这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v12变更会话连接与历史渲染（2026-12-08，issue #29）：`GET /api/bots/:botId/session` 改为恢复**最老创建**的非归档可用会话（完整分页后按云创建时间升序判定，不按 ID 字典序、不解析页令牌）；`Session` 对象增加 `createdAt`；新增 Bot 级合并时间线 `GET /api/bots/:botId/messages`，把该 Bot 全部已缓存 Session 的消息按事件时间升序、跨 Session 按真实事件 ID 去重后无感合并。v11 的 Managed Deployment 定时任务语义与 v10 全部既有语义（消息附件、名称更新与只读核对、自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式）保留；单会话历史、SSE、发送/取消接口不变。旧日期实测记录不代表 v12 已验收。创建定时任务没有独立 HTTP 入口，只来自 Agent 的 `create_deployment` Custom Tool 调用。
+这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v13变更 Bot 列表最近消息预览（2026-12-08，issue #37）：`GET /api/bots` 响应新增列表级派生映射 `previews: {[botId]:string}`，恒出现、可为空对象；值来自本地消息缓存按合并时间线语义取最新一条文本非空消息的第一句（规则见下文 previews 段），无可用缓存消息的 Bot 无键。预览不入 Bot 对象、不落缓存、不为列表新增云端拉取；Bot 对象与其余接口不变。v12 的会话连接与合并时间线语义（2026-12-08，issue #29：`GET /api/bots/:botId/session` 恢复**最老创建**的非归档可用会话，完整分页后按云创建时间升序判定，不按 ID 字典序、不解析页令牌；`Session` 对象含 `createdAt`；Bot 级合并时间线 `GET /api/bots/:botId/messages` 按事件时间升序、跨 Session 按真实事件 ID 去重无感合并）、v11 的 Managed Deployment 定时任务语义与 v10 全部既有语义（消息附件、名称更新与只读核对、自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式）保留；单会话历史、SSE、发送/取消接口不变。旧日期实测记录不代表 v13 已验收。创建定时任务没有独立 HTTP 入口，只来自 Agent 的 `create_deployment` Custom Tool 调用。
 
 ### 对象与错误
 
@@ -49,7 +49,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | POST `/api/config` | `{pat:string}` | 200 `{configured:true,revision,sync}` | 覆盖启动恢复；候选验证、默认环境与对应业务SQLite首次同步成功后，同步保存当前PAT成功再原子激活；写凭据失败CACHE_ERROR保留旧配置/凭据，较早候选失效报409 |
 | DELETE `/api/config` | 无 | 204，响应头 `X-QoderBot-Revision` | 幂等断开：清空内存及凭据表PAT、失效候选/恢复、取消请求/流并关闭业务库；保留业务SQLite文件及云资源，凭据删除失败CACHE_ERROR且不能返回204 |
 | POST `/api/environment/default` | `{}` | 200 `{environment:{id,name}}` | 已验证配置下每次界面启动检测qoder-bot-env，缺失则创建；不提供选择器 |
-| GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache}` | 查询云端并更新对应PAT缓存；仅返回云名以qoderbot_开头且未归档的Agent，其余隐藏（2026-12-03，issue #3），页令牌不因过滤改变；临时失败可返回明确标记stale的缓存页 |
+| GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache,previews}` | 查询云端并更新对应PAT缓存；仅返回云名以qoderbot_开头且未归档的Agent，其余隐藏（2026-12-03，issue #3），页令牌不因过滤改变；临时失败可返回明确标记stale的缓存页；`previews` 为按 Bot 最近消息预览映射，只从本地消息缓存派生（见下文 previews 段），stale 页同样按当前缓存重算 |
 | POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot,session:Session|null,initializationError?:{code,message,retryable}}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=`[{type:'agent_toolset_20260401'},{type:'custom',name:'create_deployment',...}]`（全部内置工具 + 定时任务自定义工具，仅新建 Bot）；自动初始化云Session与欢迎语，初始化失败仍保留已确认Bot并返回部分成功；不接受创建时指定分组 |
 | GET `/api/bots/:botId` | 无 | 200 `{bot:Bot,archived:boolean}` | 精确查询云Agent归档状态，含已归档对象；不用列表缺失或旧缓存代替确认 |
 | DELETE `/api/bots/:botId` | `{}` | 200 `{botId,archived:true}` | 用户确认后检查全部会话空闲，再归档Agent；BOT_BUSY拒绝，保留历史，不cancel |
@@ -73,6 +73,8 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | POST `/api/sessions/:sessionId/messages` | multipart/form-data：`text`（trim后≤20000字符，有附件可空）、`image` 部分（≤4个，PNG/JPEG/WebP/GIF，单个≤7.5MB）、`file` 部分（≤5个，文本白名单+二进制扩展 pdf/doc/docx/xls/xlsx/ppt/pptx/zip/tar/gz/7z/rar/mp3/wav/m4a/flac/ogg/mp4/mov/avi/mkv/webm/epub，单个≤20MB）；总量≤100MB | 202 `{sessionId,userMessage:Message}` | 仅空闲且无取消在途时发送；后端编排上传→挂载→发送；通用文件以 `[附件] 文件名 已挂载到 路径` 附注写入正文；会话Agent快照无文件工具时通用文件报FILE_TOOLS_UNAVAILABLE，图片不受影响；上传/挂载失败为明确拒绝可重试，发送未知仍 SEND_OUTCOME_UNKNOWN；202只是接收，按真实事件ID与SSE去重 |
 | GET `/api/sessions/:sessionId` | 无 | 200 `{session:Session}` | 只读云端实时状态，不用stale缓存确认已停止 |
 | POST `/api/sessions/:sessionId/cancel` | `{}` | 200或202 `{sessionId,status:'canceling'}` | 用户打断当前轮；只是取消确认，待云idle后继续同会话，保留历史 |
+
+`previews` 只出现在 `GET /api/bots` 响应（cloud 与 stale 页均适用），格式 `{[botId]:string}`，恒出现、可为空对象；只覆盖本页实际返回的 items。每个值从该 Bot 全部已缓存 Session（含缓存中归档 Session 的只读快照）按合并时间线同一语义（事件时间升序、null 时间锚定、真实事件 ID 去重、欢迎逐 Session 过滤）取最新一条文本非空消息（user 或 assistant），纯图/空文本消息跳过取更早。文本规则：截到首个句末标点之前（不含标点），集合 `。！？!?…`，不含 ASCII `.`；无句末标点取全文；连续空白压缩为单个空格，去除其余控制字符，trim；按 Unicode 码点截断至 ≤100，不加省略号（显示层省略归各端 UI）。切分后为空则继续向前取更早消息；无可用消息的 Bot 无键，由各端回退既有文案。预览是响应层只读派生数据：不入 Bot 对象、不写 bots/pages 缓存、不触发云端 List Events 补拉、不改变 cloud/cache/stale 语义与分页；缓存读取失败返回空 `previews` 并沿用既有缓存警告，不使列表失败。其余返回 Bot 的接口（创建/改名/分组/getBot）不计算、不携带预览。
 
 分组更新只接受 group，不接受 description、version、头像或运行配置覆盖。后端使用当前云 version 合并描述，保留未知 JSON 字段，合并后 description 最多 2048 Unicode 字符；非空非对象 JSON 或非 JSON 描述报 BOT_DESCRIPTION_INVALID。BOT_UPDATE_CONFLICT 不自动重试；UPDATE_OUTCOME_UNKNOWN 为 retryable:false，服务可用新客户端精确只读核对新版本与目标归属，未证实则客户端通过分组 check 接口只读核对，不重复归属更新 POST。普通 GET Bot 的归一化 group:null 仅用于展示，不能证明云端已显式移除分组；check 必须按原字段与基准 version 判断，本进程没有该观察时返回 confirmed:false。客户端无法确定明确拒绝的代理 5xx 或损坏成功响应也保持结果未知。更新与同 Bot 归档互斥，但不与 Session 创建、发送或 SSE 互斥；不会更新既有 Session 运行快照。
 

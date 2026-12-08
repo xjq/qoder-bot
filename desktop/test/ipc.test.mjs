@@ -79,6 +79,15 @@ test('confirmed results preserve cache failures as the renderer warning code', a
   assert.deepEqual(await f.business(), { ok: true, data: { items: [] }, revision: 'rev-one', cacheWarning: 'CACHE_ERROR' });
 });
 
+test('bots list previews pass through the IPC envelope unchanged', async t => {
+  const page = { items: [{ id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null }],
+    nextPage: null, cache: { source: 'cloud', syncedAt: null, stale: false }, previews: { agent_demo: '最终回复' } };
+  const f = await setup(t, { execute: async () => ({ data: page, revision: 'rev-one' }) });
+  const result = await f.business('listBots');
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data, page);
+});
+
 test('registers only fixed business and control channels and returns normalized envelopes', async t => {
   const f = await setup(t);
   assert.deepEqual([...f.handlers.keys()].sort(), [...methods, 'abort', 'subscribe', 'unsubscribe', 'acknowledge', 'stageAttachment'].map(name => `qoderbot:${name}`).sort());

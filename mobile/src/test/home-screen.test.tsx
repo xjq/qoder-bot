@@ -11,7 +11,7 @@ const cache = { source: 'cloud' as const, syncedAt: null, stale: false };
 
 function fakeOwner() {
   const owner = {
-    listBots: jest.fn().mockResolvedValue({ data: { items: [bot], nextPage: null, cache }, revision: 'r1' }),
+    listBots: jest.fn().mockResolvedValue({ data: { items: [bot], nextPage: null, cache, previews: {} }, revision: 'r1' }),
     ensureEnvironment: jest.fn().mockResolvedValue({ data: { environment: { id: 'env', name: 'env' } }, revision: 'r1' }),
     newOperationId: jest.fn(() => '22222222-2222-4222-8222-222222222222'),
     renameBot: jest.fn(),
