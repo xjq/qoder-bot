@@ -155,7 +155,9 @@ qoder-bot/
 | 本地运行与 Docker | 代理、SSE、server-only 缓存卷及部署验收 | [2026-11-29-local-docker.md](docs/features/2026-11-29-local-docker.md) |
 | Managed Deployment 能力证据 | Custom Tool 对话创建、cron 生命周期、归档删除、Run+Session 执行状态及实测限制；产品接入见下行 C018 归档记录 | [2026-12-05-managed-deployment-capability.md](docs/features/2026-12-05-managed-deployment-capability.md) |
 | Managed Deployment 定时任务共享核心 | C018 已交付并合入 master：Custom Tool 结构化创建、读取/修改/启停/归档、本地防重与未知核对；五端 UI（C141–C145/U141–U145）与执行记录（A141–A145）仍为候选 | [2026-12-05-routine-lifecycle-core.md](docs/features/2026-12-05-routine-lifecycle-core.md) |
-| GitHub Release 发布流水线 | D001 已交付并合入 master：推送合规 v* tag 自动构建 Windows 资产并发布 Release（含 latest.yml 更新 feed）；Android 资产段待 D405，应用内更新待 D204 | [2026-12-05-D001-github-release-feed.md](docs/features/2026-12-05-D001-github-release-feed.md) |
+| GitHub Release 发布流水线 | D001 已交付并合入 master：推送合规 v* tag 自动构建 Windows 资产并发布 Release（含 latest.yml 更新 feed）；Android 资产段待 D002（正式签名取证 D406），Windows 应用内更新已合入（D204，真实源升级验收待补），Android 应用内更新待 D407 | [2026-12-05-D001-github-release-feed.md](docs/features/2026-12-05-D001-github-release-feed.md) |
+| 最老会话连接与合并时间线 | C019 已交付并合入 master（#29/PR #30）：最老可用复用 + Bot 级合并时间线，契约 v12；Web 真实浏览器与契约 QA 通过，Windows/macOS/Android/iOS 真机验收未执行 | [2026-12-08-C019-oldest-session-merged-timeline.md](docs/features/2026-12-08-C019-oldest-session-merged-timeline.md) |
+| Android 应用内更新纯逻辑核心 | D405 里程碑 C 先行切片已交付并合入 master（#11/PR #20）：更新编排状态机与 sha256+证书 pin 纯逻辑，暂无消费方；正式签名取证 D406、原生适配与 UI D407、Android 资产段 D002 仍为候选 | [2026-12-08-D405-android-app-update-core.md](docs/features/2026-12-08-D405-android-app-update-core.md) |
 
 ## 参考依据
 

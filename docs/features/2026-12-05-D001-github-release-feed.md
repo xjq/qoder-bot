@@ -14,13 +14,13 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 - **自动发布（Issue #22）**：移除 `workflow_dispatch`/inputs 与 `environment: release-approval` 人工门禁；prerelease 由 tag 后缀推导（`-rc.N`/`-beta.N` → prerelease，纯 `vX.Y.Z` → 正式版）；同 tag 补发通道为删除后重推（`--clobber` 覆盖上传）。
 - **桌面 publish 配置**：`desktop/package.json` build.publish = `{provider: github, owner: xjq, repo: qoder-bot}`；`pack`/`dist` 保持 `--publish never`，构建生成 `latest.yml` 但绝不自行上传。
 - **并发与权限**：`concurrency: release-<tag>`、`cancel-in-progress: false`；workflow 级 `contents: read`，仅 publish 提升 write。
-- **Android 资产段**：仅注释预留（schema 冻结 `{versionCode, url, sha256}`），依赖 D405 签名段；测试签名 APK 不得进入本流水线。
+- **Android 资产段**：仅注释预留（schema 冻结 `{versionCode, url, sha256}`），依赖正式签名（原 D405 里程碑 A，现由 [D406](../plans/deployment/2026-12-07-D406-android-release-signing.md) 接续）与 [D002 Android 资产段](../plans/deployment/2026-12-07-D002-release-android-assets.md)；测试签名 APK 不得进入本流水线。
 
 ## 行为与边界
 
 - 发布授权由推送合规 `v*` tag 表达；任何可推送 `v*` tag 的主体都能产出公开 Release 并成为客户端更新源。tag 保护 ruleset 未创建（仓库治理变更，留待所有者决策）。
 - 不做 macOS/iOS/Linux 资产；不建自建更新服务器；不改 `windows-package.yml`/`android-package.yml`/`qoderwake-invoke.yml` 语义。
-- 应用内自动更新（electron-updater 接入）属 D204，未实施；本流水线只供给更新 feed（`latest.yml`）。
+- 应用内自动更新（electron-updater 接入）属 D204（已随 PR #16 合入，真实源升级验收待补，见其 plan 状态）；本流水线只供给更新 feed（`latest.yml`）。
 - 归档不等于已发布；每次实际发布以真实 tag 推送为准。
 
 ## 实现定位
@@ -46,11 +46,11 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 
 - 预发布语义验证（`-rc.N`/`-beta.N` tag 的 `releases/latest` 不返回 prerelease）：未执行，留待首次预发布。
 - 不合规 tag / 版本不一致 tag 的真实 CI 拒绝路径：静态与边界矩阵已验证，真实 CI 未触发。
-- Android 资产段：D405 签名段完成前标未验证，不阻塞 Windows 段。
+- Android 资产段：D002 落地且 D406 正式签名取证完成前标未验证，不阻塞 Windows 段。
 - tag 保护 ruleset（`target=tag` 的 `v*` 保护规则）：未创建，建议所有者决策。
 - Windows 真机安装烟测与 electron-updater 接入：D204 范围。
 
 ## 关联
 
 - [Issue #9](https://github.com/xjq/qoder-bot/issues/9) · [Issue #22](https://github.com/xjq/qoder-bot/issues/22) · [PR #12](https://github.com/xjq/qoder-bot/pull/12) · [PR #23](https://github.com/xjq/qoder-bot/pull/23)
-- 下游候选：[D204 Windows 自动更新](../plans/deployment/2026-12-05-D204-windows-auto-update.md)、[D405 Android 自动更新](../plans/deployment/2026-12-05-D405-android-auto-update.md)、D201 Windows 签名。
+- 下游候选：[D204 Windows 自动更新](../plans/deployment/2026-12-05-D204-windows-auto-update.md)（已合入，真实源升级验收待补）、[D405 Android 应用内更新纯逻辑核心归档](./2026-12-08-D405-android-app-update-core.md)（剩余范围见 [D406](../plans/deployment/2026-12-07-D406-android-release-signing.md)/[D407](../plans/deployment/2026-12-07-D407-android-update-native-ui.md)）、[D002 Android 资产段](../plans/deployment/2026-12-07-D002-release-android-assets.md)、D201 Windows 签名。
