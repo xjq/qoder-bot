@@ -1,5 +1,5 @@
 import { useMemo, useReducer, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StatusBar, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { AppState, Platform, Pressable, StatusBar, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from './src/business/owner';
 import { createMobileOwner } from './src/business/mobile-owner';
@@ -8,6 +8,8 @@ import type { Bot, ConfigState, ErrorPayload } from './src/business/types';
 import { ConfigScreen } from './src/screens/ConfigScreen';
 import { ChatScreen } from './src/screens/ChatScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { AppUpdateSection } from './src/components/AppUpdateSection';
+import { useAppUpdate } from './src/update/useAppUpdate';
 import { ThemeContext, palette, type, useTheme } from './src/ui/tokens';
 
 type Route = { name: 'home' } | { name: 'config' } | { name: 'chat'; bot: Bot };
@@ -33,6 +35,15 @@ function Shell({ owner }: { owner: BusinessOwner }) {
   const [configError, setConfigError] = useState<string | null>(null);
   const [bootToken, retryBoot] = useReducer((value: number) => value + 1, 0);
   const revisionRef = useRef<string | null>(null);
+
+  // Android-only in-app update (D407). iOS: enabled=false -> no controller, no native calls,
+  // no slot. ready gates the startup check on owner.init success (config loaded).
+  const isAndroid = Platform.OS === 'android';
+  const update = useAppUpdate(isAndroid, config !== null);
+  const updateSection = isAndroid ? (
+    <AppUpdateSection state={update.state} versionName={update.versionName} versionCode={update.versionCode}
+      onCheck={update.check} onConfirmDownload={update.confirmDownload} onConfirmInstall={update.confirmInstall} />
+  ) : undefined;
 
   useEffect(() => owner.onConfig((state) => {
     setConfig(state);
@@ -125,7 +136,7 @@ function Shell({ owner }: { owner: BusinessOwner }) {
     return (
       <View style={{ flex: 1, backgroundColor: p.main, paddingTop: insets.top }}>
         <ConfigScreen configured={false} busy={busy} error={configError}
-          onConnect={connect} onDisconnect={disconnect} />
+          onConnect={connect} onDisconnect={disconnect} updateSection={updateSection} />
       </View>
     );
   }
@@ -140,7 +151,7 @@ function Shell({ owner }: { owner: BusinessOwner }) {
           <Text style={[type.headerTitle, { color: p.ink }]}>连接设置</Text>
           <View style={styles.back} />
         </View>
-        <ConfigScreen configured busy={busy} error={configError} onConnect={connect} onDisconnect={disconnect} />
+        <ConfigScreen configured busy={busy} error={configError} onConnect={connect} onDisconnect={disconnect} updateSection={updateSection} />
       </View>
     );
   }

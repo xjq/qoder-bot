@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, type, useTheme } from '../ui/tokens';
@@ -10,8 +10,11 @@ export interface ConfigScreenProps {
   onDisconnect: () => void | Promise<void>;
   busy: boolean;
   error: string | null;
+  // Optional Android-only update block injected by Shell; ConfigScreen stays purely
+  // presentational and renders the node verbatim (iOS passes nothing).
+  updateSection?: ReactNode;
 }
-export function ConfigScreen({ onConnect, configured, onDisconnect, busy, error }: ConfigScreenProps) {
+export function ConfigScreen({ onConnect, configured, onDisconnect, busy, error, updateSection }: ConfigScreenProps) {
   const { p } = useTheme();
   const insets = useSafeAreaInsets();
   const [pat, setPat] = useState('');
@@ -63,6 +66,7 @@ export function ConfigScreen({ onConnect, configured, onDisconnect, busy, error 
         style={[styles.button, { backgroundColor: p.card, borderColor: p.line2, opacity: working ? 0.35 : 1 }]}><Text style={[type.rowName, { color: p.danger }]}>断开连接</Text></Pressable> : null}
     </View>
     {error || failure ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{error || failure}</Text> : null}
+    {updateSection}
   </ScrollView>;
 }
 const styles = StyleSheet.create({

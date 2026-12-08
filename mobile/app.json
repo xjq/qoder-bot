@@ -14,7 +14,8 @@
     },
     "plugins": [
       ["expo-secure-store", { "configureAndroidBackup": true }],
-      "expo-sqlite"
+      "expo-sqlite",
+      "./plugins/with-request-install-packages"
     ]
   }
 }
