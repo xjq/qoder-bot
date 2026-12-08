@@ -1,0 +1,132 @@
+name: coding-qoderwake-xcoding
+
+# 代码编写阶段触发器：调用 QoderWake（xcoding）编码自动化。
+#   Issue 状态被改成 Todo -> issues.status_changed 且新状态 category=planned（含 name=Todo 兜底）
+# 其它事件均不触发：新 Issue 提交与改成 Backlog 归 arch-qoderwake-xcoding.yml，
+#   In progress / In review / Done / Not planned / Duplicate 与 PR 事件也不走这里。
+# 载荷只带 Issue 编号（加 repository 与 event 供路由），设计与需求内容由自动化自行按编号拉取。
+# Issue 状态是 GitHub public preview 能力且 REST 载荷不含 status：job 内用 GraphQL 复核当前状态，
+#   已继续流转（如紧接着改成 In progress）时跳过调用，避免重复起工。
+# 与 arch/deploy 工作流同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
+
+on:
+  issues:
+    types: [status_changed]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Issue number to invoke manually (defaults to the newest issue in Todo)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: coding-qoderwake-xcoding-${{ github.event.issue.number || inputs.issue_number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  invoke:
+    name: Invoke QoderWake (xcoding) automation for issue coding
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'status_changed' &&
+       (github.event.status.category == 'planned' || github.event.status.name == 'Todo'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      QODERWAKE_ENDPOINT: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_KPC6LKVHYTCJH3JFEXQ4Z6GPCUPS4WUX
+    steps:
+      - name: Resolve issue number
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}
+        run: |
+          set -euo pipefail
+          owner="${REPOSITORY%%/*}"
+          name="${REPOSITORY##*/}"
+
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+            event='manual.dispatch'
+            number="${INPUT_ISSUE_NUMBER:-}"
+            if [ -z "$number" ]; then
+              # 未指定编号时取最新进入 Todo 的开放 Issue（按更新时间倒序），不依赖返回顺序
+              number=$(gh api graphql \
+                -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){ nodes { number status { category { key } } } } } }' \
+                -f owner="$owner" -f name="$name" \
+                --jq '[.data.repository.issues.nodes[] | select(.status.category.key == "planned")][0].number // "none"')
+            fi
+          else
+            event='issues.status_changed'
+            number="${ISSUE_NUMBER:-}"
+          fi
+
+          number="$(tr -dc '0-9' <<< "$number")"
+          if [ -z "$number" ]; then
+            echo "::error::No numeric issue number resolved (dispatch with an explicit issue_number if no issue is in Todo)"
+            exit 1
+          fi
+
+          # 复核用：Issue 存在性、当前状态与标题（标题只进日志，不进载荷）
+          gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state status { name category { key } } } } }' \
+            -f owner="$owner" -f name="$name" -F number="$number" \
+            --jq '.data.repository.issue | {number, title, state, status: (.status.name // ""), category: (.status.category.key // "")}' \
+            > /tmp/coding-issue.json
+          current_status=$(jq -r '.status' /tmp/coding-issue.json)
+          current_category=$(jq -r '.category' /tmp/coding-issue.json)
+          echo "issue #${number} $(jq -r '.title' /tmp/coding-issue.json) — status: ${current_status:-<none>} (${current_category:-<none>})"
+
+          if [ "$event" = 'issues.status_changed' ] \
+            && [ "$current_category" != 'planned' ] && [ "$current_status" != 'Todo' ]; then
+            echo "::notice::Issue #$number is no longer in Todo (status=$current_status/$current_category), skipping invocation"
+            echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+            echo "skipped: issue #$number status=$current_status" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          jq -n --arg repository "$REPOSITORY" --arg event "$event" --argjson number "$number" \
+            '{repository: $repository, event: $event, issue_number: $number}' > /tmp/coding-payload.json
+          cat /tmp/coding-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
+      - name: Invoke automation
+        if: steps.resolve.outputs.invoke_needed == 'true'
+        env:
+          # 编码自动化可配独立 secret QODERWAKE_CODING_API；未配置时回落到现有 QODERWAKE_API
+          QODERWAKE_CODING_API: ${{ secrets.QODERWAKE_CODING_API }}
+          QODERWAKE_API: ${{ secrets.QODERWAKE_API }}
+        run: |
+          set -euo pipefail
+          if [ ! -s /tmp/coding-payload.json ]; then
+            echo "::error::Missing /tmp/coding-payload.json (resolve step produced no payload)"
+            exit 1
+          fi
+          bearer="${QODERWAKE_CODING_API:-${QODERWAKE_API:-}}"
+          if [ -z "$bearer" ]; then
+            echo "::error::Neither secret QODERWAKE_CODING_API nor QODERWAKE_API is set"
+            exit 1
+          fi
+          # 不加 --retry-all-errors：401/403 属配置错误，重试无意义
+          http_code=$(curl --silent --show-error --max-time 60 \
+            --retry 3 --retry-delay 5 \
+            --output /tmp/coding-response.json --write-out '%{http_code}' \
+            --request POST \
+            --header "Authorization: Bearer $bearer" \
+            --header 'Content-Type: application/json' \
+            --data @/tmp/coding-payload.json \
+            "$QODERWAKE_ENDPOINT")
+          echo "HTTP $http_code"
+          cat /tmp/coding-response.json
+          echo
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::QoderWake automation invoke failed with HTTP $http_code"
+            exit 1
+          fi
+          echo "invoke=success http=$http_code" >> "$GITHUB_STEP_SUMMARY"
