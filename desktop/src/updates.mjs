@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppError } from '../../server/errors.mjs';
 
-// Trust anchor (reviewed 2026-12-05): pinned GitHub repo + HTTPS + latest.yml sha512.
+// Trust anchor (reviewed 2026-12-05): pinned GitHub repo + HTTPS + latest.yml/latest-mac.yml sha512.
 // github.com navigation redirects (releases/latest → releases/tag) and the release-assets
 // delivery host belong to the pinned-repo flow; anything else fails closed.
 const REQUEST_HOSTS = new Set(['github.com', 'api.github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
@@ -122,7 +122,10 @@ export function createUpdateManager({ updater = null, session = null, showDialog
     if (state.state !== 'downloaded' || !updater) throw new AppError('INVALID_INPUT');
     setState({ state: 'installing' });
     // Never silent: the NSIS installer UI stays visible (reviewed decision).
-    updater.quitAndInstall(false, true);
+    // MacUpdater.quitAndInstall() takes no arguments (Squirrel.Mac relaunches natively);
+    // installing an unsigned mac build is rejected by Squirrel and surfaces as an error state.
+    if (platform === 'darwin') updater.quitAndInstall();
+    else updater.quitAndInstall(false, true);
     return getState();
   }
   async function ask() {
@@ -132,7 +135,9 @@ export function createUpdateManager({ updater = null, session = null, showDialog
       const choice = await showDialog({
         type: 'info', title: '更新已就绪',
         message: `新版本 ${state.version ?? ''} 已下载并通过 sha512 校验，是否立即重启安装？`,
-        detail: '安装包未签名，Windows SmartScreen 可能弹出警告，属预期现象。选择“稍后”会保留当前版本，可稍后在设置中重启安装。',
+        detail: platform === 'darwin'
+          ? '安装包未签名，macOS Gatekeeper 可能弹出警告，且 Squirrel 安装要求应用已签名，安装可能失败，属预期现象。选择“稍后”会保留当前版本，可稍后在设置中重启安装。'
+          : '安装包未签名，Windows SmartScreen 可能弹出警告，属预期现象。选择“稍后”会保留当前版本，可稍后在设置中重启安装。',
         buttons: ['立即重启安装', '稍后'], defaultId: 1, cancelId: 1, noLink: true,
       });
       if (!disposed && choice === 0 && state.state === 'downloaded') install();
@@ -141,7 +146,7 @@ export function createUpdateManager({ updater = null, session = null, showDialog
   }
   async function check() {
     if (disposed) throw new AppError('CONFIG_CHANGED');
-    if (platform !== 'win32') { fail('UPDATE_PLATFORM_UNSUPPORTED'); return getState(); }
+    if (platform !== 'win32' && platform !== 'darwin') { fail('UPDATE_PLATFORM_UNSUPPORTED'); return getState(); }
     if (!updater) { fail('UPDATE_UNAVAILABLE'); return getState(); }
     if (feedInvalid) { fail('UPDATE_FEED_INVALID'); return getState(); }
     if (['checking', 'downloading', 'installing'].includes(state.state)) return getState();

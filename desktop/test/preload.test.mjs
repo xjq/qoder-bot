@@ -8,7 +8,7 @@ const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot'
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate',
   'getUpdateState', 'checkForUpdates', 'installUpdate'];
 const plain = value => JSON.parse(JSON.stringify(value));
-function load() {
+function load(platform = 'win32') {
   const renderer = new EventEmitter();
   const invocations = [];
   renderer.invoke = async (channel, payload) => { invocations.push({ channel, payload: plain(payload) }); return { ok: true }; };
@@ -18,7 +18,7 @@ function load() {
   runInNewContext(readFileSync(new URL('../src/preload.cjs', import.meta.url), 'utf8'), {
     require(name) { assert.equal(name, 'electron'); return { ipcRenderer: renderer, contextBridge: { exposeInMainWorld(name, value) { assert.equal(name, 'qoderbot'); api = value; } } }; },
     window: { addEventListener(name, callback) { assert.equal(name, 'DOMContentLoaded'); ready = callback; } },
-    document, process: { platform: 'win32' },
+    document, process: { platform },
   });
   return { api, renderer, invocations, document, ready };
 }
@@ -29,6 +29,27 @@ test('sandbox bridge exposes only frozen named capabilities and keeps platform m
   assert.ok(Object.isFrozen(api));
   assert.deepEqual(Object.keys(api).sort(), [...methods, 'abort', 'subscribe', 'unsubscribe', 'acknowledge', 'onStream'].sort());
   ready(); assert.equal(document.documentElement.dataset.platform, 'win32');
+});
+
+test('darwin sets the data-mac marker activating the frozen frame.css branch; win32 never sets it', () => {
+  const mac = load('darwin');
+  mac.ready();
+  assert.equal(mac.document.documentElement.dataset.platform, 'darwin');
+  assert.equal(mac.document.documentElement.dataset.mac, '');
+  const win = load('win32');
+  win.ready();
+  assert.equal('mac' in win.document.documentElement.dataset, false);
+});
+
+test('frame.css stays the frozen DS-Bot extraction output recorded in visual/source.json', async () => {
+  const { createHash } = await import('node:crypto');
+  const { readFile } = await import('node:fs/promises');
+  const manifest = JSON.parse(await readFile(new URL('../../web/visual/source.json', import.meta.url), 'utf8'));
+  const css = await readFile(new URL('../../web/src/dsbot-ui/frame.css', import.meta.url));
+  const recorded = manifest.outputs['src/dsbot-ui/frame.css'];
+  assert.ok(recorded, 'frame.css extraction hash must stay recorded');
+  assert.equal(createHash('sha256').update(css).digest('hex'), recorded, 'generated frame.css must not be hand-edited');
+  assert.match(css.toString('utf8'), /html\[data-mac\] \.dsb-frame \.dsb-side\{padding-top:var\(--dsb-band\)\}/);
 });
 
 test('each business method uses its own fixed channel and explicit request payload', async () => {
