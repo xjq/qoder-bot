@@ -34,8 +34,8 @@ permissions:
   pull-requests: read
 
 jobs:
-  invoke:
-    name: Invoke QoderWake (xcoding) automation for post-merge archiving
+  resolve:
+    name: Resolve post-merge archive target
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' &&
@@ -51,8 +51,9 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      QODERWAKE_ENDPOINT: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_IJYZBCLO4D6CWGKC4JY6XSW7HGYO6SPY
+    outputs:
+      invoke_needed: ${{ steps.resolve.outputs.invoke_needed }}
+      payloads_json: ${{ steps.resolve.outputs.payloads_json }}
     steps:
       - name: Resolve archive target
         id: resolve
@@ -137,6 +138,7 @@ jobs:
               '{repository: $repository, event: $event, issue_number: $issue_number, state_reason: $state_reason}' \
               > /tmp/product-payload.json
             cat /tmp/product-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+            printf 'payloads_json=%s\n' "$(jq -c . /tmp/product-payload.json)" >> "$GITHUB_OUTPUT"
             echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -205,38 +207,21 @@ jobs:
             closing_issues: [.closingIssuesReferences.nodes[].number]
           }' /tmp/product-pr.json > /tmp/product-payload.json
           cat /tmp/product-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'payloads_json=%s\n' "$(jq -c . /tmp/product-payload.json)" >> "$GITHUB_OUTPUT"
           echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
-      - name: Invoke automation
-        if: steps.resolve.outputs.invoke_needed == 'true'
-        env:
-          # 产品归档自动化可配独立 secret QODERWAKE_PRODUCT_API；未配置时回落到现有 QODERWAKE_API
-          QODERWAKE_PRODUCT_API: ${{ secrets.QODERWAKE_PRODUCT_API }}
-          QODERWAKE_API: ${{ secrets.QODERWAKE_API }}
-        run: |
-          set -euo pipefail
-          if [ ! -s /tmp/product-payload.json ]; then
-            echo "::error::Missing /tmp/product-payload.json (resolve step produced no payload)"
-            exit 1
-          fi
-          bearer="${QODERWAKE_PRODUCT_API:-${QODERWAKE_API:-}}"
-          if [ -z "$bearer" ]; then
-            echo "::error::Neither secret QODERWAKE_PRODUCT_API nor QODERWAKE_API is set"
-            exit 1
-          fi
-          # 不加 --retry-all-errors：401/403 属配置错误，重试无意义
-          http_code=$(curl --silent --show-error --max-time 60 \
-            --retry 3 --retry-delay 5 \
-            --output /tmp/product-response.json --write-out '%{http_code}' \
-            --request POST \
-            --header "Authorization: Bearer $bearer" \
-            --header 'Content-Type: application/json' \
-            --data @/tmp/product-payload.json \
-            "$QODERWAKE_ENDPOINT")
-          echo "HTTP $http_code"
-          cat /tmp/product-response.json
-          echo
-          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
-            echo "::error::QoderWake automation invoke failed with HTTP $http_code"
-            exit 1
-          fi
-          echo "invoke=success http=$http_code" >> "$GITHUB_STEP_SUMMARY"
+
+  invoke:
+    name: Invoke QoderWake (xcoding) automation for post-merge archiving
+    needs: resolve
+    if: needs.resolve.outputs.invoke_needed == 'true'
+    concurrency:
+      group: product-qoderwake-xcoding-master
+      cancel-in-progress: false
+    uses: ./.github/workflows/_qoderwake-invoke.yml
+    with:
+      endpoint: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_IJYZBCLO4D6CWGKC4JY6XSW7HGYO6SPY
+      payloads_json: ${{ needs.resolve.outputs.payloads_json }}
+      phase: product
+    secrets:
+      PHASE_API: ${{ secrets.QODERWAKE_PRODUCT_API }}
+      QODERWAKE_API: ${{ secrets.QODERWAKE_API }}

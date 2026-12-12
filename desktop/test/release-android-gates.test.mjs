@@ -434,6 +434,21 @@ test('清单渲染门禁：APK 资产 url 为 browser_download_url（非 pinned�
   assert.match(res.stdout, /not a pinned api\.github\.com asset URL/);
 });
 
+test('清单渲染门禁：非硬编码仓库（GITHUB_REPOSITORY）匹配时通过，跨仓库 URL 拒绝', async t => {
+  const ws = await setupWorkspace(t);
+  await writeApkAndMeta(ws);
+  const forkUrl = 'https://api.github.com/repos/fork.org/qoder-bot/releases/assets/2001';
+  await seedDraftRelease(ws, { apkUrl: forkUrl });
+  const ok = runGate(ws, RENDER, { RELEASE_ID: DEFAULT_RELEASE_ID, GITHUB_REPOSITORY: 'fork.org/qoder-bot' });
+  assert.equal(ok.status, 0, ok.stderr || ok.stdout);
+  const manifest = JSON.parse(await readFile(join(ws.work, 'android-update.json'), 'utf8'));
+  assert.equal(manifest.url, forkUrl);
+
+  const crossRepo = runGate(ws, RENDER, { RELEASE_ID: DEFAULT_RELEASE_ID, GITHUB_REPOSITORY: 'other/qoder-bot' });
+  assert.equal(crossRepo.status, 1);
+  assert.match(crossRepo.stdout, /not a pinned api\.github\.com asset URL/);
+});
+
 // ── 门禁 4：Draft 态三方一致读回（本地 == 清单 == 资产）───────────────────────
 const READBACK = 'Read back Android assets and verify manifest';
 

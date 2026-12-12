@@ -27,8 +27,8 @@ permissions:
   issues: read
 
 jobs:
-  invoke:
-    name: Invoke QoderWake (xcoding) automation for issue design
+  resolve:
+    name: Resolve issue design target
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'opened' &&
@@ -43,8 +43,9 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      QODERWAKE_ENDPOINT: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_IXA5QTX63YACODYQU6G5LA7QZOTHX2GR
+    outputs:
+      invoke_needed: ${{ steps.resolve.outputs.invoke_needed }}
+      payloads_json: ${{ steps.resolve.outputs.payloads_json }}
     steps:
       - name: Resolve issue number
         id: resolve
@@ -158,38 +159,21 @@ jobs:
           jq -n --arg repository "$REPOSITORY" --arg event "$event" --argjson number "$number" \
             '{repository: $repository, event: $event, issue_number: $number}' > /tmp/arch-payload.json
           cat /tmp/arch-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'payloads_json=%s\n' "$(jq -c . /tmp/arch-payload.json)" >> "$GITHUB_OUTPUT"
           echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
-      - name: Invoke automation
-        if: steps.resolve.outputs.invoke_needed == 'true'
-        env:
-          # 新自动化可配独立 secret QODERWAKE_ARCH_API；未配置时回落到现有 QODERWAKE_API
-          QODERWAKE_ARCH_API: ${{ secrets.QODERWAKE_ARCH_API }}
-          QODERWAKE_API: ${{ secrets.QODERWAKE_API }}
-        run: |
-          set -euo pipefail
-          if [ ! -s /tmp/arch-payload.json ]; then
-            echo "::error::Missing /tmp/arch-payload.json (resolve step produced no payload)"
-            exit 1
-          fi
-          bearer="${QODERWAKE_ARCH_API:-${QODERWAKE_API:-}}"
-          if [ -z "$bearer" ]; then
-            echo "::error::Neither secret QODERWAKE_ARCH_API nor QODERWAKE_API is set"
-            exit 1
-          fi
-          # 不加 --retry-all-errors：401/403 属配置错误，重试无意义
-          http_code=$(curl --silent --show-error --max-time 60 \
-            --retry 3 --retry-delay 5 \
-            --output /tmp/arch-response.json --write-out '%{http_code}' \
-            --request POST \
-            --header "Authorization: Bearer $bearer" \
-            --header 'Content-Type: application/json' \
-            --data @/tmp/arch-payload.json \
-            "$QODERWAKE_ENDPOINT")
-          echo "HTTP $http_code"
-          cat /tmp/arch-response.json
-          echo
-          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
-            echo "::error::QoderWake automation invoke failed with HTTP $http_code"
-            exit 1
-          fi
-          echo "invoke=success http=$http_code" >> "$GITHUB_STEP_SUMMARY"
+
+  invoke:
+    name: Invoke QoderWake (xcoding) automation for issue design
+    needs: resolve
+    if: needs.resolve.outputs.invoke_needed == 'true'
+    concurrency:
+      group: arch-qoderwake-xcoding-${{ github.event.issue.number || inputs.issue_number || github.run_id }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/_qoderwake-invoke.yml
+    with:
+      endpoint: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_IXA5QTX63YACODYQU6G5LA7QZOTHX2GR
+      payloads_json: ${{ needs.resolve.outputs.payloads_json }}
+      phase: arch
+    secrets:
+      PHASE_API: ${{ secrets.QODERWAKE_ARCH_API }}
+      QODERWAKE_API: ${{ secrets.QODERWAKE_API }}

@@ -1,0 +1,28 @@
+name: Build Desktop Dist
+description: Setup Node.js, install web and desktop dependencies with npm cache, and run desktop dist (--publish never)
+
+inputs:
+  node-version:
+    description: Node.js version to install
+    required: false
+    default: '24'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+        cache-dependency-path: |
+          web/package-lock.json
+          desktop/package-lock.json
+    - name: Install web dependencies
+      shell: bash
+      run: npm --prefix web ci
+    - name: Install desktop dependencies
+      shell: bash
+      run: npm --prefix desktop ci
+    - name: Build desktop dist (publish never)
+      shell: bash
+      run: npm --prefix desktop run dist

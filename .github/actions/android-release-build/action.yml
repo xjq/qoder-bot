@@ -1,0 +1,242 @@
+name: Android Release Build
+description: Setup Android SDK, build release APK, re-sign v1/v2/v3 (D1 fix), verify cert pin & metadata, and run self-contained negative controls
+
+inputs:
+  keystore-base64:
+    description: Base64-encoded release keystore
+    required: true
+  store-password:
+    description: Release keystore store password
+    required: true
+  key-alias:
+    description: Release keystore key alias
+    required: true
+  key-password:
+    description: Release keystore key password
+    required: true
+  expected-tag:
+    description: Optional release tag (e.g. v0.1.2); when set, APK versionName must match tag without leading v, otherwise app.json expo.version
+    required: false
+    default: ''
+  stage-dir:
+    description: Optional directory to stage QoderBot-Android-<version>.apk and android-meta.json
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: mobile/package-lock.json
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 17
+    - uses: android-actions/setup-android@v3
+      with:
+        # 默认 packages 含已被 Google 下架的 legacy "tools"，安装必失败；所需包由下一步精确安装
+        packages: ''
+    - name: Install SDK packages
+      shell: bash
+      # 新版 platform 包号带次版本后缀（android-37.0），旧式 android-37 已不存在
+      run: |
+        set -euo pipefail
+        sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+    - name: Install mobile dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        npm --prefix mobile ci
+    - name: Generate Android project
+      shell: bash
+      run: |
+        set -euo pipefail
+        npm --prefix mobile run prebuild:android -- --no-install
+    - name: Decode release keystore
+      shell: bash
+      env:
+        KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+      run: |
+        set -euo pipefail
+        if [ -z "$KEYSTORE_BASE64" ]; then
+          echo "::error::Secret ANDROID_RELEASE_KEYSTORE_BASE64 is not set"
+          exit 1
+        fi
+        printf '%s' "$KEYSTORE_BASE64" | base64 -d > mobile/android/app/qoderbot-release.keystore
+    - name: Build release APK
+      shell: bash
+      working-directory: mobile/android
+      env:
+        STORE_PASSWORD: ${{ inputs.store-password }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+        KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        set -euo pipefail
+        if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+          echo "::error::Release signing secrets (store password / key alias / key password) are not fully configured"
+          exit 1
+        fi
+        ./gradlew assembleRelease --no-daemon --console=plain \
+          -Pandroid.injected.signing.store.file="$PWD/app/qoderbot-release.keystore" \
+          -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+          -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+          -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+    - name: Re-sign APK with v1/v2/v3 schemes
+      shell: bash
+      # AGP 9.2.1 在 minSdk>=24 下忽略 signingConfig 的 v1SigningEnabled（缺陷 D1），
+      # 故 assembleRelease 后用 apksigner CLI 以同一 release 身份显式重签，
+      # 强制产出 v1/v2/v3 三方案（CLI 不受 AGP minSdk 门控；口令经 env 传递，不入日志）。
+      env:
+        STORE_PASSWORD: ${{ inputs.store-password }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+        KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        set -euo pipefail
+        if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+          echo "::error::Release signing secrets (store password / key alias / key password) are not fully configured"
+          exit 1
+        fi
+        "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
+          --ks mobile/android/app/qoderbot-release.keystore \
+          --ks-key-alias "$KEY_ALIAS" \
+          --ks-pass env:STORE_PASSWORD \
+          --key-pass env:KEY_PASSWORD \
+          --v1-signing-enabled true \
+          --v2-signing-enabled true \
+          --v3-signing-enabled true \
+          mobile/android/app/build/outputs/apk/release/app-release.apk
+    - name: Verify APK signature (v1/v2/v3 + release cert pin)
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs \
+          mobile/android/app/build/outputs/apk/release/app-release.apk | tee /tmp/release-apk-certs.txt
+        grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/release-apk-certs.txt \
+          || { echo "::error::APK not verified with v2 scheme"; exit 1; }
+        grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/release-apk-certs.txt \
+          || { echo "::error::APK not verified with v3 scheme"; exit 1; }
+        grep -qi '37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2' /tmp/release-apk-certs.txt \
+          || { echo "::error::APK certificate does not match the release keystore pin"; exit 1; }
+        # verify 默认按 APK minSdk(24) 选择校验方案：v2 存在时跳过 v1 并报 false，
+        # 须显式降 min-sdk 强制校验 v1 JAR 签名（缺陷 D1 第二层成因，合成重签实测证实）。
+        "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --min-sdk-version 23 \
+          mobile/android/app/build/outputs/apk/release/app-release.apk | tee /tmp/release-apk-v1.txt
+        grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/release-apk-v1.txt \
+          || { echo "::error::APK not verified with v1 scheme"; exit 1; }
+    - name: Read back version metadata and optionally stage Android release assets
+      shell: bash
+      env:
+        TAG: ${{ inputs.expected-tag }}
+        STAGE_DIR: ${{ inputs.stage-dir }}
+      run: |
+        set -euo pipefail
+        APK=mobile/android/app/build/outputs/apk/release/app-release.apk
+        "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" > /tmp/release-badging.txt
+        EXPECTED_CODE=$(node -p "require('./mobile/app.json').expo.android.versionCode")
+        EXPECTED_PKG=$(node -p "require('./mobile/app.json').expo.android.package")
+        if [ -n "$TAG" ]; then
+          EXPECTED_NAME="${TAG#v}"
+          NAME_SOURCE="tag version"
+        else
+          EXPECTED_NAME=$(node -p "require('./mobile/app.json').expo.version")
+          NAME_SOURCE="app.json"
+        fi
+        # 不信任构建输入：从 APK 读回实际 package/versionCode/versionName 再比对。
+        line=$(grep -E "^package: name=" /tmp/release-badging.txt | head -1)
+        actual_pkg=$(printf '%s' "$line" | sed -E "s/^package: name='([^']+)'.*/\1/")
+        actual_code=$(printf '%s' "$line" | sed -E "s/.*versionCode='([^']+)'.*/\1/")
+        actual_name=$(printf '%s' "$line" | sed -E "s/.*versionName='([^']+)'.*/\1/")
+        [ "$actual_pkg" = "$EXPECTED_PKG" ] || { echo "::error::APK package $actual_pkg != app.json $EXPECTED_PKG"; exit 1; }
+        [ "$actual_code" = "$EXPECTED_CODE" ] || { echo "::error::APK versionCode $actual_code != app.json $EXPECTED_CODE"; exit 1; }
+        [ "$actual_name" = "$EXPECTED_NAME" ] || { echo "::error::APK versionName $actual_name != $NAME_SOURCE $EXPECTED_NAME"; exit 1; }
+        if [ -n "$STAGE_DIR" ]; then
+          sha=$(sha256sum "$APK" | cut -d' ' -f1)
+          mkdir -p "$STAGE_DIR"
+          cp "$APK" "${STAGE_DIR}/QoderBot-Android-${actual_name}.apk"
+          node -e "require('fs').writeFileSync(process.argv[5], JSON.stringify({versionCode: Number(process.argv[1]), versionName: process.argv[2], sha256: process.argv[3], package: process.argv[4]}, null, 2))" \
+            "$actual_code" "$actual_name" "$sha" "$actual_pkg" "${STAGE_DIR}/android-meta.json"
+          echo "Android assets staged: QoderBot-Android-${actual_name}.apk versionCode=$actual_code sha256=$sha"
+        else
+          echo "Android metadata verified: package=$actual_pkg versionCode=$actual_code versionName=$actual_name"
+        fi
+    - name: Negative control - tampered APK must fail verification
+      shell: bash
+      run: |
+        set -euo pipefail
+        cp mobile/android/app/build/outputs/apk/release/app-release.apk /tmp/tampered.apk
+        trap 'rm -f /tmp/tampered.apk' EXIT
+        python3 - <<'PY'
+        import os
+        path = '/tmp/tampered.apk'
+        with open(path, 'r+b') as f:
+            off = os.path.getsize(path) // 4
+            f.seek(off)
+            b = f.read(1)
+            f.seek(off)
+            f.write(bytes([b[0] ^ 0xFF]))
+        PY
+        if "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify /tmp/tampered.apk; then
+          echo "::error::Tampered APK unexpectedly passed signature verification"
+          exit 1
+        fi
+        echo "Tampered APK rejected as expected"
+    - name: Negative control - wrong-cert APK must fail release pin assertion
+      shell: bash
+      run: |
+        set -euo pipefail
+        RELEASE_PIN='37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2'
+        APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+        NEG_KS=/tmp/ephemeral-neg.keystore
+        NEG_APK=/tmp/wrong-cert.apk
+        trap 'rm -f "$NEG_KS" "$NEG_APK" /tmp/wrong-cert-certs.txt /tmp/wrong-cert-v1.txt' EXIT
+        export NEG_PASS
+        NEG_PASS=$(openssl rand -hex 16)
+        keytool -genkeypair \
+          -keystore "$NEG_KS" \
+          -storetype PKCS12 \
+          -alias negcontrol \
+          -keyalg RSA -keysize 2048 -sigalg SHA256withRSA \
+          -validity 1 \
+          -dname "CN=QoderBot Negative Control, OU=CI, O=QoderBot, C=US" \
+          -storepass "$NEG_PASS" \
+          -keypass "$NEG_PASS"
+        NEG_PIN=$(keytool -exportcert -rfc -keystore "$NEG_KS" -storepass "$NEG_PASS" -alias negcontrol \
+          | openssl x509 -noout -fingerprint -sha256 \
+          | sed -E 's/^.*=//; s/://g' | tr '[:upper:]' '[:lower:]')
+        printf '%s' "$NEG_PIN" | grep -Eq '^[0-9a-f]{64}$' \
+          || { echo "::error::Failed to extract valid ephemeral cert SHA-256 fingerprint"; exit 1; }
+        [ "$NEG_PIN" != "$RELEASE_PIN" ] \
+          || { echo "::error::Ephemeral cert unexpectedly matched release pin"; exit 1; }
+        cp mobile/android/app/build/outputs/apk/release/app-release.apk "$NEG_APK"
+        "$APKSIGNER" sign \
+          --ks "$NEG_KS" \
+          --ks-key-alias negcontrol \
+          --ks-pass env:NEG_PASS \
+          --key-pass env:NEG_PASS \
+          --v1-signing-enabled true \
+          --v2-signing-enabled true \
+          --v3-signing-enabled true \
+          "$NEG_APK"
+        unset NEG_PASS
+        "$APKSIGNER" verify --verbose --print-certs "$NEG_APK" > /tmp/wrong-cert-certs.txt
+        grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/wrong-cert-certs.txt \
+          || { echo "::error::Control APK not verified with v2 scheme"; exit 1; }
+        grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/wrong-cert-certs.txt \
+          || { echo "::error::Control APK not verified with v3 scheme"; exit 1; }
+        "$APKSIGNER" verify --verbose --min-sdk-version 23 "$NEG_APK" > /tmp/wrong-cert-v1.txt
+        grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/wrong-cert-v1.txt \
+          || { echo "::error::Control APK not verified with v1 scheme"; exit 1; }
+        grep -qi "$NEG_PIN" /tmp/wrong-cert-certs.txt \
+          || { echo "::error::Control APK does not carry the ephemeral certificate"; exit 1; }
+        if grep -qi "$RELEASE_PIN" /tmp/wrong-cert-certs.txt; then
+          echo "::error::Wrong-cert APK unexpectedly matched the release pin"
+          exit 1
+        fi
+        echo "Wrong-cert control rejected by release pin assertion as expected"
+    - name: Clean up decoded release keystore
+      if: always()
+      shell: bash
+      run: rm -f mobile/android/app/qoderbot-release.keystore

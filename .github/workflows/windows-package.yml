@@ -25,22 +25,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            desktop/package-lock.json
-      - name: Install web dependencies
-        run: npm --prefix web ci
-      - name: Install desktop dependencies
-        run: npm --prefix desktop ci
-      - name: Build NSIS installer
-        run: npm --prefix desktop run dist
-      - name: Upload installer
+      - uses: ./.github/actions/build-desktop-dist
+      - name: Verify latest.yml against installer hash
+        run: node scripts/ci/verify-desktop-feed.mjs --dir desktop/dist-pack --feed latest.yml --ext .exe
+      - name: Upload installer and update feed
         uses: actions/upload-artifact@v4
         with:
           name: qoderbot-windows-nsis
-          path: desktop/dist-pack/*.exe
+          path: |
+            desktop/dist-pack/*.exe
+            desktop/dist-pack/*.exe.blockmap
+            desktop/dist-pack/latest.yml
           if-no-files-found: error

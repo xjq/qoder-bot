@@ -25,19 +25,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            desktop/package-lock.json
-      - name: Install web dependencies
-        run: npm --prefix web ci
-      - name: Install desktop dependencies
-        run: npm --prefix desktop ci
-      - name: Build macOS zip (publish never)
-        run: npm --prefix desktop run dist
+      - uses: ./.github/actions/build-desktop-dist
+      - name: Verify latest-mac.yml against zip hash
+        run: node scripts/ci/verify-desktop-feed.mjs --dir desktop/dist-pack --feed latest-mac.yml --ext .zip
       - name: Upload macOS zip and update feed
         uses: actions/upload-artifact@v4
         with:

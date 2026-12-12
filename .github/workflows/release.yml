@@ -223,63 +223,17 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - name: Validate tag format
-        shell: pwsh
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          if ($env:TAG -cnotmatch '^v\d+\.\d+\.\d+(-rc\.\d+|-beta\.\d+)?$') {
-            throw "tag must match vX.Y.Z (optionally -rc.N or -beta.N), got: $env:TAG"
-          }
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            desktop/package-lock.json
-      - name: Install web dependencies
-        run: npm --prefix web ci
-      - name: Install desktop dependencies
-        run: npm --prefix desktop ci
-      - name: Verify tag version matches desktop package version
-        shell: pwsh
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          $version = $env:TAG.Substring(1)
-          $pkg = Get-Content desktop/package.json -Raw | ConvertFrom-Json
-          if ($pkg.version -ne $version) {
-            throw "tag $env:TAG does not match desktop/package.json version $($pkg.version)"
-          }
-      - name: Build NSIS installer (publish never)
-        run: npm --prefix desktop run dist
+      - uses: ./.github/actions/build-desktop-dist
       - name: Verify latest.yml against installer hash
-        shell: pwsh
+        shell: bash
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          $version = $env:TAG.Substring(1)
-          $dist = 'desktop/dist-pack'
-          $exe = Get-ChildItem $dist -Filter *.exe | Select-Object -First 1
-          if (-not $exe) { throw "no installer exe found in $dist" }
-          $exeCount = (Get-ChildItem $dist -Filter *.exe | Measure-Object).Count
-          if ($exeCount -ne 1) { throw "expected exactly one installer exe, found $exeCount" }
-          $ymlPath = Join-Path $dist 'latest.yml'
-          if (-not (Test-Path $ymlPath)) { throw "latest.yml missing in $dist" }
-          $yml = Get-Content $ymlPath -Raw
-          if ($yml -notmatch '(?m)^version:\s*(\S+)\s*$') { throw 'latest.yml has no version field' }
-          if ($Matches[1] -ne $version) { throw "latest.yml version $($Matches[1]) != tag version $version" }
-          if ($yml -notmatch '(?m)^path:\s*(.+?)\s*$') { throw 'latest.yml has no path field' }
-          if ($Matches[1] -ne $exe.Name) { throw "latest.yml path $($Matches[1]) != installer name $($exe.Name)" }
-          if ($yml -notmatch '(?m)^sha512:\s*(\S+)\s*$') { throw 'latest.yml has no sha512 field' }
-          $expected = [BitConverter]::ToString([Convert]::FromBase64String($Matches[1])).Replace('-', '').ToLowerInvariant()
-          $actual = (Get-FileHash $exe.FullName -Algorithm SHA512).Hash.ToLowerInvariant()
-          if ($expected -ne $actual) { throw "latest.yml sha512 does not match installer hash" }
-          Write-Host "latest.yml verified: version=$version path=$($exe.Name) sha512 OK"
+          set -euo pipefail
+          node scripts/ci/verify-desktop-feed.mjs --dir desktop/dist-pack --feed latest.yml --ext .exe --tag "$TAG"
       - name: Upload release assets as workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -300,197 +254,18 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Validate tag format
-        shell: bash
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+|-beta\.[0-9]+)?$'; then
-            echo "::error::tag must match vX.Y.Z (optionally -rc.N or -beta.N), got: $TAG"
-            exit 1
-          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
-      - uses: actions/setup-node@v4
+      - name: Build, sign, verify, stage and run negative controls
+        uses: ./.github/actions/android-release-build
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: android-actions/setup-android@v3
-        with:
-          # 默认 packages 含已被 Google 下架的 legacy "tools"，安装必失败；所需包由下一步精确安装
-          packages: ''
-      - name: Install SDK packages
-        # 新版 platform 包号带次版本后缀（android-37.0），旧式 android-37 已不存在
-        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
-      - name: Install mobile dependencies
-        run: npm --prefix mobile ci
-      - name: Generate Android project
-        run: npm --prefix mobile run prebuild:android -- --no-install
-      - name: Decode release keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Secret ANDROID_RELEASE_KEYSTORE_BASE64 is not set"
-            exit 1
-          fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > mobile/android/app/qoderbot-release.keystore
-      - name: Build release APK
-        working-directory: mobile/android
-        env:
-          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
-        run: |
-          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Release signing secrets (store password / key alias / key password) are not fully configured"
-            exit 1
-          fi
-          ./gradlew assembleRelease --no-daemon --console=plain \
-            -Pandroid.injected.signing.store.file="$PWD/app/qoderbot-release.keystore" \
-            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
-      - name: Re-sign APK with v1/v2/v3 schemes
-        # AGP 9.2.1 在 minSdk>=24 下忽略 signingConfig 的 v1SigningEnabled（缺陷 D1），
-        # 故 assembleRelease 后用 apksigner CLI 以同一 release 身份显式重签，
-        # 强制产出 v1/v2/v3 三方案（CLI 不受 AGP minSdk 门控；口令经 env 传递，不入日志）。
-        env:
-          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
-        run: |
-          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Release signing secrets (store password / key alias / key password) are not fully configured"
-            exit 1
-          fi
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
-            --ks mobile/android/app/qoderbot-release.keystore \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:STORE_PASSWORD \
-            --key-pass env:KEY_PASSWORD \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            mobile/android/app/build/outputs/apk/release/app-release.apk
-      - name: Verify APK signature (v1/v2/v3 + release cert pin)
-        run: |
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs \
-            mobile/android/app/build/outputs/apk/release/app-release.apk | tee /tmp/release-apk-certs.txt
-          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/release-apk-certs.txt \
-            || { echo "::error::APK not verified with v2 scheme"; exit 1; }
-          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/release-apk-certs.txt \
-            || { echo "::error::APK not verified with v3 scheme"; exit 1; }
-          grep -qi '37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2' /tmp/release-apk-certs.txt \
-            || { echo "::error::APK certificate does not match the release keystore pin"; exit 1; }
-          # verify 默认按 APK minSdk(24) 选择校验方案：v2 存在时跳过 v1 并报 false，
-          # 须显式降 min-sdk 强制校验 v1 JAR 签名（缺陷 D1 第二层成因，合成重签实测证实）。
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --min-sdk-version 23 \
-            mobile/android/app/build/outputs/apk/release/app-release.apk | tee /tmp/release-apk-v1.txt
-          grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/release-apk-v1.txt \
-            || { echo "::error::APK not verified with v1 scheme"; exit 1; }
-      - name: Read back version metadata and stage Android release assets
-        shell: bash
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          APK=mobile/android/app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" > /tmp/release-badging.txt
-          version="${TAG#v}"
-          EXPECTED_CODE=$(node -p "require('./mobile/app.json').expo.android.versionCode")
-          EXPECTED_PKG=$(node -p "require('./mobile/app.json').expo.android.package")
-          # 不信任构建输入：从 APK 读回实际 package/versionCode/versionName 再比对。
-          line=$(grep -E "^package: name=" /tmp/release-badging.txt | head -1)
-          actual_pkg=$(printf '%s' "$line" | sed -E "s/^package: name='([^']+)'.*/\1/")
-          actual_code=$(printf '%s' "$line" | sed -E "s/.*versionCode='([^']+)'.*/\1/")
-          actual_name=$(printf '%s' "$line" | sed -E "s/.*versionName='([^']+)'.*/\1/")
-          [ "$actual_pkg" = "$EXPECTED_PKG" ] || { echo "::error::APK package $actual_pkg != app.json $EXPECTED_PKG"; exit 1; }
-          [ "$actual_code" = "$EXPECTED_CODE" ] || { echo "::error::APK versionCode $actual_code != app.json $EXPECTED_CODE"; exit 1; }
-          [ "$actual_name" = "$version" ] || { echo "::error::APK versionName $actual_name != tag version $version"; exit 1; }
-          sha=$(sha256sum "$APK" | cut -d' ' -f1)
-          mkdir -p release-android
-          cp "$APK" "release-android/QoderBot-Android-${actual_name}.apk"
-          node -e "require('fs').writeFileSync('release-android/android-meta.json', JSON.stringify({versionCode: Number(process.argv[1]), versionName: process.argv[2], sha256: process.argv[3], package: process.argv[4]}, null, 2))" "$actual_code" "$actual_name" "$sha" "$actual_pkg"
-          echo "Android assets staged: QoderBot-Android-${actual_name}.apk versionCode=$actual_code sha256=$sha"
-      - name: Negative control - tampered APK must fail verification
-        run: |
-          cp mobile/android/app/build/outputs/apk/release/app-release.apk /tmp/tampered.apk
-          python3 - <<'PY'
-          import os
-          path = '/tmp/tampered.apk'
-          with open(path, 'r+b') as f:
-              off = os.path.getsize(path) // 4
-              f.seek(off)
-              b = f.read(1)
-              f.seek(off)
-              f.write(bytes([b[0] ^ 0xFF]))
-          PY
-          if "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify /tmp/tampered.apk; then
-            echo "::error::Tampered APK unexpectedly passed signature verification"
-            exit 1
-          fi
-          echo "Tampered APK rejected as expected"
-      - name: Negative control - wrong-cert APK must fail release pin assertion
-        shell: bash
-        run: |
-          set -euo pipefail
-          RELEASE_PIN='37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2'
-          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
-          NEG_KS=/tmp/ephemeral-neg.keystore
-          NEG_APK=/tmp/wrong-cert.apk
-          trap 'rm -f "$NEG_KS" "$NEG_APK" /tmp/wrong-cert-certs.txt /tmp/wrong-cert-v1.txt' EXIT
-          export NEG_PASS
-          NEG_PASS=$(openssl rand -hex 16)
-          keytool -genkeypair \
-            -keystore "$NEG_KS" \
-            -storetype PKCS12 \
-            -alias negcontrol \
-            -keyalg RSA -keysize 2048 -sigalg SHA256withRSA \
-            -validity 1 \
-            -dname "CN=QoderBot Negative Control, OU=CI, O=QoderBot, C=US" \
-            -storepass "$NEG_PASS" \
-            -keypass "$NEG_PASS"
-          NEG_PIN=$(keytool -exportcert -rfc -keystore "$NEG_KS" -storepass "$NEG_PASS" -alias negcontrol \
-            | openssl x509 -noout -fingerprint -sha256 \
-            | sed -E 's/^.*=//; s/://g' | tr '[:upper:]' '[:lower:]')
-          printf '%s' "$NEG_PIN" | grep -Eq '^[0-9a-f]{64}$' \
-            || { echo "::error::Failed to extract valid ephemeral cert SHA-256 fingerprint"; exit 1; }
-          [ "$NEG_PIN" != "$RELEASE_PIN" ] \
-            || { echo "::error::Ephemeral cert unexpectedly matched release pin"; exit 1; }
-          cp mobile/android/app/build/outputs/apk/release/app-release.apk "$NEG_APK"
-          "$APKSIGNER" sign \
-            --ks "$NEG_KS" \
-            --ks-key-alias negcontrol \
-            --ks-pass env:NEG_PASS \
-            --key-pass env:NEG_PASS \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            "$NEG_APK"
-          unset NEG_PASS
-          "$APKSIGNER" verify --verbose --print-certs "$NEG_APK" > /tmp/wrong-cert-certs.txt
-          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/wrong-cert-certs.txt \
-            || { echo "::error::Control APK not verified with v2 scheme"; exit 1; }
-          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/wrong-cert-certs.txt \
-            || { echo "::error::Control APK not verified with v3 scheme"; exit 1; }
-          "$APKSIGNER" verify --verbose --min-sdk-version 23 "$NEG_APK" > /tmp/wrong-cert-v1.txt
-          grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/wrong-cert-v1.txt \
-            || { echo "::error::Control APK not verified with v1 scheme"; exit 1; }
-          grep -qi "$NEG_PIN" /tmp/wrong-cert-certs.txt \
-            || { echo "::error::Control APK does not carry the ephemeral certificate"; exit 1; }
-          if grep -qi "$RELEASE_PIN" /tmp/wrong-cert-certs.txt; then
-            echo "::error::Wrong-cert APK unexpectedly matched the release pin"
-            exit 1
-          fi
-          echo "Wrong-cert control rejected by release pin assertion as expected"
+          keystore-base64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          store-password: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          expected-tag: ${{ github.ref_name }}
+          stage-dir: release-android
       - name: Upload Android release assets as workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -506,65 +281,17 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - name: Validate tag format
-        shell: bash
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+|-beta\.[0-9]+)?$'; then
-            echo "::error::tag must match vX.Y.Z (optionally -rc.N or -beta.N), got: $TAG"
-            exit 1
-          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            desktop/package-lock.json
-      - name: Install web dependencies
-        run: npm --prefix web ci
-      - name: Install desktop dependencies
-        run: npm --prefix desktop ci
-      - name: Verify tag version matches desktop package version
-        shell: bash
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          version="${TAG#v}"
-          pkg_version=$(node -p "require('./desktop/package.json').version")
-          if [ "$pkg_version" != "$version" ]; then
-            echo "::error::tag $TAG does not match desktop/package.json version $pkg_version"
-            exit 1
-          fi
-      - name: Build macOS universal zip (publish never)
-        run: npm --prefix desktop run dist
+      - uses: ./.github/actions/build-desktop-dist
       - name: Verify latest-mac.yml against zip hash
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          version="${TAG#v}"
-          dist=desktop/dist-pack
-          zip_count=$(find "$dist" -maxdepth 1 -name '*.zip' | wc -l | tr -d ' ')
-          [ "$zip_count" = "1" ] || { echo "::error::expected exactly one mac zip, found $zip_count"; exit 1; }
-          zip=$(find "$dist" -maxdepth 1 -name '*.zip' | head -1)
-          [ -f "$dist/latest-mac.yml" ] || { echo "::error::latest-mac.yml missing in $dist"; exit 1; }
-          yml_version=$(sed -n 's/^version:[[:space:]]*//p' "$dist/latest-mac.yml")
-          yml_path=$(sed -n 's/^path:[[:space:]]*//p' "$dist/latest-mac.yml")
-          yml_sha512=$(sed -n 's/^sha512:[[:space:]]*//p' "$dist/latest-mac.yml")
-          [ "$yml_version" = "$version" ] || { echo "::error::latest-mac.yml version $yml_version != tag version $version"; exit 1; }
-          [ "$yml_path" = "$(basename "$zip")" ] || { echo "::error::latest-mac.yml path $yml_path != zip name $(basename "$zip")"; exit 1; }
-          [ -n "$yml_sha512" ] || { echo "::error::latest-mac.yml has no sha512 field"; exit 1; }
-          actual=$(openssl dgst -sha512 -binary "$zip" | base64 | tr -d '\n')
-          [ "$yml_sha512" = "$actual" ] || { echo "::error::latest-mac.yml sha512 does not match zip hash"; exit 1; }
-          echo "latest-mac.yml verified: version=$version path=$yml_path sha512 OK"
+          node scripts/ci/verify-desktop-feed.mjs --dir desktop/dist-pack --feed latest-mac.yml --ext .zip --tag "$TAG"
       - name: Upload macOS release assets as workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -752,8 +479,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > assets.json
           apk_url=$(node -e "const a=require('./assets.json').assets.find(x=>x.name===process.argv[1]);process.stdout.write(a?a.url:'')" "$apk")
           [ -n "$apk_url" ] || { echo "APK asset url not found after upload"; exit 1; }
-          printf '%s' "$apk_url" | grep -Eq '^https://api\.github\.com/repos/xjq/qoder-bot/releases/assets/[0-9]+$' \
-            || { echo "APK asset url is not a pinned api.github.com asset URL: $apk_url"; exit 1; }
+          node -e "
+            const [url, repo] = process.argv.slice(1);
+            const prefix = 'https://api.github.com/repos/' + repo + '/releases/assets/';
+            if (!url.startsWith(prefix) || !/^[0-9]+$/.test(url.slice(prefix.length))) {
+              console.log('APK asset url is not a pinned api.github.com asset URL: ' + url);
+              process.exit(1);
+            }
+          " "$apk_url" "$GITHUB_REPOSITORY"
           # 清单三字段冻结，无多余字段；url 逐字取自 APK 资产 assets[].url（resolveSize 命中条件）。
           node -e "require('fs').writeFileSync('android-update.json', JSON.stringify({versionCode: Number(process.argv[1]), url: process.argv[2], sha256: process.argv[3]}))" "$meta_code" "$apk_url" "$meta_sha"
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber android-update.json

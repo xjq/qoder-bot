@@ -4,14 +4,20 @@ on:
   pull_request:
     types: [closed]
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Optional merged PR number to deploy (defaults to the latest non-archive PR merged to master)
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
   pull-requests: read
 
 jobs:
-  invoke:
-    name: Invoke QoderWake (xcoding) automation for latest master merge
+  resolve:
+    name: Resolve latest master merge context
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.merged == true &&
@@ -19,17 +25,22 @@ jobs:
        !startsWith(github.event.pull_request.head.ref, 'docs/archive-') &&
        !startsWith(github.event.pull_request.head.ref, 'chore/archive-'))
     concurrency:
-      group: deploy-qoderwake-xcoding-${{ github.event.pull_request.number || github.run_id }}
+      group: deploy-qoderwake-xcoding-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      invoke_needed: ${{ steps.resolve.outputs.invoke_needed }}
+      payloads_json: ${{ steps.resolve.outputs.payloads_json }}
     steps:
       - name: Resolve PR context
+        id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           REPOSITORY: ${{ github.repository }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_URL: ${{ github.event.pull_request.html_url }}
@@ -43,17 +54,11 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
-            prs=$(gh pr list --state merged --base master --limit 50 \
-              --json number,title,url,baseRefName,headRefName,mergeCommit,headRefOid,mergedBy,mergedAt)
-            if [ "$(jq 'length' <<< "$prs")" -eq 0 ]; then
-              echo "::error::No merged PR found for base master"
-              exit 1
-            fi
-            # 显式按 mergedAt 取最新一条非归档 PR，不依赖 gh 的返回顺序
-            jq --arg repository "$REPOSITORY" '
-              [.[] | select((.headRefName | startswith("docs/archive-") | not) and (.headRefName | startswith("chore/archive-") | not))] |
-              sort_by(.mergedAt) | last |
-              {
+            manual_pr="$(tr -dc '0-9' <<< "${INPUT_PR_NUMBER:-}")"
+            if [ -n "$manual_pr" ]; then
+              pr_json=$(gh pr view "$manual_pr" \
+                --json number,title,url,baseRefName,headRefName,mergeCommit,headRefOid,mergedBy,mergedAt)
+              jq --arg repository "$REPOSITORY" '{
                 repository: $repository,
                 base_branch: .baseRefName,
                 head_branch: .headRefName,
@@ -63,8 +68,32 @@ jobs:
                 merge_commit_sha: (.mergeCommit.oid // ""),
                 head_sha: .headRefOid,
                 merged_by: (.mergedBy.login // ""),
-                merged_at: .mergedAt
-              }' <<< "$prs" > /tmp/qoderwake-context.json
+                merged_at: (.mergedAt // "")
+              }' <<< "$pr_json" > /tmp/qoderwake-context.json
+            else
+              prs=$(gh pr list --state merged --base master --limit 50 \
+                --json number,title,url,baseRefName,headRefName,mergeCommit,headRefOid,mergedBy,mergedAt)
+              filtered=$(jq '[.[] | select((.headRefName | startswith("docs/archive-") | not) and (.headRefName | startswith("chore/archive-") | not))]' <<< "$prs")
+              if [ "$(jq 'length' <<< "$filtered")" -eq 0 ]; then
+                echo "::error::No non-archive merged PR found for base master"
+                exit 1
+              fi
+              # 显式按 mergedAt 取最新一条非归档 PR，不依赖 gh 的返回顺序
+              jq --arg repository "$REPOSITORY" '
+                sort_by(.mergedAt) | last |
+                {
+                  repository: $repository,
+                  base_branch: .baseRefName,
+                  head_branch: .headRefName,
+                  pr_number: .number,
+                  pr_title: .title,
+                  pr_url: .url,
+                  merge_commit_sha: (.mergeCommit.oid // ""),
+                  head_sha: .headRefOid,
+                  merged_by: (.mergedBy.login // ""),
+                  merged_at: .mergedAt
+                }' <<< "$filtered" > /tmp/qoderwake-context.json
+            fi
           else
             jq -n \
               --arg repository "$REPOSITORY" \
@@ -91,28 +120,22 @@ jobs:
               }' > /tmp/qoderwake-context.json
           fi
           jq '{event: "pull_request.merged"} + .' /tmp/qoderwake-context.json > /tmp/qoderwake-payload.json
-      - name: Invoke automation
-        env:
-          QODERWAKE_API: ${{ secrets.QODERWAKE_API }}
-        run: |
-          set -euo pipefail
-          if [ -z "$QODERWAKE_API" ]; then
-            echo "::error::Secret QODERWAKE_API is not set"
-            exit 1
-          fi
-          # 不加 --retry-all-errors：401/403 属配置错误，重试无意义
-          http_code=$(curl --silent --show-error --max-time 60 \
-            --retry 3 --retry-delay 5 \
-            --output /tmp/qoderwake-response.json --write-out '%{http_code}' \
-            --request POST \
-            --header "Authorization: Bearer $QODERWAKE_API" \
-            --header 'Content-Type: application/json' \
-            --data @/tmp/qoderwake-payload.json \
-            'https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_OH4VW7OPAYA54HZEDOGQKDSNHKCO5NUT')
-          echo "HTTP $http_code"
-          cat /tmp/qoderwake-response.json
-          echo
-          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
-            echo "::error::QoderWake automation invoke failed with HTTP $http_code"
-            exit 1
-          fi
+          cat /tmp/qoderwake-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'payloads_json=%s\n' "$(jq -c . /tmp/qoderwake-payload.json)" >> "$GITHUB_OUTPUT"
+          echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
+
+  invoke:
+    name: Invoke QoderWake (xcoding) automation for latest master merge
+    needs: resolve
+    if: needs.resolve.outputs.invoke_needed == 'true'
+    concurrency:
+      group: deploy-qoderwake-xcoding-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/_qoderwake-invoke.yml
+    with:
+      endpoint: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_OH4VW7OPAYA54HZEDOGQKDSNHKCO5NUT
+      payloads_json: ${{ needs.resolve.outputs.payloads_json }}
+      phase: deploy
+    secrets:
+      PHASE_API: ${{ secrets.QODERWAKE_DEPLOY_API }}
+      QODERWAKE_API: ${{ secrets.QODERWAKE_API }}

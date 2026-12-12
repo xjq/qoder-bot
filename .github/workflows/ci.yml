@@ -58,7 +58,7 @@ jobs:
             server=false; web=false; desktop=false; mobile=false
             if match '^(server/|\.github/workflows/ci\.yml$)'; then server=true; fi
             if match '^(web/|server/|desktop/|\.github/workflows/ci\.yml$)'; then web=true; fi
-            if match '^(desktop/|server/|web/|\.github/workflows/.*\.yml$)'; then desktop=true; fi
+            if match '^(desktop/|server/|web/|\.github/workflows/.*\.yml$|\.github/actions/|scripts/)'; then desktop=true; fi
             if match '^(mobile/|server/|web/|\.github/workflows/ci\.yml$)'; then mobile=true; fi
           fi
 
