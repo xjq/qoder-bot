@@ -720,3 +720,31 @@ describe('完整前端流程', () => {
     expect(screen.queryByText('已有历史')).toBeNull();
   });
 });
+
+describe('初始欢迎空态品牌', () => {
+  it('未选择Bot时标题上方展示品牌图标与Just for fun标语，创建入口行为不变', async () => {
+    configured = true;
+    const { container } = render(<App />);
+    await screen.findByRole('button', { name: '打开 Bot 测试助手' });
+    const welcome = container.querySelector('.qb-welcome');
+    expect(welcome).not.toBeNull();
+    const logo = welcome.querySelector('img.qb-welcome-logo');
+    expect(logo).not.toBeNull();
+    expect(welcome.firstElementChild).toBe(logo);
+    expect(logo).toHaveAttribute('alt', '');
+    expect(logo.getAttribute('src')).toBeTruthy();
+    expect(within(welcome).getByRole('heading', { level: 1, name: 'QoderBot' })).toBeInTheDocument();
+    expect(within(welcome).getByText('Just for fun')).toBeInTheDocument();
+    expect(within(welcome).queryByText('选择一个 Bot，继续云端对话。')).toBeNull();
+    await userEvent.click(within(welcome).getByRole('button', { name: '创建一个 Bot' }));
+    expect(screen.getByRole('dialog', { name: '新建 Bot' })).toBeInTheDocument();
+  });
+  it('未配置时欢迎空态仍展示品牌标语但不显示创建按钮', async () => {
+    const { container } = render(<App />);
+    await screen.findByLabelText('Qoder PAT');
+    const welcome = container.querySelector('.qb-welcome');
+    expect(welcome).not.toBeNull();
+    expect(within(welcome).getByText('Just for fun')).toBeInTheDocument();
+    expect(within(welcome).queryByRole('button', { name: '创建一个 Bot' })).toBeNull();
+  });
+});
