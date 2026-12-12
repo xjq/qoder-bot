@@ -5,8 +5,8 @@ name: coding-qoderwake-xcoding
 # 其它事件均不触发：新 Issue 提交与改成 Backlog 归 arch-qoderwake-xcoding.yml，
 #   In progress / In review / Done / Not planned / Duplicate 与 PR 事件也不走这里。
 # 载荷只带 Issue 编号（加 repository 与 event 供路由），设计与需求内容由自动化自行按编号拉取。
-# Issue 状态是 GitHub public preview 能力且 REST 载荷不含 status：job 内用 GraphQL 复核当前状态，
-#   已继续流转（如紧接着改成 In progress）时跳过调用，避免重复起工。
+# Issue 状态是 GitHub public preview 能力且 REST 载荷不含 status：job 内用 GraphQL 复核当前状态与门禁标签，
+#   已继续流转（如紧接着改成 In progress）、非开放态或仍带 needs-confirmation 标签时跳过调用，避免重复或未确认起工。
 # 与 arch/deploy 工作流同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
 
 on:
@@ -58,11 +58,11 @@ jobs:
             event='manual.dispatch'
             number="${INPUT_ISSUE_NUMBER:-}"
             if [ -z "$number" ]; then
-              # 未指定编号时取最新进入 Todo 的开放 Issue（按更新时间倒序），不依赖返回顺序
+              # 未指定编号时取最新进入 Todo 且不带 needs-confirmation 门禁标签的开放 Issue（按更新时间倒序）
               number=$(gh api graphql \
-                -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){ nodes { number status { category { key } } } } } }' \
+                -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){ nodes { number status { category { key } } labels(first:20) { nodes { name } } } } } }' \
                 -f owner="$owner" -f name="$name" \
-                --jq '[.data.repository.issues.nodes[] | select(.status.category.key == "planned")][0].number // "none"')
+                --jq '[.data.repository.issues.nodes[] | select(.status.category.key == "planned" and (([.labels.nodes[].name] | index("needs-confirmation")) == null))][0].number // "none"')
             fi
           else
             event='issues.status_changed'
@@ -75,14 +75,30 @@ jobs:
             exit 1
           fi
 
-          # 复核用：Issue 存在性、当前状态与标题（标题只进日志，不进载荷）
-          gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state status { name category { key } } } } }' \
+          # 复核用：Issue 存在性、开放状态、当前规划状态、门禁标签与标题（标题只进日志，不进载荷）
+          gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state status { name category { key } } labels(first:20) { nodes { name } } } } }' \
             -f owner="$owner" -f name="$name" -F number="$number" \
-            --jq '.data.repository.issue | {number, title, state, status: (.status.name // ""), category: (.status.category.key // "")}' \
+            --jq '.data.repository.issue | {number, title, state, status: (.status.name // ""), category: (.status.category.key // ""), has_needs_confirmation: (([.labels.nodes[].name] | index("needs-confirmation")) != null)}' \
             > /tmp/coding-issue.json
+          current_state=$(jq -r '.state' /tmp/coding-issue.json)
           current_status=$(jq -r '.status' /tmp/coding-issue.json)
           current_category=$(jq -r '.category' /tmp/coding-issue.json)
-          echo "issue #${number} $(jq -r '.title' /tmp/coding-issue.json) — status: ${current_status:-<none>} (${current_category:-<none>})"
+          has_needs_confirmation=$(jq -r '.has_needs_confirmation' /tmp/coding-issue.json)
+          echo "issue #${number} $(jq -r '.title' /tmp/coding-issue.json) — state: ${current_state:-<none>}, status: ${current_status:-<none>} (${current_category:-<none>}), needs-confirmation: ${has_needs_confirmation}"
+
+          if [ "$current_state" != 'OPEN' ]; then
+            echo "::notice::Issue #$number is not OPEN (state=$current_state), skipping invocation"
+            echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+            echo "skipped: issue #$number state=$current_state" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ "$has_needs_confirmation" = 'true' ]; then
+            echo "::warning::Issue #$number still has label 'needs-confirmation'; remove the label after human confirmation before coding"
+            echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+            echo "skipped: issue #$number label=needs-confirmation" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           if [ "$event" = 'issues.status_changed' ] \
             && [ "$current_category" != 'planned' ] && [ "$current_status" != 'Todo' ]; then

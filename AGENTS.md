@@ -36,14 +36,19 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 1. **读取开放 Issue**：用 `gh issue list --state open` 取当前仓库的开放 Issue，逐条处理；不凭记忆、计划或历史记录代替 Issue 原文。
 2. **核对是否已实现**：按 Issue 描述逐项对照正式文档（`docs/features/`、唯一接口契约和各端开发说明）与对应源码、测试，记录可复核的路径和行号证据。证据不足以判定时按未实现处理并写明缺口，不凭印象标记重复。
 3. **已实现则标记重复**：把该 Issue 置为原生 `Duplicate` 状态并关联被重复的 Issue（`gh issue close <编号> --reason duplicate --duplicate-of <被重复 Issue 编号或 URL>`，等价于 `setIssueStatus` 传 `duplicateIssueId`），在评论中写明已实现的证据。重复状态必须指向被重复的 Issue；没有可指向对象或结论有争议时先回报，不擅自关闭，也不用标签代替原生状态。
-4. **已设计未实施则跳过**：未实现时先查该 Issue 是否已有本阶段的设计评论（覆盖单一目标、范围与不做、现状证据、跨端与契约影响、待确认项与独立验证方式），并用 `gh issue develop --list <编号>` 与开放 PR 关联（PR 正文 `Closes #<编号>`）确认尚无分支、无 PR，原生状态仍为 `Todo` 或 `Backlog`。判定为“已完成设计、尚未实施”时直接跳过该 Issue：不追加第二份设计评论、不重写或修订已有设计、不再次设置同一状态，也不改用 `Duplicate` 等状态代替跳过；跳过项在本阶段汇总中列出编号与已有设计评论链接，交回人工决定是进入代码编写还是明确要求重新设计。仅当设计评论缺失，或已有评论明确不覆盖上述要点（如缺独立验证方式、缺契约影响）时，才按下一条补全设计，并在评论写明是对既有设计的补全而非重做。
-5. **未实现则完成设计**：按项目现行约束（共享核心与各端分层、唯一接口契约、既有功能规则）给出设计方案，写在该 Issue 的评论里，至少包含单一目标、范围与不做、现状证据、跨端与契约影响、待确认项和独立验证方式。
-6. **状态改为 Todo**：设计完成后把该 Issue 的 GitHub 原生状态设为 `Todo`：先读 `repository.planningStatuses` 取得当次 `Todo` 的 `id`，再用 `setIssueStatus(input:{issueId,statusId})` 设置，并读回 `issue.status.name` 确认。状态只用原生状态流转，不使用 Project，也不用标签代替状态；状态 ID 不写死。
-7. 本阶段只产出 Issue 评论与原生状态（`Duplicate` 或 `Todo`）；按第 4 条跳过的 Issue 不留评论、不动状态。不改仓库代码与正式文档，也不授权实施、提交、合并、推送或发布。
+4. **已设计未实施则跳过**：未实现时先查该 Issue 是否已有本阶段的设计评论（覆盖单一目标、范围与不做、现状证据、跨端与契约影响、待确认项与独立验证方式），并用 `gh issue develop --list <编号>` 与开放 PR 关联（PR 正文 `Closes #<编号>`）确认尚无分支、无 PR，原生状态仍为 `Todo` 或 `Backlog`（含处于 `Backlog` 且带有 `needs-confirmation` 门禁标签的“已设计待人工确认”项）。判定为“已完成设计、尚未实施”时直接跳过该 Issue：不追加第二份设计评论、不重写或修订已有设计、不改动门禁标签与原生状态，也不改用 `Duplicate` 等状态代替跳过；跳过项在本阶段汇总中列出编号与已有设计评论链接，交回人工决定是确认放行进入代码编写还是明确要求重新设计。仅当设计评论缺失，或已有评论明确不覆盖上述要点（如缺独立验证方式、缺契约影响）时，才按下一条补全设计，并在评论写明是对既有设计的补全而非重做。
+5. **未实现则完成设计**：按项目现行约束（共享核心与各端分层、唯一接口契约、既有功能规则）给出设计方案，写在该 Issue 的评论里，至少包含单一目标、范围与不做、现状证据、跨端与契约影响、待确认项和独立验证方式。其中“待确认项”必须明确拆分为两栏：
+   - **阻塞性待确认项**（须人工拍板/授权后方可编码，如互斥架构或接口方案取舍、变更既有契约或验收口径、引入新依赖/敏感权限/签名包名/资源授权、上游接口未定稿等；无则显式写“无”）；
+   - **非阻塞默认项**（给出明确推荐默认、随 PR 披露定案，不阻塞进入 `Todo`）。
+6. **按门禁流转状态**：
+   - **无阻塞性待确认项**（阻塞性待确认项明确为“无”）时，把该 Issue 的 GitHub 原生状态设为 `Todo`：先读 `repository.planningStatuses` 取得当次 `Todo` 的 `id`，再用 `setIssueStatus(input:{issueId,statusId})` 设置，并读回 `issue.status.name` 确认。
+   - **存在阻塞性待确认项**时，原生状态**保持 `Backlog`**（严禁设为 `Todo`），给该 Issue 打上门禁标签 `needs-confirmation`（`gh issue edit <编号> --add-label needs-confirmation`），并在设计评论末尾列出待人工拍板的清单；待人工回复确认、手动移除 `needs-confirmation` 并将状态改为 `Todo` 后再进入编码。
+   - 状态只用原生状态流转，不使用 Project，也不用标签代替状态（`needs-confirmation` 仅作人工确认门禁标记）；状态 ID 不写死。
+7. 本阶段只产出 Issue 评论、门禁标签（`needs-confirmation`）与原生状态（`Duplicate`、`Todo` 或保持 `Backlog`）；按第 4 条跳过的 Issue 不留评论、不动标签与状态。不改仓库代码与正式文档，也不授权实施、提交、合并、推送或发布。
 
 ### 代码编写
 
-1. **拉取待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `Todo` 的 Issue，逐条处理；不凭记忆或标签判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回架构设计阶段，不直接实现。
+1. **拉取待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name` 与 `labels`，筛选原生状态为 `Todo` 且**不含 `needs-confirmation` 标签**的 Issue，逐条处理；不凭记忆判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回架构设计阶段，不直接实现。若核对发现设计评论仍存在未裁定的阻塞性待确认项或互斥多份设计评论，先在 Issue 回报，将原生状态退回 `Backlog` 并补打 `needs-confirmation` 标签，不留在 `Todo` 空跑。
 2. **状态改为 In progress**：读当次 `planningStatuses` 取得 `In progress` 的 `id`，用 `setIssueStatus` 设置并读回 `status.name` 确认；不写死状态 ID，也不沿用旧值。
 3. **拉代码建分支**：在独立 git worktree 中基于最新默认分支创建专属功能分支（`git fetch` 后 `git worktree add <路径> -b <分支> origin/master`），或用 `gh issue develop <编号> --base master --name <分支> --checkout` 创建并原生关联分支；不在 `master` 或其他功能工作区直接开发。分支名必须与规划分类对应：前缀取该 Issue 分类标签对应的规划目录名（`core/`、`auxiliary/`、`ui/`、`deployment/`），其后依次为规划编号（小写，如 `u161`、`d001`）与简短描述，即 `<分类>/<规划编号>-<简短描述>`（例：`ui/u161-mint-theme-web`、`deployment/d001-github-release-feed`）；没有对应 plan 编号时用 Issue 编号（例：`auxiliary/issue17-hide-menubar`）。分类标签缺失或与规划目录不一致时先回报，不自行选前缀。
 4. **按设计实现**：只实现该 Issue 设计评论确定的范围，不顺带扩展；共享逻辑在共享核心实现一次，接口变化同步唯一契约与各端独立 fixture。设计与现状冲突或有缺口时回到 Issue 讨论，不擅自改设计。
