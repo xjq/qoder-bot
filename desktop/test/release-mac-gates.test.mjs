@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -9,7 +10,11 @@ import test from 'node:test';
 // Issue #25 mac 门禁合成执行：从 release.yml 提取真实 bash 片段，用合成 zip/latest-mac.yml
 // 夹具验证 happy / 拒绝 / 边界路径（同 D001/D002 验证法）。不触网、不读真实 secret。
 
-const yaml = await readFile(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+const yaml = (await readFile(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+
+const BASH_BIN = process.platform === 'win32' && existsSync('C:\\Program Files\\Git\\bin\\bash.exe')
+  ? 'C:\\Program Files\\Git\\bin\\bash.exe'
+  : 'bash';
 
 function extractRunBlock(stepName) {
   const lines = yaml.split('\n');
@@ -50,7 +55,7 @@ async function fixture(t, { dir, version = '0.2.0', zipBytes = ZIP_BYTES, ymlSha
 }
 
 function runBlock(script, cwd, tag = 'v0.2.0') {
-  return spawnSync('bash', ['-c', script], { cwd, encoding: 'utf8', env: { ...process.env, TAG: tag } });
+  return spawnSync(BASH_BIN, ['-c', script], { cwd, encoding: 'utf8', env: { ...process.env, TAG: tag } });
 }
 
 test('mac-assets latest-mac.yml 自检：版本/path/sha512 一致时通过', async t => {

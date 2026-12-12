@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, chmod, mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 
-// D002（Issue #28）门禁合成夹具矩阵：从 release.yml 提取真实 bash 门禁片段，
-// 用 mock gh + 合成夹具执行，验证 happy / 拒绝 / 边界路径（设计 §8.1，同 D001 PR #23 验证法）。
+// D002（Issue #28）+ preflight / draft 原子公开门禁合成夹具矩阵：
+// 从 release.yml 提取真实 bash 门禁片段，用 mock gh + 合成夹具执行，验证 happy / 拒绝 / 边界路径。
 // 不触网、不读真实 secret、不改生产代码；mock gh 仅按夹具回放 Release/Actions API 响应。
 
-const yaml = await readFile(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+const yaml = (await readFile(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+
+const BASH_BIN = process.platform === 'win32' && existsSync('C:\\Program Files\\Git\\bin\\bash.exe')
+  ? 'C:\\Program Files\\Git\\bin\\bash.exe'
+  : 'bash';
 
 // 按步骤名提取 run: | 块（内容缩进 10 空格），还原为可执行 bash。
 function extractRunBlock(stepName) {
@@ -49,14 +54,105 @@ case "$cmd" in
         if [ ! -f "$f" ]; then exit 1; fi
         cat "$f" ;;
       upload) printf '%s\\n' "$@" >> "$GH_FIXTURE_DIR/uploads.log"; exit 0 ;;
-      create) exit 0 ;;
+      create)
+        tag="\${1:-}"; shift || true
+        draft=false; prerelease=false; notes_file=""
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --draft) draft=true; shift ;;
+            --prerelease) prerelease=true; shift ;;
+            --notes-file) notes_file="$2"; shift 2 ;;
+            --repo|--title) shift 2 ;;
+            --verify-tag) shift ;;
+            *) shift ;;
+          esac
+        done
+        printf '%s draft=%s prerelease=%s notes=%s\\n' "$tag" "$draft" "$prerelease" "$notes_file" >> "$GH_FIXTURE_DIR/creates.log"
+        node -e "
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const dir = process.env.GH_FIXTURE_DIR;
+          const listFile = path.join(dir, 'releases-api.json');
+          const list = fs.existsSync(listFile) ? JSON.parse(fs.readFileSync(listFile, 'utf8')) : [];
+          const id = Number(process.env.MOCK_CREATED_RELEASE_ID || 5001);
+          const body = process.argv[4] ? fs.readFileSync(process.argv[4], 'utf8') : '';
+          const rec = { id, tag_name: process.argv[1], draft: process.argv[2] === 'true', prerelease: process.argv[3] === 'true', body, assets: [] };
+          list.unshift(rec);
+          fs.writeFileSync(listFile, JSON.stringify(list));
+          fs.writeFileSync(path.join(dir, 'release-id-' + id + '.json'), JSON.stringify(rec));
+          if (!rec.draft) fs.writeFileSync(path.join(dir, 'release-' + rec.tag_name + '.json'), JSON.stringify(rec));
+        " "$tag" "$draft" "$prerelease" "$notes_file"
+        exit 0 ;;
       *) exit 2 ;;
     esac ;;
   api)
-    endpoint="\${1:-}"
+    method="GET"
+    fields=()
+    args=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -X|--method) method="$2"; shift 2 ;;
+        -F|-f) fields+=("$2"); shift 2 ;;
+        -H) shift 2 ;;
+        *) args+=("$1"); shift ;;
+      esac
+    done
+    endpoint="\${args[0]:-}"
     case "$endpoint" in
-      */releases/tags/*) tag="\${endpoint##*/}"; cat "$GH_FIXTURE_DIR/release-\${tag}.json" ;;
-      */releases/assets/*) id="\${endpoint##*/}"; f="$GH_FIXTURE_DIR/asset-\${id}"; if [ ! -f "$f" ]; then exit 1; fi; cat "$f" ;;
+      */releases\\?*|*/releases)
+        f="$GH_FIXTURE_DIR/releases-api.json"
+        if [ -f "$f" ]; then cat "$f"; else echo '[]'; fi ;;
+      */releases/tags/*)
+        tag="\${endpoint##*/}"
+        f="$GH_FIXTURE_DIR/release-\${tag}.json"
+        if [ ! -f "$f" ]; then echo '{"message":"Not Found"}' >&2; exit 1; fi
+        # GitHub REST /releases/tags/{tag} returns 404 for draft releases.
+        is_draft=$(node -e "const r=require(process.argv[1]);process.stdout.write(String(r.draft===true))" "$f")
+        if [ "$is_draft" = "true" ]; then echo '{"message":"Not Found"}' >&2; exit 1; fi
+        cat "$f" ;;
+      */releases/assets/*)
+        id="\${endpoint##*/}"
+        f="$GH_FIXTURE_DIR/asset-\${id}"
+        if [ ! -f "$f" ]; then exit 1; fi
+        cat "$f" ;;
+      */releases/*)
+        id="\${endpoint##*/}"
+        f="$GH_FIXTURE_DIR/release-id-\${id}.json"
+        if [ "$method" = "DELETE" ]; then
+          printf '%s\\n' "$id" >> "$GH_FIXTURE_DIR/deletes.log"
+          rm -f "$f"
+          node -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const listFile = path.join(process.env.GH_FIXTURE_DIR, 'releases-api.json');
+            if (fs.existsSync(listFile)) {
+              const list = JSON.parse(fs.readFileSync(listFile, 'utf8')).filter(x => String(x.id) !== process.argv[1]);
+              fs.writeFileSync(listFile, JSON.stringify(list));
+            }
+          " "$id"
+          exit 0
+        elif [ "$method" = "PATCH" ]; then
+          if [ ! -f "$f" ]; then echo '{"message":"Not Found"}' >&2; exit 1; fi
+          node -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const f = process.argv[1];
+            const rel = JSON.parse(fs.readFileSync(f, 'utf8'));
+            for (const kv of process.argv.slice(2)) {
+              const [k, v] = kv.split('=');
+              if (k === 'draft') rel.draft = (v === 'true');
+            }
+            fs.writeFileSync(f, JSON.stringify(rel));
+            if (rel.draft === false && rel.tag_name) {
+              fs.writeFileSync(path.join(process.env.GH_FIXTURE_DIR, 'release-' + rel.tag_name + '.json'), JSON.stringify(rel));
+            }
+            process.stdout.write(JSON.stringify(rel));
+          " "$f" "\${fields[@]}"
+          exit 0
+        else
+          if [ ! -f "$f" ]; then echo '{"message":"Not Found"}' >&2; exit 1; fi
+          cat "$f"
+        fi ;;
       *) exit 2 ;;
     esac ;;
   *) exit 2 ;;
@@ -66,6 +162,7 @@ esac
 const APK_BYTES = Buffer.from('synthetic-apk-content-for-d002-gate-fixture');
 const APK_SHA = createHash('sha256').update(APK_BYTES).digest('hex');
 const APK_NAME = 'QoderBot-Android-0.1.1.apk';
+const DEFAULT_RELEASE_ID = '5001';
 const assetUrl = id => `https://api.github.com/repos/xjq/qoder-bot/releases/assets/${id}`;
 
 async function setupWorkspace(t) {
@@ -83,12 +180,12 @@ async function setupWorkspace(t) {
 }
 
 function runGate(ws, stepName, extraEnv = {}) {
-  return spawnSync('bash', ['-c', extractRunBlock(stepName)], {
+  return spawnSync(BASH_BIN, ['-c', extractRunBlock(stepName)], {
     cwd: ws.dir,
     encoding: 'utf8',
     env: {
       ...process.env,
-      PATH: `${ws.bin}:${process.env.PATH}`,
+      PATH: `${ws.bin}${delimiter}${process.env.PATH}`,
       GH_FIXTURE_DIR: ws.fixtures,
       GH_TOKEN: 'test-token',
       GITHUB_REPOSITORY: 'xjq/qoder-bot',
@@ -104,24 +201,94 @@ async function writeApkAndMeta(ws, metaOverrides = {}) {
   await writeFile(join(ws.work, 'android-meta.json'), JSON.stringify(meta));
 }
 
-const writeReleaseAssets = (ws, tag, assets) =>
-  writeFile(join(ws.fixtures, `release-${tag}.json`), JSON.stringify({ assets }));
+async function writeMobileAppJson(ws, overrides = {}) {
+  const mobileDir = join(ws.dir, 'mobile');
+  await mkdir(mobileDir, { recursive: true });
+  const appJson = {
+    expo: {
+      version: overrides.version ?? '0.1.1',
+      android: {
+        package: overrides.package ?? 'com.qoderbot.mobile',
+        versionCode: overrides.versionCode ?? 2,
+      },
+    },
+  };
+  await writeFile(join(mobileDir, 'app.json'), JSON.stringify(appJson));
+}
+
+const writeReleaseAssets = (ws, tag, assets, extra = {}) =>
+  writeFile(join(ws.fixtures, `release-${tag}.json`), JSON.stringify({ id: 4001, tag_name: tag, draft: false, prerelease: false, assets, ...extra }));
+const writeReleaseById = (ws, id, payload) =>
+  writeFile(join(ws.fixtures, `release-id-${id}.json`), JSON.stringify(payload));
 const writeAsset = (ws, id, content) =>
   writeFile(join(ws.fixtures, `asset-${id}`), content);
 const writeReleasesList = (ws, tags) =>
   writeFile(join(ws.fixtures, 'releases.json'), JSON.stringify(tags.map(tagName => ({ tagName }))));
+const writeReleasesApiList = (ws, releases) =>
+  writeFile(join(ws.fixtures, 'releases-api.json'), JSON.stringify(releases));
 
-// 当前 tag 的已发布资产：APK(id 1001) + 清单(id 1002)，清单 url 逐字指向 APK 资产。
-async function seedPublishedRelease(ws, { manifestOverrides = {}, apkUrl = assetUrl(1001), includeApk = true, includeManifest = true } = {}) {
+// 当前 tag 的 draft 资产：APK(id 1001) + 清单(id 1002)，清单 url 逐字指向 APK 资产。
+async function seedDraftRelease(ws, {
+  id = Number(DEFAULT_RELEASE_ID),
+  tag = 'v0.1.1',
+  draft = true,
+  prerelease = false,
+  body = '正式变更说明。',
+  manifestOverrides = {},
+  apkUrl = assetUrl(1001),
+  includeApk = true,
+  includeManifest = true,
+  extraAssets = [],
+} = {}) {
   const assets = [];
   if (includeApk) assets.push({ name: APK_NAME, url: apkUrl, id: 1001, size: APK_BYTES.length });
   if (includeManifest) assets.push({ name: 'android-update.json', url: assetUrl(1002), id: 1002 });
   assets.push({ name: 'QoderBot-Setup-0.1.1.exe', url: assetUrl(1003), id: 1003 });
-  await writeReleaseAssets(ws, 'v0.1.1', assets);
+  assets.push(...extraAssets);
+  await writeReleaseById(ws, id, { id, tag_name: tag, draft, prerelease, body, assets });
   await writeAsset(ws, 1001, APK_BYTES);
   const manifest = { versionCode: 2, url: assetUrl(1001), sha256: APK_SHA, ...manifestOverrides };
   await writeAsset(ws, 1002, JSON.stringify(manifest));
 }
+
+// ── 门禁 0：Preflight 前置 versionCode 递增门禁（读 mobile/app.json）────────────
+const PREFLIGHT_INCREMENT = 'Preflight Android versionCode increment gate';
+
+test('preflight 递增门禁：当前 mobile/app.json versionCode 严格大于上一 full 清单 → 通过', async t => {
+  const ws = await setupWorkspace(t);
+  await writeMobileAppJson(ws, { versionCode: 3 });
+  await writeReleasesList(ws, ['v0.1.0']);
+  await writeReleaseAssets(ws, 'v0.1.0', [{ name: 'android-update.json', url: assetUrl(900) }]);
+  await writeAsset(ws, 900, JSON.stringify({ versionCode: 2, url: assetUrl(800), sha256: 'a'.repeat(64) }));
+  const res = runGate(ws, PREFLIGHT_INCREMENT);
+  assert.equal(res.status, 0, res.stderr || res.stdout);
+  assert.match(res.stdout, /Preflight Android increment gate: versionCode 3 > previous 2/);
+});
+
+test('preflight 递增门禁：当前 mobile/app.json versionCode 等于或小于上一 full 清单 → 拒绝构建', async t => {
+  const ws = await setupWorkspace(t);
+  await writeMobileAppJson(ws, { versionCode: 2 });
+  await writeReleasesList(ws, ['v0.1.0']);
+  await writeReleaseAssets(ws, 'v0.1.0', [{ name: 'android-update.json', url: assetUrl(900) }]);
+  await writeAsset(ws, 900, JSON.stringify({ versionCode: 2, url: assetUrl(800), sha256: 'a'.repeat(64) }));
+  const eqRes = runGate(ws, PREFLIGHT_INCREMENT);
+  assert.equal(eqRes.status, 1);
+  assert.match(eqRes.stdout, /must be strictly greater than previous full release/);
+
+  await writeMobileAppJson(ws, { versionCode: 1 });
+  const ltRes = runGate(ws, PREFLIGHT_INCREMENT);
+  assert.equal(ltRes.status, 1);
+  assert.match(ltRes.stdout, /refusing to build/);
+});
+
+test('preflight 递增门禁：Release API 读取失败 → fail-closed 拒绝构建', async t => {
+  const ws = await setupWorkspace(t);
+  await writeMobileAppJson(ws, { versionCode: 5 });
+  await writeReleasesList(ws, ['v0.1.0']);
+  const res = runGate(ws, PREFLIGHT_INCREMENT, { GH_FAIL_LIST: '1' });
+  assert.equal(res.status, 1);
+  assert.ok(!/baseline pass/.test(res.stdout));
+});
 
 // ── 门禁 1：上传前 sha256 绑定 + meta/tag 一致性 ──────────────────────────────
 const REVERIFY = 'Re-verify Android assets before upload';
@@ -165,7 +332,7 @@ test('sha256 绑定门禁：APK 文件缺失 → 拒发', async t => {
   assert.match(res.stdout, /android apk .* missing/);
 });
 
-// ── 门禁 2：versionCode 递增（现读上一 full release 清单，决策 2）──────────────
+// ── 门禁 2：publish 二次 versionCode 递增（现读上一 full release 清单，决策 2）──
 const INCREMENT = 'Android versionCode increment gate';
 
 test('递增门禁：无更早 full release → 基线通过（首个 Android release）', async t => {
@@ -232,7 +399,6 @@ test('递增门禁：Release API 读取失败 → fail-closed 拒发，不静默
 test('递增门禁：同 tag 补发排除当前 TAG，不被自身清单误拦', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws, { versionCode: 2 });
-  // 列表含当前 tag（补发场景）与更早 full；排除当前 tag 后比对更早 full。
   await writeReleasesList(ws, ['v0.1.1', 'v0.1.0']);
   await writeReleaseAssets(ws, 'v0.1.1', [{ name: 'android-update.json', url: assetUrl(1002) }]);
   await writeAsset(ws, 1002, JSON.stringify({ versionCode: 99, url: assetUrl(1001), sha256: APK_SHA }));
@@ -243,14 +409,14 @@ test('递增门禁：同 tag 补发排除当前 TAG，不被自身清单误拦',
   assert.match(res.stdout, /versionCode 2 > previous 1 \(v0\.1\.0\)/);
 });
 
-// ── 门禁 3：APK 上传后读回 pinned url 并渲染三字段清单 ─────────────────────────
+// ── 门禁 3：Draft 态 APK 上传后按 RELEASE_ID 读回 pinned url 并渲染三字段清单 ────
 const RENDER = 'Upload Android APK and render update manifest';
 
-test('清单渲染门禁：APK 资产 url 为 pinned API 形态 → 渲染三字段清单，url 逐字取自资产', async t => {
+test('清单渲染门禁：draft 态按 RELEASE_ID 读回 pinned API url → 渲染三字段清单', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
-  await seedPublishedRelease(ws);
-  const res = runGate(ws, RENDER);
+  await seedDraftRelease(ws);
+  const res = runGate(ws, RENDER, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 0, res.stderr || res.stdout);
   const manifest = JSON.parse(await readFile(join(ws.work, 'android-update.json'), 'utf8'));
   assert.deepEqual(Object.keys(manifest).sort(), ['sha256', 'url', 'versionCode']);
@@ -262,20 +428,20 @@ test('清单渲染门禁：APK 资产 url 为 pinned API 形态 → 渲染三字
 test('清单渲染门禁：APK 资产 url 为 browser_download_url（非 pinned）→ 拒绝', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
-  await seedPublishedRelease(ws, { apkUrl: 'https://github.com/xjq/qoder-bot/releases/download/v0.1.1/QoderBot-Android-0.1.1.apk' });
-  const res = runGate(ws, RENDER);
+  await seedDraftRelease(ws, { apkUrl: 'https://github.com/xjq/qoder-bot/releases/download/v0.1.1/QoderBot-Android-0.1.1.apk' });
+  const res = runGate(ws, RENDER, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 1);
   assert.match(res.stdout, /not a pinned api\.github\.com asset URL/);
 });
 
-// ── 门禁 4：三方一致读回（本地 == 清单 == 已发布资产）──────────────────────────
+// ── 门禁 4：Draft 态三方一致读回（本地 == 清单 == 资产）───────────────────────
 const READBACK = 'Read back Android assets and verify manifest';
 
-test('三方一致读回：versionCode/url/sha256 本地==清单==已发布资产 → 通过', async t => {
+test('三方一致读回：versionCode/url/sha256 本地==清单==draft 资产 → 通过', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
-  await seedPublishedRelease(ws);
-  const res = runGate(ws, READBACK);
+  await seedDraftRelease(ws);
+  const res = runGate(ws, READBACK, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 0, res.stderr || res.stdout);
   assert.match(res.stdout, /Android release assets verified/);
 });
@@ -283,17 +449,17 @@ test('三方一致读回：versionCode/url/sha256 本地==清单==已发布资�
 test('三方一致读回：清单 url 与 APK 资产 url 不一致（resolveSize 会落空）→ 拒绝', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
-  await seedPublishedRelease(ws, { manifestOverrides: { url: assetUrl(9999) } });
-  const res = runGate(ws, READBACK);
+  await seedDraftRelease(ws, { manifestOverrides: { url: assetUrl(9999) } });
+  const res = runGate(ws, READBACK, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 1);
   assert.match(res.stdout, /resolveSize would miss/);
 });
 
-test('三方一致读回：清单 sha256 与已发布 APK 资产实算哈希不符 → 拒绝', async t => {
+test('三方一致读回：清单 sha256 与资产实算哈希不符 → 拒绝', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
-  await seedPublishedRelease(ws, { manifestOverrides: { sha256: 'b'.repeat(64) } });
-  const res = runGate(ws, READBACK);
+  await seedDraftRelease(ws, { manifestOverrides: { sha256: 'b'.repeat(64) } });
+  const res = runGate(ws, READBACK, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 1);
   assert.match(res.stdout, /published manifest sha256 != published APK asset hash/);
 });
@@ -301,8 +467,8 @@ test('三方一致读回：清单 sha256 与已发布 APK 资产实算哈希不�
 test('三方一致读回：清单 versionCode 与 meta 读回值不符 → 拒绝', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
-  await seedPublishedRelease(ws, { manifestOverrides: { versionCode: 99 } });
-  const res = runGate(ws, READBACK);
+  await seedDraftRelease(ws, { manifestOverrides: { versionCode: 99 } });
+  const res = runGate(ws, READBACK, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 1);
   assert.match(res.stdout, /published manifest versionCode mismatch/);
 });
@@ -310,8 +476,8 @@ test('三方一致读回：清单 versionCode 与 meta 读回值不符 → 拒�
 test('三方一致读回：Release 缺 APK 资产 → 拒绝', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
-  await seedPublishedRelease(ws, { includeApk: false });
-  const res = runGate(ws, READBACK);
+  await seedDraftRelease(ws, { includeApk: false });
+  const res = runGate(ws, READBACK, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 1);
   assert.match(res.stdout, /APK asset .* missing from release/);
 });
@@ -319,8 +485,101 @@ test('三方一致读回：Release 缺 APK 资产 → 拒绝', async t => {
 test('三方一致读回：Release 缺 android-update.json 资产 → 拒绝', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
-  await seedPublishedRelease(ws, { includeManifest: false });
-  const res = runGate(ws, READBACK);
+  await seedDraftRelease(ws, { includeManifest: false });
+  const res = runGate(ws, READBACK, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 1);
   assert.match(res.stdout, /android-update\.json missing from release/);
+});
+
+// ── 门禁 5：Draft 创建冲突保护、正文回读与原子公开 ───────────────────────────
+const CREATE_DRAFT = 'Create draft release and upload Windows assets';
+const READ_NOTES = 'Read back release notes and verify';
+const ATOMIC_PUBLISH = 'Publish draft release atomically';
+const CLEANUP_DRAFT = 'Clean up unpublished draft release on failure';
+
+async function seedWinAndNotes(ws, notesText = '本次发布正文。\n') {
+  const winDir = join(ws.dir, 'release-assets');
+  const notesDir = join(ws.dir, 'release-notes');
+  await mkdir(winDir, { recursive: true });
+  await mkdir(notesDir, { recursive: true });
+  await writeFile(join(winDir, 'QoderBot-Setup-0.1.1.exe'), 'win-exe');
+  await writeFile(join(winDir, 'QoderBot-Setup-0.1.1.exe.blockmap'), 'win-bm');
+  await writeFile(join(winDir, 'latest.yml'), 'version: 0.1.1\npath: QoderBot-Setup-0.1.1.exe\n');
+  await writeFile(join(notesDir, 'release-notes.md'), notesText, 'utf8');
+}
+
+test('draft 创建：清理残余同 tag draft，以 --draft --notes-file 创建并写入 RELEASE_ID', async t => {
+  const ws = await setupWorkspace(t);
+  await seedWinAndNotes(ws);
+  await writeReleasesApiList(ws, [{ id: 4999, tag_name: 'v0.1.1', draft: true, prerelease: false, assets: [] }]);
+  const ghEnvFile = join(ws.dir, 'gh.env');
+  await writeFile(ghEnvFile, '');
+  const res = runGate(ws, CREATE_DRAFT, { GITHUB_ENV: ghEnvFile, MOCK_CREATED_RELEASE_ID: '5002' });
+  assert.equal(res.status, 0, res.stderr || res.stdout);
+  assert.match(await readFile(join(ws.fixtures, 'deletes.log'), 'utf8'), /^4999/m);
+  assert.match(await readFile(join(ws.fixtures, 'creates.log'), 'utf8'), /v0\.1\.1 draft=true prerelease=false/);
+  assert.match(await readFile(ghEnvFile, 'utf8'), /RELEASE_ID=5002/);
+});
+
+test('draft 创建：已存在同 tag 公开 Release 时拒绝覆盖', async t => {
+  const ws = await setupWorkspace(t);
+  await seedWinAndNotes(ws);
+  await writeReleasesApiList(ws, [{ id: 4888, tag_name: 'v0.1.1', draft: false, prerelease: false, assets: [] }]);
+  const res = runGate(ws, CREATE_DRAFT);
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /Published release v0\.1\.1 already exists/);
+});
+
+test('正文回读核对：CRLF 归一化一致通过，正文不一致或非 draft 状态拒发', async t => {
+  const ws = await setupWorkspace(t);
+  await seedWinAndNotes(ws, '第一行\n第二行\n');
+  await seedDraftRelease(ws, { body: '第一行\r\n第二行\r\n', draft: true, prerelease: false });
+  const ok = runGate(ws, READ_NOTES, { RELEASE_ID: DEFAULT_RELEASE_ID });
+  assert.equal(ok.status, 0, ok.stderr || ok.stdout);
+
+  await seedDraftRelease(ws, { body: '被篡改的正文', draft: true, prerelease: false });
+  const badBody = runGate(ws, READ_NOTES, { RELEASE_ID: DEFAULT_RELEASE_ID });
+  assert.equal(badBody.status, 1);
+  assert.match(badBody.stderr, /release body does not match/);
+
+  await seedDraftRelease(ws, { body: '第一行\n第二行', draft: false, prerelease: false });
+  const notDraft = runGate(ws, READ_NOTES, { RELEASE_ID: DEFAULT_RELEASE_ID });
+  assert.equal(notDraft.status, 1);
+  assert.match(notDraft.stderr, /expected release to remain draft/);
+});
+
+test('原子公开：7 资产齐全时将 draft 切为 false 并通过 /releases/tags/$TAG 探活；资产不足拒绝', async t => {
+  const ws = await setupWorkspace(t);
+  await seedDraftRelease(ws, {
+    extraAssets: [
+      { name: 'QoderBot-Setup-0.1.1.exe.blockmap', url: assetUrl(1004), id: 1004 },
+      { name: 'latest.yml', url: assetUrl(1005), id: 1005 },
+      { name: 'QoderBot-0.1.1-mac.zip', url: assetUrl(1006), id: 1006 },
+      { name: 'latest-mac.yml', url: assetUrl(1007), id: 1007 },
+    ],
+  });
+  const ok = runGate(ws, ATOMIC_PUBLISH, { RELEASE_ID: DEFAULT_RELEASE_ID });
+  assert.equal(ok.status, 0, ok.stderr || ok.stdout);
+  assert.match(ok.stdout, /published atomically \(id=5001\)/);
+
+  // 缺资产（仅 3 个）→ 公开后探活失败。
+  const ws2 = await setupWorkspace(t);
+  await seedDraftRelease(ws2);
+  const bad = runGate(ws2, ATOMIC_PUBLISH, { RELEASE_ID: DEFAULT_RELEASE_ID });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /missing expected assets/);
+});
+
+test('失败兜底清理：删除未公开 draft，绝不删除已公开 Release', async t => {
+  const ws = await setupWorkspace(t);
+  await seedDraftRelease(ws, { draft: true });
+  const delRes = runGate(ws, CLEANUP_DRAFT, { RELEASE_ID: DEFAULT_RELEASE_ID });
+  assert.equal(delRes.status, 0, delRes.stderr || delRes.stdout);
+  assert.match(await readFile(join(ws.fixtures, 'deletes.log'), 'utf8'), /^5001/m);
+
+  const wsPub = await setupWorkspace(t);
+  await seedDraftRelease(wsPub, { draft: false });
+  const keepRes = runGate(wsPub, CLEANUP_DRAFT, { RELEASE_ID: DEFAULT_RELEASE_ID });
+  assert.equal(keepRes.status, 0, keepRes.stderr || keepRes.stdout);
+  assert.equal(existsSync(join(wsPub.fixtures, 'deletes.log')), false);
 });

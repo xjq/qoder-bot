@@ -24,8 +24,12 @@ name: Release
 # 发版前归档兜底门禁（archive-gate）：先于三端构建运行，调用 scripts/check-release-archive.mjs
 #   只读校验文档死链、已关闭 Issue 对应 plan 状态、AGENTS.md 残留候选表述及上个 tag 以来合入 PR
 #   的归档覆盖；任一失败早失败拒发，不浪费三端构建时长。
-# 发版前全量测试门禁（verify）：与 archive-gate 并行先于三端构建运行，全量执行 server/web/desktop/mobile
+# 发版前全量测试门禁（verify）：与 archive-gate、preflight 并行先于三端构建运行，全量执行 server/web/desktop/mobile
 #   单元测试、构建与类型检查；任一失败早失败拒发，避免坏包发版或浪费三端构建时长。
+# 发版前快速元数据门禁（preflight）：校验 tag 格式、desktop/mobile 版本与包名一致性、Android versionCode
+#   前置递增门禁与 CHANGELOG.md 提取校验；产出 release-notes artifact 供 publish 写入 Release 正文。
+# publish 采用 draft Release 原子公开：先 --draft 创建并上传三端资产，在 draft 态完成全部资产、三方哈希与
+#   正文回读校验，全部通过后再原子切换 draft=false 公开；失败不污染 /releases/latest 且自动清理未公开草稿。
 
 on:
   push:
@@ -39,6 +43,106 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    name: Preflight checks (tag, versions, increment gate, changelog)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - name: Validate tag format
+        id: tag
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+|-beta\.[0-9]+)?$'; then
+            echo "::error::tag must match vX.Y.Z (optionally -rc.N or -beta.N), got: $TAG"
+            exit 1
+          fi
+          version="${TAG#v}"
+          prerelease=false
+          case "$TAG" in *-rc.*|*-beta.*) prerelease=true ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify package and mobile versions match tag
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          desktop_ver=$(node -p "require('./desktop/package.json').version")
+          if [ "$desktop_ver" != "$version" ]; then
+            echo "::error::tag $TAG does not match desktop/package.json version $desktop_ver"
+            exit 1
+          fi
+          mobile_ver=$(node -p "require('./mobile/app.json').expo.version")
+          if [ "$mobile_ver" != "$version" ]; then
+            echo "::error::tag $TAG does not match mobile/app.json expo.version $mobile_ver"
+            exit 1
+          fi
+          mobile_pkg=$(node -p "require('./mobile/app.json').expo.android.package")
+          if [ "$mobile_pkg" != "com.qoderbot.mobile" ]; then
+            echo "::error::mobile/app.json expo.android.package $mobile_pkg != com.qoderbot.mobile"
+            exit 1
+          fi
+          node -e "const c = require('./mobile/app.json').expo.android.versionCode; if (!Number.isSafeInteger(c) || c <= 0) { console.error('::error::mobile/app.json expo.android.versionCode must be a positive integer, got: ' + c); process.exit(1); }"
+          echo "Manifest versions verified: version=$version package=$mobile_pkg"
+      - name: Preflight Android versionCode increment gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          candidate_code=$(node -p "require('./mobile/app.json').expo.android.versionCode")
+          # 前置递增门禁：在启动三端构建前先读上一 full release 清单，未递增即秒级拒发。
+          gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName > preflight-releases.json
+          prev_tag=$(node -e "const r=require('./preflight-releases.json');const t=r.map(x=>x.tagName).filter(x=>x!==process.argv[1])[0];process.stdout.write(t||'')" "$TAG")
+          if [ -z "$prev_tag" ]; then
+            echo "Preflight Android increment gate: no earlier full release, baseline pass (first Android release)"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$prev_tag" > preflight-prev-assets.json
+            prev_url=$(node -e "const a=require('./preflight-prev-assets.json').assets.find(x=>x.name==='android-update.json');process.stdout.write(a?a.url:'')")
+            if [ -z "$prev_url" ]; then
+              echo "Preflight Android increment gate: previous full release $prev_tag has no android-update.json, no Android baseline, pass"
+            else
+              prev_id=$(printf '%s' "$prev_url" | sed -E 's#^.*/assets/([0-9]+)$#\1#')
+              [ -n "$prev_id" ] || { echo "cannot parse previous manifest asset id"; exit 1; }
+              gh api "repos/$GITHUB_REPOSITORY/releases/assets/$prev_id" -H 'Accept: application/octet-stream' > preflight-prev-android-update.json
+              prev_code=$(node -p "require('./preflight-prev-android-update.json').versionCode")
+              if [ "$candidate_code" -le "$prev_code" ]; then
+                echo "Android versionCode $candidate_code must be strictly greater than previous full release $prev_tag versionCode $prev_code; refusing to build"
+                exit 1
+              fi
+              echo "Preflight Android increment gate: versionCode $candidate_code > previous $prev_code ($prev_tag), pass"
+            fi
+          fi
+      - name: Extract and verify CHANGELOG release notes
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node scripts/extract-changelog.mjs --tag "$TAG" --changelog CHANGELOG.md --out release-notes.md --repo "$GITHUB_REPOSITORY"
+      - name: Upload release notes artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes-${{ github.ref_name }}
+          path: release-notes.md
+          if-no-files-found: error
+
   archive-gate:
     name: Pre-release archive consistency gate (read-only)
     runs-on: ubuntu-latest
@@ -115,7 +219,7 @@ jobs:
 
   build:
     name: Build Windows assets (no release access)
-    needs: [archive-gate, verify]
+    needs: [preflight, archive-gate, verify]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -188,7 +292,7 @@ jobs:
 
   android-assets:
     name: Build Android release-signed assets (no release access)
-    needs: [archive-gate, verify]
+    needs: [preflight, archive-gate, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # 正式签名 secret 仅出现在本 job；负对照在 job 内用一次性临时密钥重签副本自证，
@@ -398,7 +502,7 @@ jobs:
 
   mac-assets:
     name: Build macOS assets (no release access)
-    needs: [archive-gate, verify]
+    needs: [preflight, archive-gate, verify]
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -474,10 +578,20 @@ jobs:
     name: Publish GitHub Release (auto on tag push)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [build, android-assets, mac-assets]
+    needs: [preflight, build, android-assets, mac-assets]
     permissions:
       contents: write
     steps:
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes-${{ github.ref_name }}
+          path: release-notes
+      - name: Verify release notes artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ -s release-notes/release-notes.md ] || { echo "release-notes.md missing or empty"; exit 1; }
       - name: Download release assets
         uses: actions/download-artifact@v4
         with:
@@ -574,7 +688,7 @@ jobs:
               echo "Android increment gate: versionCode $meta_code > previous $prev_code ($prev_tag), pass"
             fi
           fi
-      - name: Create release and upload assets
+      - name: Create draft release and upload Windows assets
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -582,15 +696,33 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
+          # 拒绝直接覆盖已公开 Release；清理上次失败残留的同 tag draft，避免脏资产或重复草稿。
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > existing-releases.json
+          published_count=$(node -e "const r=require('./existing-releases.json');process.stdout.write(String(r.filter(x=>x.tag_name===process.argv[1]&&x.draft===false).length))" "$TAG")
+          if [ "$published_count" != "0" ]; then
+            echo "Published release $TAG already exists; delete it manually before re-publishing"
+            exit 1
+          fi
+          stale_ids=$(node -e "const r=require('./existing-releases.json');process.stdout.write(r.filter(x=>x.tag_name===process.argv[1]&&x.draft===true).map(x=>x.id).join('\n'))" "$TAG")
+          for stale_id in $stale_ids; do
+            echo "Deleting stale draft release $stale_id for $TAG"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$stale_id"
+          done
           prerelease=false
           case "$TAG" in *-rc.*|*-beta.*) prerelease=true ;; esac
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG")
-            if [ "$prerelease" = "true" ]; then args+=(--prerelease); fi
-            gh "${args[@]}"
+          args=(release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" --notes-file ../release-notes/release-notes.md)
+          if [ "$prerelease" = "true" ]; then args+=(--prerelease); fi
+          gh "${args[@]}"
+          # Draft Release 无法通过 REST /releases/tags/$TAG 访问（返回 404），须经列表提取唯一 RELEASE_ID。
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > created-releases.json
+          release_id=$(node -e "const m=require('./created-releases.json').filter(x=>x.tag_name===process.argv[1]&&x.draft===true);if(m.length!==1){console.error('expected 1 draft release for '+process.argv[1]+', found '+m.length);process.exit(1);}process.stdout.write(String(m[0].id))" "$TAG")
+          [ -n "$release_id" ] || { echo "failed to resolve draft RELEASE_ID for $TAG"; exit 1; }
+          if [ -n "${GITHUB_ENV:-}" ]; then
+            echo "RELEASE_ID=$release_id" >> "$GITHUB_ENV"
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             ./*.exe ./*.exe.blockmap ./latest.yml
+          echo "Draft release $release_id created for $TAG and Windows assets uploaded"
       - name: Upload macOS assets
         shell: bash
         env:
@@ -609,15 +741,15 @@ jobs:
         run: |
           set -euo pipefail
           cd release-android
+          [ -n "${RELEASE_ID:-}" ] || { echo "RELEASE_ID is not set"; exit 1; }
           version="${TAG#v}"
           apk="QoderBot-Android-${version}.apk"
           meta_code=$(node -p "require('./android-meta.json').versionCode")
           meta_sha=$(node -p "require('./android-meta.json').sha256")
-          # 先上传 APK 资产，再读回其 Release API assets[].url 原样作为清单 url（R1 决策 1）。
+          # 先上传 APK 资产，再按 RELEASE_ID 读回其 Release API assets[].url 原样作为清单 url（R1 决策 1）。
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$apk"
-          # REST releases/tags 的 assets[].url 即 API 资产 URL，与 D407 /releases/latest 消费同源；
-          # 原样取作清单 url（R1 决策 1），不用 gh release view 的 url（github.com 下载直链）。
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > assets.json
+          # Draft 态下 /releases/tags/$TAG 返回 404；按 RELEASE_ID 读取的 assets[].url 与公开后完全同源。
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > assets.json
           apk_url=$(node -e "const a=require('./assets.json').assets.find(x=>x.name===process.argv[1]);process.stdout.write(a?a.url:'')" "$apk")
           [ -n "$apk_url" ] || { echo "APK asset url not found after upload"; exit 1; }
           printf '%s' "$apk_url" | grep -Eq '^https://api\.github\.com/repos/xjq/qoder-bot/releases/assets/[0-9]+$' \
@@ -633,14 +765,16 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          [ -n "${RELEASE_ID:-}" ] || { echo "RELEASE_ID is not set"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > draft-release.json
+          assets=$(node -e "process.stdout.write(require('./draft-release.json').assets.map(x=>x.name).join('\n'))")
           for f in ./*.exe ./*.exe.blockmap ./latest.yml; do
             name=$(basename "$f")
             echo "$assets" | grep -Fxq "$name" || { echo "asset $name missing from release"; exit 1; }
           done
           yml_path=$(sed -n 's/^path:[[:space:]]*//p' latest.yml)
           echo "$assets" | grep -Fxq "$yml_path" || { echo "latest.yml url asset missing"; exit 1; }
-          echo "Release $TAG assets verified:"
+          echo "Draft release $TAG Windows assets verified:"
           echo "$assets"
       - name: Read back macOS assets and verify
         shell: bash
@@ -650,14 +784,16 @@ jobs:
         run: |
           set -euo pipefail
           cd release-mac
-          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          [ -n "${RELEASE_ID:-}" ] || { echo "RELEASE_ID is not set"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > draft-release.json
+          assets=$(node -e "process.stdout.write(require('./draft-release.json').assets.map(x=>x.name).join('\n'))")
           for f in ./*.zip ./latest-mac.yml; do
             name=$(basename "$f")
             echo "$assets" | grep -Fxq "$name" || { echo "mac asset $name missing from release"; exit 1; }
           done
           yml_path=$(sed -n 's/^path:[[:space:]]*//p' latest-mac.yml)
           echo "$assets" | grep -Fxq "$yml_path" || { echo "latest-mac.yml url asset missing"; exit 1; }
-          echo "macOS release assets verified"
+          echo "Draft macOS release assets verified"
       - name: Read back Android assets and verify manifest
         shell: bash
         env:
@@ -666,15 +802,16 @@ jobs:
         run: |
           set -euo pipefail
           cd release-android
+          [ -n "${RELEASE_ID:-}" ] || { echo "RELEASE_ID is not set"; exit 1; }
           version="${TAG#v}"
           apk="QoderBot-Android-${version}.apk"
           meta_code=$(node -p "require('./android-meta.json').versionCode")
           meta_sha=$(node -p "require('./android-meta.json').sha256")
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > assets.json
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > assets.json
           names=$(node -e "process.stdout.write(require('./assets.json').assets.map(x=>x.name).join('\n'))")
           echo "$names" | grep -Fxq "$apk" || { echo "APK asset $apk missing from release"; exit 1; }
           echo "$names" | grep -Fxq "android-update.json" || { echo "android-update.json missing from release"; exit 1; }
-          # 经 API 资产 URL（Accept: application/octet-stream）下载已发布清单并断言三字段。
+          # 经 API 资产 URL（Accept: application/octet-stream）下载已上传清单并断言三字段。
           manifest_url=$(node -e "const a=require('./assets.json').assets.find(x=>x.name==='android-update.json');process.stdout.write(a?a.url:'')")
           manifest_id=$(printf '%s' "$manifest_url" | sed -E 's#^.*/assets/([0-9]+)$#\1#')
           gh api "repos/$GITHUB_REPOSITORY/releases/assets/$manifest_id" -H 'Accept: application/octet-stream' > published-android-update.json
@@ -684,10 +821,67 @@ jobs:
           apk_url=$(node -e "const a=require('./assets.json').assets.find(x=>x.name===process.argv[1]);process.stdout.write(a?a.url:'')" "$apk")
           [ "$pub_code" = "$meta_code" ] || { echo "published manifest versionCode mismatch"; exit 1; }
           [ "$pub_url" = "$apk_url" ] || { echo "published manifest url != APK assets[].url (resolveSize would miss)"; exit 1; }
-          # 复下载已发布 APK 资产实算哈希：本地 == 清单 == 已发布资产三方一致。
+          # 复下载已上传 APK 资产实算哈希：本地 == 清单 == 资产三方一致。
           apk_id=$(printf '%s' "$apk_url" | sed -E 's#^.*/assets/([0-9]+)$#\1#')
           gh api "repos/$GITHUB_REPOSITORY/releases/assets/$apk_id" -H 'Accept: application/octet-stream' > published.apk
           published_sha=$(sha256sum published.apk | cut -d' ' -f1)
           [ "$pub_sha" = "$published_sha" ] || { echo "published manifest sha256 != published APK asset hash"; exit 1; }
           [ "$meta_sha" = "$published_sha" ] || { echo "local APK sha256 != published APK asset hash"; exit 1; }
           echo "Android release assets verified: versionCode=$pub_code url=$pub_url sha256 OK"
+      - name: Read back release notes and verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [ -n "${RELEASE_ID:-}" ] || { echo "RELEASE_ID is not set"; exit 1; }
+          prerelease=false
+          case "$TAG" in *-rc.*|*-beta.*) prerelease=true ;; esac
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > draft-notes-check.json
+          node -e "
+            const fs = require('node:fs');
+            const norm = s => String(s ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+            const rel = JSON.parse(fs.readFileSync('draft-notes-check.json', 'utf8'));
+            const expectedPrerelease = process.argv[1] === 'true';
+            if (rel.draft !== true) { console.error('expected release to remain draft before atomic publish'); process.exit(1); }
+            if (rel.prerelease !== expectedPrerelease) { console.error('release prerelease mismatch: ' + rel.prerelease); process.exit(1); }
+            const expectedBody = norm(fs.readFileSync('release-notes/release-notes.md', 'utf8'));
+            const actualBody = norm(rel.body);
+            if (!actualBody || actualBody !== expectedBody) { console.error('release body does not match CHANGELOG release-notes.md'); process.exit(1); }
+          " "$prerelease"
+          echo "Draft release notes and flags verified for $TAG"
+      - name: Publish draft release atomically
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [ -n "${RELEASE_ID:-}" ] || { echo "RELEASE_ID is not set"; exit 1; }
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false > published-release.json
+          is_draft=$(node -p "require('./published-release.json').draft")
+          [ "$is_draft" = "false" ] || { echo "release remained draft after publish"; exit 1; }
+          # 公开后探活：REST /releases/tags/$TAG 须返回 200 且 draft=false、三端资产齐全。
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > live-release.json
+          node -e "
+            const rel = require('./live-release.json');
+            if (rel.draft !== false) { console.error('live release is still draft'); process.exit(1); }
+            if (String(rel.id) !== process.argv[1]) { console.error('live release id mismatch'); process.exit(1); }
+            if (!Array.isArray(rel.assets) || rel.assets.length < 7) { console.error('live release missing expected assets: ' + (rel.assets?.length ?? 0)); process.exit(1); }
+          " "$RELEASE_ID"
+          echo "Release $TAG published atomically (id=$RELEASE_ID)"
+      - name: Clean up unpublished draft release on failure
+        if: failure() && env.RELEASE_ID != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > cleanup-check.json 2>/dev/null; then
+            is_draft=$(node -p "require('./cleanup-check.json').draft")
+            if [ "$is_draft" = "true" ]; then
+              echo "Cleaning up unpublished draft release $RELEASE_ID after failure"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID"
+            fi
+          fi

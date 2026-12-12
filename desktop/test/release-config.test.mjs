@@ -29,7 +29,7 @@ test('release 工作流两段式：build 不接触 Release API，publish 无审�
   assert.ok(!buildSection.includes('gh release'), 'build job must not touch Release API');
   assert.ok(!buildSection.includes('contents: write'), 'build job must stay read-only');
   assert.match(buildSection, /actions\/upload-artifact@v4/);
-  assert.match(publishSection, /needs: \[build, android-assets, mac-assets\]/);
+  assert.match(publishSection, /needs: \[preflight, build, android-assets, mac-assets\]/);
   assert.ok(!publishSection.includes('environment:'), 'publish job must not gate on an approval environment');
   assert.match(publishSection, /permissions:\s*\n\s*contents: write/);
   assert.match(yaml, /permissions:\n  contents: read/);
@@ -79,14 +79,30 @@ test('release 工作流 android-assets 段只读签名/验签/读回，不接触
   assert.ok(!publishSection.includes('ANDROID_RELEASE_STORE_PASSWORD'), 'publish job must not touch signing secrets');
 });
 
-test('release 工作流 publish Android 段：递增门禁前置、url 取 pinned API 资产、三字段清单与三方一致读回', async () => {
+test('release 工作流 publish 段：draft 原子公开、CHANGELOG 写入核对、Android 递增复核与三方一致读回', async () => {
   const yaml = await readWorkflow();
   const publishStart = yaml.indexOf('\n  publish:');
   const publishSection = yaml.slice(publishStart);
-  // 递增门禁在 gh release create 之前执行（决策 2：现读上一 full release 清单）。
+  // 递增门禁在创建 draft Release 之前执行，且 draft 公开必须在全部读回与正文校验之后。
   const gateIdx = publishSection.indexOf('Android versionCode increment gate');
-  const createIdx = publishSection.indexOf('Create release and upload assets');
-  assert.ok(gateIdx > 0 && createIdx > gateIdx, 'increment gate must run before release create');
+  const createIdx = publishSection.indexOf('Create draft release and upload Windows assets');
+  const readWinIdx = publishSection.indexOf('Read back release assets and verify');
+  const readMacIdx = publishSection.indexOf('Read back macOS assets and verify');
+  const readAndroidIdx = publishSection.indexOf('Read back Android assets and verify manifest');
+  const readNotesIdx = publishSection.indexOf('Read back release notes and verify');
+  const atomicPublishIdx = publishSection.indexOf('Publish draft release atomically');
+  const cleanupIdx = publishSection.indexOf('Clean up unpublished draft release on failure');
+  assert.ok(gateIdx > 0 && createIdx > gateIdx, 'increment gate must run before draft release create');
+  assert.ok(
+    readWinIdx > createIdx && readMacIdx > readWinIdx && readAndroidIdx > readMacIdx
+      && readNotesIdx > readAndroidIdx && atomicPublishIdx > readNotesIdx && cleanupIdx > atomicPublishIdx,
+    'all asset & notes readback checks must complete before atomic draft publish',
+  );
+  // Draft 创建携带 --draft、--verify-tag 与 --notes-file，并拒绝覆盖已公开 Release。
+  assert.match(publishSection, /Published release \$TAG already exists/);
+  assert.match(publishSection, /--draft --verify-tag --title "\$TAG" --notes-file \.\.\/release-notes\/release-notes\.md/);
+  assert.match(publishSection, /gh api -X PATCH "repos\/\$GITHUB_REPOSITORY\/releases\/\$RELEASE_ID" -F draft=false/);
+  assert.match(publishSection, /if: failure\(\) && env\.RELEASE_ID != ''/);
   assert.match(publishSection, /gh release list --repo "\$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases/);
   assert.match(publishSection, /must be strictly greater than previous full release/);
   assert.match(publishSection, /no earlier full release, baseline pass/);
@@ -95,16 +111,18 @@ test('release 工作流 publish Android 段：递增门禁前置、url 取 pinne
   assert.match(publishSection, /\^https:\/\/api\\\.github\\\.com\/repos\/xjq\/qoder-bot\/releases\/assets\/\[0-9\]\+\$/);
   assert.ok(!publishSection.includes('browser_download_url'), 'manifest url must not use browser_download_url');
   assert.match(publishSection, /resolveSize would miss/);
-  // 资产 url 必须经 REST releases/tags 读取（assets[].url = API 资产 URL，与 D407 /releases/latest 同源）；
-  // gh release view --json assets 的 url 映射为 browser_download_url，不得用于清单 url 提取。
-  assert.match(publishSection, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/tags\/\$TAG" > assets\.json/);
+  // Draft 阶段必须按 RELEASE_ID 读取资产（/releases/tags/$TAG 对 draft 返回 404）；上一正式版走 releases/tags/$prev_tag。
+  assert.match(publishSection, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/\$RELEASE_ID" > assets\.json/);
   assert.match(publishSection, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/tags\/\$prev_tag" > prev-assets\.json/);
-  // 三字段冻结清单渲染与三方一致读回（本地 == 清单 == 已发布资产）。
+  // 公开后才通过 /releases/tags/$TAG 做最终探活。
+  assert.match(publishSection, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/tags\/\$TAG" > live-release\.json/);
+  // 三字段冻结清单渲染与三方一致读回（本地 == 清单 == 资产）。
   assert.match(publishSection, /writeFileSync\('android-update\.json'/);
   assert.match(publishSection, /published manifest sha256 != published APK asset hash/);
   assert.match(publishSection, /local APK sha256 != published APK asset hash/);
   assert.match(publishSection, /published manifest versionCode mismatch/);
   assert.match(publishSection, /android sha256 mismatch, refusing to publish/);
+  assert.match(publishSection, /release body does not match CHANGELOG release-notes\.md/);
   // Windows 段既有读回循环不弱化。
   assert.match(publishSection, /latest\.yml url asset missing/);
 });
@@ -163,14 +181,14 @@ test('android-release-package 手动工作流仅 workflow_dispatch、最小只�
   assert.match(yaml, /Wrong-cert APK unexpectedly matched the release pin/);
 });
 
-test('release 工作流强制版本核对与 sha512 自检，发布用 --verify-tag 与 --clobber 并读回资产', async () => {
+test('release 工作流强制版本核对与 sha512 自检，发布用 --draft/--verify-tag 与 --clobber 并读回资产', async () => {
   const yaml = await readWorkflow();
   assert.match(yaml, /does not match desktop\/package\.json version/);
   assert.match(yaml, /latest\.yml sha512 does not match installer hash/);
   assert.match(yaml, /sha512 mismatch, refusing to publish/);
   assert.match(yaml, /gh release upload "\$TAG" --repo "\$GITHUB_REPOSITORY" --clobber/);
-  assert.match(yaml, /--verify-tag/);
-  assert.match(yaml, /--json assets/);
+  assert.match(yaml, /--draft --verify-tag/);
+  assert.match(yaml, /releases\/\$RELEASE_ID/);
   assert.match(yaml, /tag must match vX\.Y\.Z/);
 });
 
@@ -184,15 +202,26 @@ test('release 工作流 prerelease 由 tag 后缀推导（-rc.N/-beta.N），无
   assert.match(yaml, /args\+=\(--prerelease\)/);
 });
 
-test('release 工作流前置 archive-gate 与 verify 只读门禁，三端构建均依赖其通过', async () => {
+test('release 工作流前置 preflight、archive-gate 与 verify 只读门禁，三端构建均依赖其通过', async () => {
   const yaml = await readWorkflow();
+  const preflightStart = yaml.indexOf('\n  preflight:');
   const gateStart = yaml.indexOf('\n  archive-gate:');
   const verifyStart = yaml.indexOf('\n  verify:');
   const buildStart = yaml.indexOf('\n  build:');
   const androidStart = yaml.indexOf('\n  android-assets:');
   const macStart = yaml.indexOf('\n  mac-assets:');
   const publishStart = yaml.indexOf('\n  publish:');
-  assert.ok(gateStart > 0 && verifyStart > gateStart && buildStart > verifyStart, 'archive-gate and verify must precede build');
+  assert.ok(preflightStart > 0 && gateStart > preflightStart && verifyStart > gateStart && buildStart > verifyStart, 'preflight, archive-gate and verify must precede build');
+  const preflightSection = yaml.slice(preflightStart, gateStart);
+  assert.ok(!preflightSection.includes('contents: write'), 'preflight must stay read-only');
+  assert.ok(!preflightSection.includes('gh release create'), 'preflight must not create releases');
+  assert.ok(!preflightSection.includes('gh release upload'), 'preflight must not upload releases');
+  assert.ok(!preflightSection.includes('ANDROID_RELEASE_'), 'preflight must not reference signing secrets');
+  assert.match(preflightSection, /does not match desktop\/package\.json version/);
+  assert.match(preflightSection, /does not match mobile\/app\.json expo\.version/);
+  assert.match(preflightSection, /Preflight Android versionCode increment gate/);
+  assert.match(preflightSection, /node scripts\/extract-changelog\.mjs/);
+  assert.match(preflightSection, /name: release-notes-\$\{\{ github\.ref_name \}\}/);
   const gateSection = yaml.slice(gateStart, verifyStart);
   assert.ok(!gateSection.includes('contents: write'), 'archive-gate must stay read-only');
   assert.ok(!gateSection.includes('gh release'), 'archive-gate must not touch Release API');
@@ -208,9 +237,9 @@ test('release 工作流前置 archive-gate 与 verify 只读门禁，三端构�
   assert.match(verifySection, /npm --prefix desktop run build/);
   assert.match(verifySection, /npm --prefix mobile test -- --runInBand/);
   assert.match(verifySection, /npm --prefix mobile run typecheck/);
-  assert.match(yaml.slice(buildStart, androidStart), /needs: \[archive-gate, verify\]/);
-  assert.match(yaml.slice(androidStart, macStart), /needs: \[archive-gate, verify\]/);
-  assert.match(yaml.slice(macStart, publishStart), /needs: \[archive-gate, verify\]/);
+  assert.match(yaml.slice(buildStart, androidStart), /needs: \[preflight, archive-gate, verify\]/);
+  assert.match(yaml.slice(androidStart, macStart), /needs: \[preflight, archive-gate, verify\]/);
+  assert.match(yaml.slice(macStart, publishStart), /needs: \[preflight, archive-gate, verify\]/);
 });
 
 test('product-qoderwake-xcoding 归档工作流与防循环守卫配置正确', async () => {
