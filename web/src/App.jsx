@@ -16,6 +16,7 @@ import { SessionStart } from './components/SessionStart.jsx';
 import { MessageList } from './components/MessageList.jsx';
 import { Composer } from './components/Composer.jsx';
 import { makeAttachment, releaseAttachment, attachmentsError } from './attachments.js';
+import { previewFromMessages } from './preview.js';
 
 const mergeBots = (before, after) => [...new Map([...before, ...after].map(bot => [bot.id, bot])).values()];
 const backendError = error => error.status === 404 ? { ...error, message: '后端接口不可用，请检查服务及 /api 代理' } : error;
@@ -29,13 +30,17 @@ function WelcomeRecovery({ status, error, busy, blocked, onRecover }) {
   </div>;
 }
 
-function ChatView({ session, revision, bot, onError, onBusy, blocked, initializationError, recovering, onRecover, onWelcome }) {
+function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked, initializationError, recovering, onRecover, onWelcome }) {
   const chat = useChatSession(session, revision, blocked);
   const busy = chat.submitting || chat.turnPending || chat.status === 'running';
   const welcome = chat.welcome || session.welcome;
   const welcomeBlocked = ['pending', 'unknown'].includes(welcome?.status);
+  // Streaming bubbles are skipped, so SSE deltas never change the derived preview; it advances
+  // only when a message is confirmed (history/timeline load, send.accepted, complete, cancel final).
+  const preview = previewFromMessages(chat.messages, welcome?.status === 'sent' ? welcome.messageId : null);
   useEffect(() => { if (chat.welcome) onWelcome(bot.id, session.id, chat.welcome, revision); }, [bot.id, session.id, chat.welcome, revision, onWelcome]);
   useEffect(() => { onBusy(session.id, busy || chat.canceling); }, [session.id, busy, chat.canceling, onBusy]);
+  useEffect(() => { onPreview(bot.id, preview); }, [bot.id, preview, onPreview]);
   useEffect(() => { if (chat.error) onError(chat.error, revision); }, [chat.error, revision, onError]);
   const connection = { loading: '正在读取历史', syncing: '正在同步会话状态', ready: '云端已连接', reconnecting: '连接中断，正在重新同步', error: '连接不可用' }[chat.connection];
   return <><div className="dsb-head"><div className="bt-head"><div className="bt-pill"><BotAvatar avatar={bot.avatar} size={24} label={`${bot.name}头像`} /><span className="bt-pill-name">{bot.name}</span></div></div></div>
@@ -60,6 +65,8 @@ export default function App() {
   const [configBusy, setConfigBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [bots, setBots] = useState([]);
+  const [previews, setPreviews] = useState({});
+  const [selectedPreview, setSelectedPreview] = useState(null);
   const [nextPage, setNextPage] = useState(null);
   const [listError, setListError] = useState(null);
   const [listLoading, setListLoading] = useState(false);
@@ -104,7 +111,7 @@ export default function App() {
   const select = useCallback(bot => {
     if (bot && selectedRef.current?.id === bot.id) return;
     sessionController.current?.abort(); sessionEpoch.current++;
-    selectedRef.current = bot; sessionRef.current = null; sessionGuard.current = false; setSessionStarting(false); setSelected(bot); setSession(null); setSessionError(null); setActiveBusy(false); setSessionStale(false); setSessionCache(null);
+    selectedRef.current = bot; sessionRef.current = null; sessionGuard.current = false; setSessionStarting(false); setSelected(bot); setSession(null); setSessionError(null); setActiveBusy(false); setSessionStale(false); setSessionCache(null); setSelectedPreview(null);
   }, []);
   const activate = useCallback(value => {
     const previous = configRef.current;
@@ -113,7 +120,7 @@ export default function App() {
       return;
     }
     listController.current?.abort(); sessionController.current?.abort(); listEpoch.current++; sessionEpoch.current++;
-    configRef.current = value; setConfig(value); setBots([]); setNextPage(null); select(null);
+    configRef.current = value; setConfig(value); setBots([]); setPreviews({}); setNextPage(null); select(null);
     setShowCreate(false); setDeleting(null); setDeletePendingId(null); setBlockedIds([]); setListError(null); setListCache(null);
     initializationsRef.current = {}; setInitializations({});
   }, [select]);
@@ -163,7 +170,7 @@ export default function App() {
     setListLoading(true); setListError(null);
     apiRequest('/api/bots', { revision, signal: controller.signal }).then(page => {
       if (epoch !== listEpoch.current || controller.signal.aborted || configRef.current?.revision !== revision) return;
-      setBots(before => mergeBots(page.items, before.filter(bot => metadataBlockedIdsRef.current.includes(bot.id)))); setNextPage(page.nextPage); setListCache(page.cache || null);
+      setBots(before => mergeBots(page.items, before.filter(bot => metadataBlockedIdsRef.current.includes(bot.id)))); setPreviews(page.previews || {}); setNextPage(page.nextPage); setListCache(page.cache || null);
       if (page.cache?.stale) setListError({ message: '显示离线缓存，请恢复网络后刷新' });
     }).catch(error => {
       if (epoch === listEpoch.current && !controller.signal.aborted) { setListError(error); businessError(error, revision); }
@@ -251,7 +258,7 @@ export default function App() {
     setListLoading(true);
     try {
       const page = await apiRequest(`/api/bots?page=${encodeURIComponent(nextPage)}`, { revision });
-      if (alive.current && epoch === listEpoch.current && configRef.current?.revision === revision) { setBots(before => mergeBots(mergeBots(before, page.items), before.filter(bot => metadataBlockedIdsRef.current.includes(bot.id)))); setNextPage(page.nextPage); setListCache(page.cache || null); }
+      if (alive.current && epoch === listEpoch.current && configRef.current?.revision === revision) { setBots(before => mergeBots(mergeBots(before, page.items), before.filter(bot => metadataBlockedIdsRef.current.includes(bot.id)))); setPreviews(before => ({ ...before, ...(page.previews || {}) })); setNextPage(page.nextPage); setListCache(page.cache || null); }
     } catch (error) { if (epoch === listEpoch.current) { setListError(error); businessError(error, revision); } }
     finally { if (epoch === listEpoch.current) setListLoading(false); }
   };
@@ -296,6 +303,7 @@ export default function App() {
     if (!alive.current || configRef.current?.revision !== revision) return;
     listEpoch.current++; listController.current?.abort(); setListLoading(false);
     setBots(before => mergeBots(page.items, before.filter(bot => metadataBlockedIdsRef.current.includes(bot.id))));
+    setPreviews(page.previews || {});
     setNextPage(page.nextPage); setListCache(page.cache || null);
     setListError(page.cache?.stale ? { message: '显示离线缓存，请恢复网络后刷新' } : null);
   };
@@ -361,14 +369,15 @@ export default function App() {
   metadataBlockedIdsRef.current = [...blockedIds, ...grouping.movingIds, ...renaming.pendingIds];
   const groups = [...new Map(bots.filter(bot => bot.group).map(bot => [bot.group.id, bot.group])).values()];
   const busyChanged = useCallback((sessionId, busy) => { setActiveBusy(busy); }, []);
+  const previewChanged = useCallback((botId, text) => { setSelectedPreview(text ? { botId, text } : null); }, []);
   const modal = !config?.configured || showConfig || showCreate || deleting || grouping.moving;
 
   if (!config) return <div className="qb-boot" role="status">正在检查并自动恢复连接…</div>;
   return <><main className="dsb-frame" data-rail={collapsed || undefined} inert={modal ? true : undefined}>
-    {config.configured && <BotSidebar key={config.revision} bots={bots} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
+    {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
     <section className="dsb-main" aria-label="聊天区域">{environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
-        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} />
+        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} />
         : initializations[selected.id] || selected.welcomeEnabled ? <div className="qb-session-start"><BotAvatar avatar={selected.avatar} size={72} /><h2>{selected.name}</h2><WelcomeRecovery status="pending" error={initializations[selected.id]?.error || sessionError || { message: '尚未建立欢迎会话', retryable: true }} busy={sessionStarting || sessionLoading} blocked={sessionStale || !!environmentError || blockedIds.includes(selected.id) || deleting?.id === selected.id} onRecover={recoverInitialization} /></div>
         : <SessionStart bot={selected} loading={sessionLoading} starting={sessionStarting} error={sessionError} onStart={startSession} onRetry={() => setSessionRefresh(value => value + 1)} cache={sessionCache} stale={sessionStale || !!environmentError} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} />
         : <div className="qb-welcome"><img className="qb-welcome-logo" src={brandIconUrl} alt="" width={72} height={72} /><h1>QoderBot</h1><p>Just for fun</p>{config.configured && <button type="button" className="qb-primary" onClick={() => setShowCreate(true)}>创建一个 Bot</button>}</div>}

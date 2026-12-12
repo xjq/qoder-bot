@@ -62,9 +62,11 @@ export function previewText(text) {
 export function botPreviews(store, bots) {
   const previews = {};
   for (const bot of bots) {
+    // Same welcome filtering as the merged timeline: hidden guidance messages and sessions
+    // whose welcome is still pending/unknown never enter previews (contract v13).
     const messages = [...store.sessions.values()]
-      .filter((session) => session.botId === bot.id)
-      .flatMap((session) => store.history.get(session.id) ?? [])
+      .filter((session) => session.botId === bot.id && !['pending', 'unknown'].includes(session.welcome?.status))
+      .flatMap((session) => (store.history.get(session.id) ?? []).filter((message) => !store.hiddenMessageIds.has(message.id)))
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     for (let index = messages.length - 1; index >= 0; index--) {
       const preview = previewText(messages[index].text);

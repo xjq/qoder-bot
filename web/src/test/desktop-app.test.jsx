@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -90,7 +90,7 @@ it('真实界面通过preload和受限IPC完成配置、历史、两轮聊天与
     for (const text of ['第一轮', '第二轮']) {
       await userEvent.type(composer, text);
       await userEvent.click(screen.getByRole('button', { name: '发送' }));
-      expect(await screen.findByText(`桌面回复：${text}`)).toBeInTheDocument();
+      expect(await within(screen.getByRole('log', { name: '聊天消息' })).findByText(`桌面回复：${text}`)).toBeInTheDocument();
       await waitFor(() => expect(composer).not.toBeDisabled());
     }
     await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
