@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-package-${{ github.ref }}
+  group: windows-package-${{ inputs.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

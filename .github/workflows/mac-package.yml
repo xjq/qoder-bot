@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mac-package-${{ github.ref }}
+  group: mac-package-${{ inputs.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

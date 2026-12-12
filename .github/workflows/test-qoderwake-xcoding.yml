@@ -38,10 +38,6 @@ permissions:
   pull-requests: read
   checks: read
 
-concurrency:
-  group: test-qoderwake-xcoding-${{ github.event.workflow_run.head_sha || github.event.issue.number || inputs.pr_number || inputs.issue_number || github.run_id }}
-  cancel-in-progress: false
-
 jobs:
   invoke:
     name: Invoke QoderWake (xcoding) automation for pull request testing
@@ -55,6 +51,9 @@ jobs:
        github.event.workflow_run.conclusion == 'success' &&
        !startsWith(github.event.workflow_run.head_branch, 'docs/archive-') &&
        !startsWith(github.event.workflow_run.head_branch, 'chore/archive-'))
+    concurrency:
+      group: test-qoderwake-xcoding-${{ github.event.workflow_run.head_sha || github.event.issue.number || inputs.pr_number || inputs.issue_number || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
