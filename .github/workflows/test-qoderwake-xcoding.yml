@@ -324,7 +324,7 @@ jobs:
       cancel-in-progress: false
     uses: ./.github/workflows/_qoderwake-invoke.yml
     with:
-      endpoint: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_HR6O6OKXUSH342SJOLPMEISBGCU7C7H4
+      endpoint: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_RKRQGTKFYYMMKFQDPA4ZLYS6OOEZQY4G
       payloads_json: ${{ needs.resolve.outputs.payloads_json }}
       phase: test
     secrets:
