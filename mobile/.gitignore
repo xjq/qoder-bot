@@ -3,8 +3,10 @@ node_modules/
 coverage/
 dist/
 build/
-android/
-ios/
+# Anchor to the mobile root: only the prebuild-generated app projects are ignored.
+# Local Expo module native source (modules/*/android, modules/*/ios) must be tracked.
+/android/
+/ios/
 *.tsbuildinfo
 npm-debug.log*
 .env

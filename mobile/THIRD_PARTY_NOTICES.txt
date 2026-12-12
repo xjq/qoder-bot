@@ -28,7 +28,9 @@ No affiliation or endorsement is implied.
 Installed runtime libraries retain their package licenses:
 Expo (MIT, 650 Industries), React and React Native (MIT, Meta Platforms),
 react-native-svg (MIT, contributors), react-native-safe-area-context
-(MIT, contributors). Copies of direct runtime licenses are under licenses/.
+(MIT, contributors), expo-file-system (MIT, 650 Industries),
+expo-application (MIT, 650 Industries), expo-intent-launcher
+(MIT, 650 Industries). Copies of direct runtime licenses are under licenses/.
 Transitive dependencies retain their licenses in their npm packages.
 This package provides visual components only: no application entry, network
 transport, backend, device pairing, Relay, or production mock is included.

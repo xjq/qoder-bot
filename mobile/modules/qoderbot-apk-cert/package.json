@@ -1,0 +1,7 @@
+{
+  "name": "qoderbot-apk-cert",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Android-only Expo module: SHA-256 fingerprint of a downloaded APK's signing certificate (D407).",
+  "main": "index.ts"
+}
