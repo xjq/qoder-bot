@@ -33,6 +33,6 @@
 ## 未验证面与剩余范围
 
 - mac 真机：universal zip 真实构建产物安装、原生菜单/Dock/窗口渲染、Keychain、Gatekeeper 提示、Squirrel 覆盖升级（需签名）——无 macOS 环境，未执行。
-- CI macos runner 首次实跑待发布 tag 触发（v0.1.2 发布运行将提供首个真实 mac-assets 构建证据，见发布记录补记）。
+- CI macos runner 首次实跑已完成：v0.1.2 发布 run [48968579917](https://github.com/xjq/qoder-bot/actions/runs/48968579917)（2026-12-12）mac-assets job success——universal zip 真实构建（`QoderBot-0.1.2-mac.zip`，217022907 字节）、`latest-mac.yml verified: version=0.1.2 path=QoderBot-0.1.2-mac.zip sha512 OK`、签名按设计跳过（日志如实记录 `skipped macOS application code signing`，0 identities）；publish mac 段下载/复核/上传/读回通过，资产匿名下载 HTTP 200。
 - 剩余里程碑：M-A mac 真机构建取证、M-B 真机 GUI 验收、M-C 签名公证（需证书授权）、M-D 覆盖升级烟测、mac 版包内集成测试；对应候选 plan [D301](../plans/deployment/2026-12-05-D301-macos-build.md)/[D302](../plans/deployment/2026-12-05-D302-macos-signing.md)/[D303](../plans/deployment/2026-12-05-D303-macos-native-smoke.md) 保留。
 - Windows 真机 GUI 未重验（win32 合成路径逐字不变，残余风险低）。

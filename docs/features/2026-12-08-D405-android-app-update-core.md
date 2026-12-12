@@ -34,12 +34,12 @@ Android 应用内更新编排的**纯逻辑核心**（零新增依赖、零原�
 
 ## 未验证面与剩余范围
 
-- 里程碑 A 正式签名身份、里程碑 B 同签名覆盖升级烟测：未交付，D406 接续（A 实施已随 PR #31 合入，CI 真实运行取证与 B 授权仍待补，见 D406 plan 状态）。
-- 里程碑 C 原生适配真实实现（逐跳 guard、流式 SHA-256、PackageManager 证书读取、FileProvider 安装）、UI 接线、真机矩阵与真实 GitHub Releases 源全链路：未交付，D407 接续；真实源依赖 D002 Android 资产段。
+- 里程碑 A 正式签名身份、里程碑 B 同签名覆盖升级烟测：A 实施已随 PR #31 合入，A 级 CI 真实运行证据由 v0.1.2 android-assets 段（同构签名序列）提供；B 专用设备授权仍待补，见 D406 plan 状态。
+- 里程碑 C 原生适配真实实现与 UI 接线：已随 D407（PR #36，2026-12-12）合入；真机 mechanics 矩阵与真实 GitHub Releases 源全链路仍待真机执行。真实更新源已随 v0.1.2 发布首次可达（[D002 归档](./2026-12-12-D002-release-android-assets.md)）。
 - 待确认项 5（UI 入口）/6（大文件哈希真机评估）/7（versionCode 策略）/8（新增依赖选型）归 D407 评审。
 - 本切片为纯逻辑合成证据，不构成 Android 真机验收，也不代表应用内更新对用户可用。
 
 ## 关联
 
 - [Issue #11](https://github.com/xjq/qoder-bot/issues/11) · [PR #20](https://github.com/xjq/qoder-bot/pull/20) · [D001 发布流水线](./2026-12-05-D001-github-release-feed.md)
-- 接续候选：[D406](../plans/deployment/2026-12-07-D406-android-release-signing.md) · [D407](../plans/deployment/2026-12-07-D407-android-update-native-ui.md) · [D002](../plans/deployment/2026-12-07-D002-release-android-assets.md)
+- 接续候选：[D406](../plans/deployment/2026-12-07-D406-android-release-signing.md) · [D407](../plans/deployment/2026-12-07-D407-android-update-native-ui.md) · [D002 归档](./2026-12-12-D002-release-android-assets.md)

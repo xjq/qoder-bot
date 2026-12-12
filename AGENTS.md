@@ -155,13 +155,14 @@ qoder-bot/
 | 本地运行与 Docker | 代理、SSE、server-only 缓存卷及部署验收 | [2026-11-29-local-docker.md](docs/features/2026-11-29-local-docker.md) |
 | Managed Deployment 能力证据 | Custom Tool 对话创建、cron 生命周期、归档删除、Run+Session 执行状态及实测限制；产品接入见下行 C018 归档记录 | [2026-12-05-managed-deployment-capability.md](docs/features/2026-12-05-managed-deployment-capability.md) |
 | Managed Deployment 定时任务共享核心 | C018 已交付并合入 master：Custom Tool 结构化创建、读取/修改/启停/归档、本地防重与未知核对；五端 UI（C141–C145/U141–U145）与执行记录（A141–A145）仍为候选 | [2026-12-05-routine-lifecycle-core.md](docs/features/2026-12-05-routine-lifecycle-core.md) |
-| GitHub Release 发布流水线 | D001 已交付并合入 master：推送合规 v* tag 自动构建 Windows 资产并发布 Release（含 latest.yml 更新 feed）；Android 资产段 D002 已合入（PR #32，首次真实发布运行取证随 v0.1.2），mac 资产段已合入（#25/PR #44，未签名 universal zip）；Windows 应用内更新已合入（D204，真实源升级验收待补），Android 应用内更新 D407 已合入（PR #36，真机验收待补） | [2026-12-05-D001-github-release-feed.md](docs/features/2026-12-05-D001-github-release-feed.md) |
+| GitHub Release 发布流水线 | D001 已交付并合入 master：推送合规 v* tag 自动构建 Windows 资产并发布 Release（含 latest.yml 更新 feed）；Android 资产段 D002 已交付归档（PR #32，v0.1.2 真实运行取证通过），mac 资产段已合入（#25/PR #44，未签名 universal zip，v0.1.2 首次实跑）；Windows 应用内更新已合入（D204，真实源升级验收待补），Android 应用内更新 D407 已合入（PR #36，真机验收待补） | [2026-12-05-D001-github-release-feed.md](docs/features/2026-12-05-D001-github-release-feed.md) |
 | 最老会话连接与合并时间线 | C019 已交付并合入 master（#29/PR #30）：最老可用复用 + Bot 级合并时间线，契约 v12；Web 真实浏览器与契约 QA 通过，Windows/macOS/Android/iOS 真机验收未执行 | [2026-12-08-C019-oldest-session-merged-timeline.md](docs/features/2026-12-08-C019-oldest-session-merged-timeline.md) |
 | Android 应用内更新纯逻辑核心 | D405 里程碑 C 先行切片已交付并合入 master（#11/PR #20）：更新编排状态机与 sha256+证书 pin 纯逻辑；原生适配与 UI D407 已合入（PR #36，真机 mechanics 与真实源全链路验收待补），Android 资产段 D002 已合入（PR #32），正式签名取证 D406 里程碑 B 仍待验收 | [2026-12-08-D405-android-app-update-core.md](docs/features/2026-12-08-D405-android-app-update-core.md) |
 | Bot 最近消息预览共享核心 | C020 已交付并合入 master（#37/PR #43）：列表级 previews 映射、首句 ≤100 码点、契约 v13、零新增云调用；各端展示待 U173–U175，真实云联调未验 | [2026-12-12-C020-bot-last-message-preview-core.md](docs/features/2026-12-12-C020-bot-last-message-preview-core.md) |
 | 欢迎页品牌图标与标语 | U171 已交付并合入 master（#33/PR #35）：Web 欢迎空态品牌图标 + Just for fun 标语；Web 真实浏览器 QA 通过，桌面真实窗口验收待补 | [2026-12-12-U171-welcome-brand-icon-web.md](docs/features/2026-12-12-U171-welcome-brand-icon-web.md) |
 | 侧栏滚动条自动隐藏 | U172 已交付并合入 master（#34/PR #41）：静止隐藏、滚动显示、零布局位移；Chromium-only（Firefox 静止仍显为已知限制），桌面真实窗口验收待补 | [2026-12-12-U172-sidebar-autohide-scrollbar-web.md](docs/features/2026-12-12-U172-sidebar-autohide-scrollbar-web.md) |
 | macOS 桌面端平台无关切片 | Issue #25 切片已交付并合入 master（PR #44）：mac 原生菜单、更新通道放开、universal zip 发布资产段（未签名）；mac 真机构建/GUI/签名公证待 D301–D303 | [2026-12-12-issue25-macos-platform-independent-slice.md](docs/features/2026-12-12-issue25-macos-platform-independent-slice.md) |
+| Release 流水线 Android 资产段 | D002 已交付并合入 master（#28/PR #32）：正式签名 APK + android-update.json 冻结清单 + 验签/指纹/递增门禁；v0.1.2 真实 CI 运行取证通过并归档，D407 真机全链路验收待补 | [2026-12-12-D002-release-android-assets.md](docs/features/2026-12-12-D002-release-android-assets.md) |
 
 ## 参考依据
 

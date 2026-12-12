@@ -2,6 +2,42 @@
 
 本文件记录 QoderBot 每个正式版本的用户向变更。每次发版（推送 `v*` tag 发布 GitHub Release）时同步更新本文件，条目与对应 Release 正文保持一致。
 
+## [0.1.2] - 2026-12-12
+
+本版本带来 Android 应用内更新入口、首个 macOS 安装包，以及欢迎页与侧栏的视觉更新。
+
+**✨ 新功能**
+
+- **Android 应用内更新**
+Android 客户端设置页新增「应用更新」区：从官方 GitHub Releases 检查新版本，下载后经 sha256 与正式签名证书双重校验，双重确认后交接系统安装器；任一环节失败都会保留当前应用与用户数据，不会静默安装（#27）。
+- **macOS 客户端安装包首次提供**
+universal zip（Apple Silicon 与 Intel 通用），含原生应用菜单与 Cmd 快捷键、应用内更新通道；未签名未公证，首次打开需右键 → 打开绕过 Gatekeeper 提示（#25）。
+- **欢迎页品牌图标与标语**
+未选择 Bot 时，欢迎页标题上方展示产品图标，副标题改为「Just for fun」（#33）。
+- **侧栏滚动条自动隐藏**
+Bot 列表滚动条静止时隐藏、滚动时显示、停止后短暂余量淡出；零布局位移，隐藏态仍可直接拖拽滚动（#34）。
+- **Bot 列表最近消息预览（数据层）**
+共享核心现在为每个 Bot 计算最近一条消息的首句预览（≤100 字符，不新增云端请求）；各端列表的展示将在后续版本提供（#37）。
+
+**📦 发布与更新**
+
+- 发布流水线新增 Android 正式签名 APK 资产与 `android-update.json` 更新清单（#28）：v1/v2/v3 验签 + 正式证书指纹断言、versionCode 严格递增门禁，测试签名包永不进入发布链。
+- 发布流水线新增 macOS 资产段：universal zip + `latest-mac.yml` 更新源（#25）。
+- 本版本是首个同时提供 Windows、Android、macOS 三端资产的 Release。
+- Windows 安装包与更新源（`latest.yml`）继续自动构建发布，产物经版本与 sha512 双重校验。
+
+**⚠️ 已知限制**
+
+- Windows 安装包未代码签名，首次运行或更新安装可能触发 SmartScreen 安全提示，属预期行为。
+- macOS 包未签名未公证，Gatekeeper 提示属预期；应用内覆盖升级需签名后才可用，当前升级请手动下载新 zip。macOS 真机 GUI 验收尚未完成。
+- Android 应用内更新的真机全链路验收（覆盖安装、冷启动恢复等）尚未完成，本版本 Release 是其首个正式更新源；此前安装测试签名包的设备与正式包签名不同，无法覆盖升级，需卸载后重装（卸载会清除本地数据）。
+- Bot 列表最近消息预览的各端界面展示尚未接入（数据层已就绪）。
+- Firefox 下侧栏滚动条静止时仍显示（本期为 Chromium-only 设计）。
+- 桌面端图片消息仍以占位卡片展示，真图渲染在后续版本提供。
+- 多会话合并历史的 Windows/macOS/Android/iOS 真机验收尚未完成。
+
+**资产清单**：Windows NSIS 安装包（`.exe`）、`.exe.blockmap`、`latest.yml`；Android 正式签名 APK（`QoderBot-Android-0.1.2.apk`）、`android-update.json`；macOS universal zip（`QoderBot-0.1.2-mac.zip`）、`latest-mac.yml`。
+
 ## [0.1.1] - 2026-12-08
 
 本版本带来多会话合并历史与 Windows 应用内更新。
@@ -69,5 +105,6 @@ SSE 增量输出、断线自动补齐、随时打断当前轮并在同会话继�
 
 **资产清单**：Windows NSIS 安装包（`.exe`）、`.exe.blockmap`、`latest.yml`（更新源元数据）。
 
+[0.1.2]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.2
 [0.1.1]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.1
 [0.1.0]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.0
