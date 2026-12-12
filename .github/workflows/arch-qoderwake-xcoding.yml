@@ -1,12 +1,14 @@
 name: arch-qoderwake-xcoding
 
 # 架构设计阶段触发器：调用 QoderWake（xcoding）架构设计自动化。
-#   1) 新 Issue 被提交          -> issues.opened
-#   2) Issue 状态被改成 Backlog -> issues.status_changed 且新状态 category=backlog（含 name=Backlog 兜底）
+#   1) 新 Issue 被提交                -> issues.opened（若初始状态已为非 Backlog 则前置跳过）
+#   2) 已有状态的 Issue 被改回 Backlog -> issues.status_changed 且 changes.status.from != null、
+#                                        新状态 category=backlog（含 name=Backlog 兜底）
+#      （新建 Issue 时 GitHub 隐式发出的 null -> Backlog status_changed 由 from != null 过滤，避免与 opened 双重触发）
 # 其余状态流转（Todo / In progress / In review / Done / Not planned / Duplicate）与 PR 事件均不触发。
 # 载荷只带 Issue 编号（加 repository 与 event 供路由），正文、标签等由自动化自行按编号拉取。
-# Issue 状态是 GitHub public preview 能力且 REST 载荷不含 status：job 内用 GraphQL 复核当前状态与门禁标签，
-#   已继续流转（如紧接着改成 Todo）、带有 needs-confirmation 门禁标签、或新建 Issue 伴随的初始 Backlog 变更时跳过调用。
+# Issue 状态是 GitHub public preview 能力：job 内用 GraphQL 实时复核开放态、当前规划状态与门禁标签，
+#   无论 opened 还是 status_changed，只要已非 OPEN、非 Backlog（如秒改 Todo/关闭）或带有 needs-confirmation 标签即跳过调用。
 # 与 deploy-qoderwake-xcoding.yml 同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
 
 on:
@@ -24,18 +26,21 @@ permissions:
   contents: read
   issues: read
 
-concurrency:
-  group: arch-qoderwake-xcoding-${{ github.event.issue.number || inputs.issue_number || github.run_id }}
-  cancel-in-progress: false
-
 jobs:
   invoke:
     name: Invoke QoderWake (xcoding) automation for issue design
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.action == 'opened' ||
+      (github.event.action == 'opened' &&
+       (github.event.issue.status == null ||
+        github.event.issue.status.category == 'backlog' ||
+        github.event.issue.status.name == 'Backlog')) ||
       (github.event.action == 'status_changed' &&
+       github.event.changes.status.from != null &&
        (github.event.status.category == 'backlog' || github.event.status.name == 'Backlog'))
+    concurrency:
+      group: arch-qoderwake-xcoding-${{ github.event.issue.number || inputs.issue_number || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -55,12 +60,26 @@ jobs:
           owner="${REPOSITORY%%/*}"
           name="${REPOSITORY##*/}"
 
+          graphql_with_retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if gh api graphql "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "::warning::gh api graphql failed (attempt $attempt/3), retrying in 2s..." >&2
+                sleep 2
+              fi
+            done
+            return 1
+          }
+
           if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
             event='manual.dispatch'
             number="${INPUT_ISSUE_NUMBER:-}"
             if [ -z "$number" ]; then
               # 未指定编号时取最新创建的开放且不带 needs-confirmation 标签的 Issue，显式排序不依赖返回顺序
-              number=$(gh api graphql \
+              number=$(graphql_with_retry \
                 -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:CREATED_AT,direction:DESC}){ nodes { number labels(first:20) { nodes { name } } } } } }' \
                 -f owner="$owner" -f name="$name" \
                 --jq '[.data.repository.issues.nodes[] | select(([.labels.nodes[].name] | index("needs-confirmation")) == null)][0].number // "none"')
@@ -76,17 +95,39 @@ jobs:
             exit 1
           fi
 
-          # 复核用：Issue 存在性、开放状态、当前规划状态、创建时间、门禁标签与标题（标题只进日志，不进载荷）
-          gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state createdAt status { name category { key } } labels(first:20) { nodes { name } } } } }' \
-            -f owner="$owner" -f name="$name" -F number="$number" \
-            --jq '.data.repository.issue | {number, title, state, createdAt, status: (.status.name // ""), category: (.status.category.key // ""), has_needs_confirmation: (([.labels.nodes[].name] | index("needs-confirmation")) != null)}' \
-            > /tmp/arch-issue.json
-          current_state=$(jq -r '.state' /tmp/arch-issue.json)
-          current_status=$(jq -r '.status' /tmp/arch-issue.json)
-          current_category=$(jq -r '.category' /tmp/arch-issue.json)
-          created_at=$(jq -r '.createdAt' /tmp/arch-issue.json)
-          has_needs_confirmation=$(jq -r '.has_needs_confirmation' /tmp/arch-issue.json)
-          echo "issue #${number} $(jq -r '.title' /tmp/arch-issue.json) — state: ${current_state:-<none>}, status: ${current_status:-<none>} (${current_category:-<none>}), needs-confirmation: ${has_needs_confirmation}"
+          fetch_issue_state() {
+            graphql_with_retry -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ planningStatuses(first:1){ totalCount } issue(number:$number){ number title state status { name category { key } } labels(first:20) { nodes { name } } } } }' \
+              -f owner="$owner" -f name="$name" -F number="$number" \
+              --jq '{planning_status_count: (.data.repository.planningStatuses.totalCount // 0), issue: (.data.repository.issue | if . == null then null else {number, title, state, status: (.status.name // ""), category: (.status.category.key // ""), has_needs_confirmation: (([.labels.nodes[].name] | index("needs-confirmation")) != null)} end)}' \
+              > /tmp/arch-issue.json
+          }
+
+          # 复核用：Issue 存在性、开放状态、当前规划状态、门禁标签与标题（标题只进日志，不进载荷）
+          fetch_issue_state
+          if [ "$(jq -r '.issue == null' /tmp/arch-issue.json)" = 'true' ]; then
+            echo "::error::Issue #$number not found in $REPOSITORY"
+            exit 1
+          fi
+
+          planning_status_count=$(jq -r '.planning_status_count' /tmp/arch-issue.json)
+          current_state=$(jq -r '.issue.state' /tmp/arch-issue.json)
+          current_status=$(jq -r '.issue.status' /tmp/arch-issue.json)
+          current_category=$(jq -r '.issue.category' /tmp/arch-issue.json)
+          has_needs_confirmation=$(jq -r '.issue.has_needs_confirmation' /tmp/arch-issue.json)
+
+          # opened 瞬间若仓库已启用规划状态但默认 Backlog 尚未落库，短暂等待后重查一次
+          if [ "$event" = 'issues.opened' ] && [ "$current_state" = 'OPEN' ] \
+            && [ -z "$current_status" ] && [ "$planning_status_count" -gt 0 ]; then
+            echo "::notice::Issue #$number status is empty right after open; re-checking in 2s"
+            sleep 2
+            fetch_issue_state
+            current_state=$(jq -r '.issue.state' /tmp/arch-issue.json)
+            current_status=$(jq -r '.issue.status' /tmp/arch-issue.json)
+            current_category=$(jq -r '.issue.category' /tmp/arch-issue.json)
+            has_needs_confirmation=$(jq -r '.issue.has_needs_confirmation' /tmp/arch-issue.json)
+          fi
+
+          echo "issue #${number} $(jq -r '.issue.title' /tmp/arch-issue.json) — state: ${current_state:-<none>}, status: ${current_status:-<none>} (${current_category:-<none>}), needs-confirmation: ${has_needs_confirmation}"
 
           if [ "$current_state" != 'OPEN' ]; then
             echo "::notice::Issue #$number is not OPEN (state=$current_state), skipping invocation"
@@ -102,24 +143,16 @@ jobs:
             exit 0
           fi
 
-          if [ "$event" = 'issues.status_changed' ] && [ -n "$created_at" ]; then
-            now_epoch=$(date -u +%s)
-            created_epoch=$(date -u -d "$created_at" +%s)
-            age_seconds=$(( now_epoch - created_epoch ))
-            if [ "$age_seconds" -lt 30 ]; then
-              echo "::notice::Issue #$number was created ${age_seconds}s ago; skipping initial Backlog status_changed (handled by issues.opened)"
+          if [ "$event" != 'manual.dispatch' ] \
+            && [ "$current_category" != 'backlog' ] && [ "$current_status" != 'Backlog' ]; then
+            if [ "$event" = 'issues.opened' ] && [ -z "$current_status" ] && [ "$planning_status_count" -eq 0 ]; then
+              echo "::notice::Repository has no planningStatuses configured; allowing issues.opened with empty status"
+            else
+              echo "::notice::Issue #$number is not in Backlog (status=${current_status:-<none>}/${current_category:-<none>}), skipping invocation"
               echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
-              echo "skipped: issue #$number initial status_changed (${age_seconds}s after open)" >> "$GITHUB_STEP_SUMMARY"
+              echo "skipped: issue #$number status=${current_status:-<none>}" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-          fi
-
-          if [ "$event" = 'issues.status_changed' ] \
-            && [ "$current_category" != 'backlog' ] && [ "$current_status" != 'Backlog' ]; then
-            echo "::notice::Issue #$number is no longer in Backlog (status=$current_status/$current_category), skipping invocation"
-            echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
-            echo "skipped: issue #$number status=$current_status" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
           fi
 
           jq -n --arg repository "$REPOSITORY" --arg event "$event" --argjson number "$number" \

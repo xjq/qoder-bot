@@ -8,7 +8,7 @@ name: coding-qoderwake-xcoding
 #   In progress / In review / Done / Not planned / Duplicate 不走这里。
 # 载荷只带编号（Issue 触发带 issue_number；PR 评论触发带 pr_number 及从 Closes #<N> 解析的 issue_number），
 #   设计与评论内容由自动化自行按编号拉取。
-# Issue 状态是 GitHub public preview 能力且 REST 载荷不含 status：job 内用 GraphQL 复核当前状态与门禁标签，
+# Issue 状态是 GitHub public preview 能力：job 内用 GraphQL 实时复核当前状态与门禁标签，
 #   已继续流转（如紧接着改成 In progress）、非开放态或仍带 needs-confirmation 标签时跳过调用，避免重复或未确认起工。
 # 与 arch/deploy 工作流同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
 
@@ -37,10 +37,6 @@ permissions:
   issues: read
   pull-requests: read
 
-concurrency:
-  group: coding-qoderwake-xcoding-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number || inputs.issue_number || github.run_id }}
-  cancel-in-progress: false
-
 jobs:
   invoke:
     name: Invoke QoderWake (xcoding) automation for issue coding
@@ -57,6 +53,9 @@ jobs:
        github.event.pull_request.state == 'open' &&
        github.event.review.state != 'approved' &&
        !contains(github.event.review.body || '', 'Co-authored-by: qoder-bot-agent'))
+    concurrency:
+      group: coding-qoderwake-xcoding-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number || inputs.issue_number || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -79,6 +78,20 @@ jobs:
           set -euo pipefail
           owner="${REPOSITORY%%/*}"
           name="${REPOSITORY##*/}"
+
+          graphql_with_retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if gh api graphql "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "::warning::gh api graphql failed (attempt $attempt/3), retrying in 2s..." >&2
+                sleep 2
+              fi
+            done
+            return 1
+          }
 
           mode='issue'
           if [ "$EVENT_NAME" = 'issue_comment' ] || [ "$EVENT_NAME" = 'pull_request_review' ]; then
@@ -158,7 +171,7 @@ jobs:
             number="${INPUT_ISSUE_NUMBER:-}"
             if [ -z "$number" ]; then
               # 未指定编号时取最新进入 Todo 且不带 needs-confirmation 门禁标签的开放 Issue（按更新时间倒序）
-              number=$(gh api graphql \
+              number=$(graphql_with_retry \
                 -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){ nodes { number status { category { key } } labels(first:20) { nodes { name } } } } } }' \
                 -f owner="$owner" -f name="$name" \
                 --jq '[.data.repository.issues.nodes[] | select(.status.category.key == "planned" and (([.labels.nodes[].name] | index("needs-confirmation")) == null))][0].number // "none"')
@@ -175,10 +188,14 @@ jobs:
           fi
 
           # 复核用：Issue 存在性、开放状态、当前规划状态、门禁标签与标题（标题只进日志，不进载荷）
-          gh api graphql -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state status { name category { key } } labels(first:20) { nodes { name } } } } }' \
+          graphql_with_retry -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state status { name category { key } } labels(first:20) { nodes { name } } } } }' \
             -f owner="$owner" -f name="$name" -F number="$number" \
-            --jq '.data.repository.issue | {number, title, state, status: (.status.name // ""), category: (.status.category.key // ""), has_needs_confirmation: (([.labels.nodes[].name] | index("needs-confirmation")) != null)}' \
+            --jq '.data.repository.issue | if . == null then null else {number, title, state, status: (.status.name // ""), category: (.status.category.key // ""), has_needs_confirmation: (([.labels.nodes[].name] | index("needs-confirmation")) != null)} end' \
             > /tmp/coding-issue.json
+          if [ "$(jq -r '. == null' /tmp/coding-issue.json)" = 'true' ]; then
+            echo "::error::Issue #$number not found in $REPOSITORY"
+            exit 1
+          fi
           current_state=$(jq -r '.state' /tmp/coding-issue.json)
           current_status=$(jq -r '.status' /tmp/coding-issue.json)
           current_category=$(jq -r '.category' /tmp/coding-issue.json)
