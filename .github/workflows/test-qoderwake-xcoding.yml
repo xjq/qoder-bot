@@ -1,43 +1,62 @@
 name: test-qoderwake-xcoding
 
-# PR 提测触发器：调用 QoderWake（xcoding）测试自动化。
-#   有 PR 被提交要求合并或已有开放 PR 推送新提交 -> pull_request.opened（非 draft）/ ready_for_review（draft 转正式）/ reopened / synchronize
-#   其余事件均不触发：draft 首次提交不算“要求合并”，closed（合入部署）归
-#   deploy-qoderwake-xcoding.yml，Issue 事件与 PR 评论修改归 arch/coding 工作流。
-# 载荷只带 PR 编号（加 repository 与 event 供路由），标题、分支、diff 由自动化自行按编号拉取。
-# 不限制 base 分支：任何 base 的 PR 提交都会触发，便于在功能分支间联调。
+# 测试阶段触发器：调用 QoderWake（xcoding）测试自动化。
+#   1) 首次提测（对齐 AGENTS.md 测试第 1 条）-> issues.status_changed 且新状态 name="In review"
+#      （注意：In review 与 In progress 的 category 同为 started，严禁按 category 兜底）
+#      job 内用 GraphQL 复核 Issue 仍为 OPEN 且处于 In review，并解析其关联的 OPEN、非 draft、base=master 的 PR。
+#   2) 修补提交 / 重开 PR 重测 -> pull_request.synchronize / reopened 且非 draft、base=master
+#      job 内用 GraphQL 复核该 PR 的 closingIssuesReferences 中至少存在一个 OPEN 且处于 In review 的 Issue。
+#   其余事件均不触发：pull_request.opened / ready_for_review 不再直接触发（消除编码第 7 步建 PR 与第 8 步改
+#   In review 的竞态与重复调用）；closed（合入 master 部署）归 deploy-qoderwake-xcoding.yml；
+#   Issue 新建/Backlog 与 Todo/PR 人工评论修改归 arch/coding 工作流。
+# 载荷带 PR 编号及关联 Issue 编号（{repository, event, pr_number, issue_number?}），标题、分支、diff 由自动化自取。
 # 与其它 QoderWake 工作流同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
 # 注意：来自 fork 的 PR 在 pull_request 事件下读不到仓库 secrets，此时改用 workflow_dispatch 手动触发。
 
 on:
+  issues:
+    types: [status_changed]
   pull_request:
-    types: [opened, ready_for_review, reopened, synchronize]
+    types: [synchronize, reopened]
   workflow_dispatch:
     inputs:
       pr_number:
-        description: Pull request number to invoke manually (defaults to the newest open PR)
+        description: Optional PR number to invoke manually (takes precedence over issue_number)
+        required: false
+        default: ''
+        type: string
+      issue_number:
+        description: Optional Issue number to invoke manually (defaults to the newest open issue in In review)
         required: false
         default: ''
         type: string
 
 permissions:
   contents: read
+  issues: read
   pull-requests: read
 
 concurrency:
-  group: test-qoderwake-xcoding-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
+  group: test-qoderwake-xcoding-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number || inputs.issue_number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   invoke:
     name: Invoke QoderWake (xcoding) automation for pull request testing
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' &&
+       github.event.action == 'status_changed' &&
+       github.event.status.name == 'In review') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.draft == false &&
+       github.event.pull_request.base.ref == 'master')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       QODERWAKE_ENDPOINT: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_HR6O6OKXUSH342SJOLPMEISBGCU7C7H4
     steps:
-      - name: Resolve PR number
+      - name: Resolve target
         id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -45,47 +64,162 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}
           INPUT_PR_NUMBER: ${{ inputs.pr_number }}
         run: |
           set -euo pipefail
+          owner="${REPOSITORY%%/*}"
+          name="${REPOSITORY##*/}"
 
-          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
-            event='manual.dispatch'
-            number="${INPUT_PR_NUMBER:-}"
-            if [ -z "$number" ]; then
-              # 未指定编号时取最近更新的一个开放 PR，显式过滤状态不依赖返回顺序
-              number=$(gh pr list --state open --limit 20 --json number,updatedAt \
-                --jq 'sort_by(.updatedAt) | last | .number // "none"')
+          mode='issue'
+          if [ "$EVENT_NAME" = 'pull_request' ]; then
+            mode='pr'
+          elif [ "$EVENT_NAME" = 'workflow_dispatch' ] && [ -n "${INPUT_PR_NUMBER:-}" ]; then
+            mode='pr'
+          fi
+
+          if [ "$mode" = 'issue' ]; then
+            if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+              event='manual.dispatch'
+              issue_number="${INPUT_ISSUE_NUMBER:-}"
+              if [ -z "$issue_number" ]; then
+                # 未指定编号时取最新进入 In review 的开放 Issue（按更新时间倒序）
+                issue_number=$(gh api graphql \
+                  -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){ nodes { number status { name } } } } }' \
+                  -f owner="$owner" -f name="$name" \
+                  --jq '[.data.repository.issues.nodes[] | select(.status.name == "In review")][0].number // "none"')
+              fi
+            else
+              event="issues.$EVENT_ACTION"
+              issue_number="${ISSUE_NUMBER:-}"
             fi
-          else
-            event="pull_request.$EVENT_ACTION"
-            number="${PR_NUMBER:-}"
-          fi
 
-          number="$(tr -dc '0-9' <<< "$number")"
-          if [ -z "$number" ]; then
-            echo "::error::No numeric PR number resolved (dispatch with an explicit pr_number if there is no open PR)"
-            exit 1
-          fi
+            issue_number="$(tr -dc '0-9' <<< "$issue_number")"
+            if [ -z "$issue_number" ]; then
+              echo "::error::No numeric issue number resolved (dispatch with an explicit pr_number or issue_number if no issue is in In review)"
+              exit 1
+            fi
 
-          # 复核用：PR 存在性与当前状态（标题、URL、分支只进日志，不进载荷）
-          gh pr view "$number" --json number,title,state,isDraft,baseRefName,headRefName,url \
-            > /tmp/test-pr.json
-          jq '{number, state, isDraft, baseRefName, headRefName, title}' /tmp/test-pr.json
-          pr_state=$(jq -r '.state' /tmp/test-pr.json)
-          pr_draft=$(jq -r '.isDraft' /tmp/test-pr.json)
+            # 复核用：Issue 存在性、开放状态、当前规划状态及关联的开放 PR（标题与分支只进日志，不进载荷）
+            gh api graphql \
+              -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state status { name category { key } } closedByPullRequestsReferences(first:10,includeClosedPrs:false){ nodes { number title state isDraft baseRefName headRefName } } } } }' \
+              -f owner="$owner" -f name="$name" -F number="$issue_number" \
+              --jq '.data.repository.issue' > /tmp/test-issue.json
 
-          if [ "$event" != 'manual.dispatch' ] && { [ "$pr_state" != 'OPEN' ] || [ "$pr_draft" = 'true' ]; }; then
-            echo "::notice::PR #${number} is not an open ready-for-review PR (state=${pr_state} draft=${pr_draft}), skipping invocation"
-            echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
-            echo "skipped: PR #$number state=$pr_state draft=$pr_draft" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$(jq -r 'if . == null then "null" else "ok" end' /tmp/test-issue.json)" = 'null' ]; then
+              echo "::error::Issue #$issue_number not found"
+              exit 1
+            fi
+
+            current_state=$(jq -r '.state // ""' /tmp/test-issue.json)
+            current_status=$(jq -r '.status.name // ""' /tmp/test-issue.json)
+            current_category=$(jq -r '.status.category.key // ""' /tmp/test-issue.json)
+            echo "issue #${issue_number} $(jq -r '.title' /tmp/test-issue.json) — state: ${current_state:-<none>}, status: ${current_status:-<none>} (${current_category:-<none>})"
+
+            if [ "$event" != 'manual.dispatch' ]; then
+              if [ "$current_state" != 'OPEN' ] || [ "$current_status" != 'In review' ]; then
+                echo "::notice::Issue #$issue_number is not an open In review issue (state=$current_state status=$current_status), skipping invocation"
+                echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+                echo "skipped: issue #$issue_number state=$current_state status=$current_status" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
+
+            jq '[.closedByPullRequestsReferences.nodes[] | select(.state == "OPEN" and .isDraft == false and .baseRefName == "master")]' \
+              /tmp/test-issue.json > /tmp/test-linked-prs.json
+            jq '[.[] | {number, state, isDraft, baseRefName, headRefName, title}]' /tmp/test-linked-prs.json
+            pr_count=$(jq 'length' /tmp/test-linked-prs.json)
+
+            if [ "$pr_count" -eq 0 ]; then
+              if [ "$event" = 'manual.dispatch' ]; then
+                echo "::error::Issue #$issue_number has no open ready-for-review PR targeting master"
+                exit 1
+              fi
+              echo "::warning::Issue #$issue_number is in In review but has no open ready-for-review PR targeting master, skipping invocation"
+              echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+              echo "skipped: issue #$issue_number has no linked open master PR" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            if [ "$pr_count" -gt 1 ]; then
+              pr_list=$(jq -r '[.[].number | "#\(.)"] | join(", ")' /tmp/test-linked-prs.json)
+              echo "::warning::Issue #$issue_number links multiple open master PRs (${pr_list}), invoking each"
+            fi
+
+            jq --arg repository "$REPOSITORY" --arg event "$event" --argjson issue_number "$issue_number" \
+              '[.[] | {repository: $repository, event: $event, pr_number: .number, issue_number: $issue_number}]' \
+              /tmp/test-linked-prs.json > /tmp/test-payloads.json
+            cat /tmp/test-payloads.json | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          jq -n --arg repository "$REPOSITORY" --arg event "$event" --argjson number "$number" \
-            '{repository: $repository, event: $event, pr_number: $number}' > /tmp/test-payload.json
-          cat /tmp/test-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+            event='manual.dispatch'
+            pr_number="${INPUT_PR_NUMBER:-}"
+          else
+            event="pull_request.$EVENT_ACTION"
+            pr_number="${PR_NUMBER:-}"
+          fi
+
+          pr_number="$(tr -dc '0-9' <<< "$pr_number")"
+          if [ -z "$pr_number" ]; then
+            echo "::error::No numeric PR number resolved"
+            exit 1
+          fi
+
+          # 复核用：PR 存在性、状态、base 分支及关联 Issue 状态（标题与分支只进日志，不进载荷）
+          gh api graphql \
+            -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ pullRequest(number:$number){ number title state isDraft baseRefName headRefName closingIssuesReferences(first:10){ nodes { number state status { name } } } } } }' \
+            -f owner="$owner" -f name="$name" -F number="$pr_number" \
+            --jq '.data.repository.pullRequest' > /tmp/test-pr.json
+
+          if [ "$(jq -r 'if . == null then "null" else "ok" end' /tmp/test-pr.json)" = 'null' ]; then
+            echo "::error::PR #$pr_number not found"
+            exit 1
+          fi
+
+          jq '{number, state, isDraft, baseRefName, headRefName, title, linkedIssues: [.closingIssuesReferences.nodes[] | {number, state, status: (.status.name // "")}]}' \
+            /tmp/test-pr.json
+          pr_state=$(jq -r '.state // ""' /tmp/test-pr.json)
+          pr_draft=$(jq -r '.isDraft' /tmp/test-pr.json)
+          pr_base=$(jq -r '.baseRefName // ""' /tmp/test-pr.json)
+          in_review_issue=$(jq -r '[.closingIssuesReferences.nodes[] | select(.state == "OPEN" and .status.name == "In review")][0].number // empty' /tmp/test-pr.json)
+
+          if [ "$event" != 'manual.dispatch' ]; then
+            if [ "$pr_state" != 'OPEN' ] || [ "$pr_draft" = 'true' ] || [ "$pr_base" != 'master' ]; then
+              echo "::notice::PR #${pr_number} is not an open ready-for-review PR targeting master (state=${pr_state} draft=${pr_draft} base=${pr_base}), skipping invocation"
+              echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+              echo "skipped: PR #$pr_number state=$pr_state draft=$pr_draft base=$pr_base" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ -z "$in_review_issue" ]; then
+              echo "::notice::PR #${pr_number} has no open linked Issue in 'In review' status, skipping invocation"
+              echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+              echo "skipped: PR #$pr_number no linked In review issue" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
+          linked_issue="$in_review_issue"
+          if [ -z "$linked_issue" ]; then
+            linked_issue=$(jq -r '[.closingIssuesReferences.nodes[] | select(.state == "OPEN")][0].number // .closingIssuesReferences.nodes[0].number // empty' /tmp/test-pr.json)
+          fi
+
+          if [ -n "$linked_issue" ]; then
+            jq -n --arg repository "$REPOSITORY" --arg event "$event" \
+              --argjson pr_number "$pr_number" --argjson issue_number "$linked_issue" \
+              '[{repository: $repository, event: $event, pr_number: $pr_number, issue_number: $issue_number}]' \
+              > /tmp/test-payloads.json
+          else
+            jq -n --arg repository "$REPOSITORY" --arg event "$event" \
+              --argjson pr_number "$pr_number" \
+              '[{repository: $repository, event: $event, pr_number: $pr_number}]' \
+              > /tmp/test-payloads.json
+          fi
+          cat /tmp/test-payloads.json | tee -a "$GITHUB_STEP_SUMMARY"
           echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
       - name: Invoke automation
         if: steps.resolve.outputs.invoke_needed == 'true'
@@ -94,28 +228,38 @@ jobs:
           QODERWAKE_API: ${{ secrets.QODERWAKE_API }}
         run: |
           set -euo pipefail
-          if [ ! -s /tmp/test-payload.json ]; then
-            echo "::error::Missing /tmp/test-payload.json (resolve step produced no payload)"
+          if [ ! -s /tmp/test-payloads.json ]; then
+            echo "::error::Missing /tmp/test-payloads.json (resolve step produced no payloads)"
             exit 1
           fi
           if [ -z "$QODERWAKE_API" ]; then
             echo "::error::Secret QODERWAKE_API is not set"
             exit 1
           fi
-          # 不加 --retry-all-errors：401/403 属配置错误，重试无意义
-          http_code=$(curl --silent --show-error --max-time 60 \
-            --retry 3 --retry-delay 5 \
-            --output /tmp/test-response.json --write-out '%{http_code}' \
-            --request POST \
-            --header "Authorization: Bearer $QODERWAKE_API" \
-            --header 'Content-Type: application/json' \
-            --data @/tmp/test-payload.json \
-            "$QODERWAKE_ENDPOINT")
-          echo "HTTP $http_code"
-          cat /tmp/test-response.json
-          echo
-          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
-            echo "::error::QoderWake automation invoke failed with HTTP $http_code"
+          payload_count=$(jq 'length' /tmp/test-payloads.json)
+          if [ "$payload_count" -eq 0 ]; then
+            echo "::error::Empty /tmp/test-payloads.json"
             exit 1
           fi
-          echo "invoke=success http=$http_code" >> "$GITHUB_STEP_SUMMARY"
+
+          while IFS= read -r payload; do
+            printf '%s\n' "$payload" > /tmp/test-payload.json
+            # 不加 --retry-all-errors：401/403 属配置错误，重试无意义
+            http_code=$(curl --silent --show-error --max-time 60 \
+              --retry 3 --retry-delay 5 \
+              --output /tmp/test-response.json --write-out '%{http_code}' \
+              --request POST \
+              --header "Authorization: Bearer $QODERWAKE_API" \
+              --header 'Content-Type: application/json' \
+              --data @/tmp/test-payload.json \
+              "$QODERWAKE_ENDPOINT")
+            echo "HTTP $http_code"
+            cat /tmp/test-response.json
+            echo
+            if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+              echo "::error::QoderWake automation invoke failed with HTTP $http_code"
+              exit 1
+            fi
+            pr_num=$(jq -r '.pr_number // ""' /tmp/test-payload.json)
+            echo "invoke=success pr=#$pr_num http=$http_code" >> "$GITHUB_STEP_SUMMARY"
+          done < <(jq -c '.[]' /tmp/test-payloads.json)
