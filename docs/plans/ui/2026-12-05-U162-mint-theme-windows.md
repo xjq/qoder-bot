@@ -4,7 +4,7 @@
 编号：U162
 类别：UI
 目标端：windows（独立 Electron 客户端）
-状态：候选未批准开发
+状态：已关闭（Not planned，Issue #14 于 2026-12-06 以 NOT_PLANNED 关闭；保留记录备查，如需重启须重新评审）
 类型：依赖 U161 的共享 Web 样式平台适配／验收
 基线：5311882925237d2465f0dcf2975e20e328ea17a1
 Issue：[#14](https://github.com/xjq/qoder-bot/issues/14)

@@ -12,7 +12,12 @@ permissions:
 jobs:
   invoke:
     name: Invoke QoderWake (xcoding) automation for latest master merge
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'master')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+       github.event.pull_request.base.ref == 'master' &&
+       !startsWith(github.event.pull_request.head.ref, 'docs/archive-') &&
+       !startsWith(github.event.pull_request.head.ref, 'chore/archive-'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -41,8 +46,9 @@ jobs:
               echo "::error::No merged PR found for base master"
               exit 1
             fi
-            # 显式按 mergedAt 取最新一条，不依赖 gh 的返回顺序
+            # 显式按 mergedAt 取最新一条非归档 PR，不依赖 gh 的返回顺序
             jq --arg repository "$REPOSITORY" '
+              [.[] | select((.headRefName | startswith("docs/archive-") | not) and (.headRefName | startswith("chore/archive-") | not))] |
               sort_by(.mergedAt) | last |
               {
                 repository: $repository,

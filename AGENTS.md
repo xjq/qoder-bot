@@ -14,7 +14,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 ## 开发规范
 
-> **Agent 评论标识（全阶段强制）**：所有阶段 Agent 在 GitHub Issue 或 PR 发表任何评论（含设计评论、实施记录、关闭说明、测试报告等）时，末尾必须单独附带一行尾注 `Co-authored-by: qoder-bot-agent (<stage>)`（`<stage>` 依次取 `planning`、`arch`、`coding`、`test`），用于与仓库所有者本人评论可靠区分，防止自动化误触发或死循环。不含该尾注的评论视为人工本人评论。
+> **Agent 评论标识（全阶段强制）**：所有阶段 Agent 在 GitHub Issue 或 PR 发表任何评论（含设计评论、实施记录、关闭说明、测试报告、归档收尾记录等）时，末尾必须单独附带一行尾注 `Co-authored-by: qoder-bot-agent (<stage>)`（`<stage>` 依次取 `planning`、`product`、`arch`、`coding`、`test`），用于与仓库所有者本人评论可靠区分，防止自动化误触发或死循环。不含该尾注的评论视为人工本人评论。
 
 ### 产品规划
 
@@ -30,8 +30,8 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 1. **需求核对与功能拆解**：每次收到新功能需求，先读取正式文档（`docs/features/`、唯一接口契约、各端开发说明）与对应代码，确认该功能与已有功能的关系——已完成、部分完成还是存在矛盾，并记录可复核证据；再根据现有功能规划把新功能拆解为功能点。每个功能点尽量小，但必须保证实现后可以独立验证；多个功能点相互依赖、无法单独验证时，考虑合并为一个功能开发，便于验证。功能明确后进入候选规划，并按人工评审流程发布 Issue。
 2. **候选规划**：每个最小功能点一个带日期与稳定编号的文件；按共享业务、服务器 Web、Windows、macOS、Android、iOS 明确适用范围和依赖，不重复开发共享逻辑。逐项与现有正式文档、契约、代码及测试交叉核验，记录单一目标、不做范围、现状证据、冲突、独立验证及完成判定，区分新增、补齐、能力取证和仅待验收。
 3. **人工评审与 Issue**：评审确认范围、依赖、规则冲突及验收标准后，将该 plan 发布为 GitHub Issue，并同时打上与目录一致的分类标签（`gh issue create --label <分类标签>`）；在 plan 中记录对应 Issue 编号或链接，保留可追溯编号。未评审计划不直接发布；创建 Issue 仍须明确授权，评审或 Issue 发布不自动授权开发、提交、合并、推送或产品发布。
-4. **测试与归档**：该功能点约定的适用测试和验收完成后，先在 `docs/features/` 加入对应日期记录，保留原规划编号、Issue 关联、实际交付范围、行为与边界、实现定位，以及测试日期、环境、命令和结果。测试失败或必要验收未完成时保留 plan，不冒充完成；模拟、构建或其它端证据不能替代目标端验收。
-5. **移除已完成计划**：确认 features 记录完整后，从 `docs/plans/` 删除对应 plan，同步本文件索引及所有依赖引用，使链接指向 features 中的记录；不保留两份现行计划。归档如实注明合并、发布和剩余范围状态，测试完成或归档不等于已合并、已发布，也不授权自动关闭 Issue。
+4. **测试与归档**：该功能点约定的适用测试和验收完成后，归档动作由独立的**「归档收尾（product-qoderwake-xcoding）」**阶段在 PR 合入 `master`（或 Issue 以 `Not planned`/`Duplicate` 关闭）后串行承接，不在功能 PR 内提前删 plan 或改写 `AGENTS.md` 索引表，避免并发 PR 冲突与未合入冒充完成。
+5. **移除已完成计划**：确认 `docs/features/` 记录完整后，按「归档收尾」的两级归档口径处置 `docs/plans/` 对应 plan，并同步本文件索引及所有依赖引用，使链接指向 `docs/features/` 中的记录；不保留两份现行计划。归档如实注明合并、发布和剩余范围状态，归档不等于已发布，也不授权自动关闭未完成的 Issue。
 
 ### 架构设计
 
@@ -77,7 +77,18 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 8. **人工不通过**：按问题性质分两条路径处理：
    - **仅需小修改（设计无需变更）**：不关闭 PR、不退回 `Backlog`，用户直接在开放 PR 评论或提交 Review 意见，自动触发编码阶段在原分支修改并 `push`，随后自动重跑测试。
    - **设计有问题需打回重新设计**：由用户在 Issue 评论打回意见并将 Issue 原生状态改为 `Backlog`，由架构设计自动化自动关闭关联旧 PR、删除旧远端分支（PR 评论留关闭说明与 `head SHA`）并基于用户意见重新设计。若需测试阶段代为执行打回，须先在 Issue 记录用户意见原文与旧 PR/`head SHA`、执行 `gh pr close <PR编号> --delete-branch`（评论带 `Co-authored-by: qoder-bot-agent (test)`），最后再把 Issue 状态退回 `Backlog`。
-9. 无论通过与否，都在 Issue 记录人工结论；归档仍按产品规划阶段的“测试与归档”执行（先写 features 记录再移除 plan），本阶段不直接删除 plan、不发布。
+9. 无论通过与否，都在 Issue 记录人工结论；测试报告应包含「归档元数据摘要」（已验证范围、未验证面、剩余范围及是否满足原 plan 完成判定），供合并后的 `product-qoderwake-xcoding` 归档收尾阶段直接消费；本阶段不直接删除 plan、不发布。
+
+### 归档收尾（product-qoderwake-xcoding）
+
+独立自动化流程 [product-qoderwake-xcoding.yml](.github/workflows/product-qoderwake-xcoding.yml) 在功能 PR 合入 `master`（或 Issue 以 `Not planned` / `Duplicate` 关闭）后串行触发，专职承接文档归档与索引同步，避免功能 PR 并发冲突与“三不管”漏归档：
+
+1. **防循环与分支规范**：若以纯文档 PR 形式提交归档，分支名必须使用 `docs/archive-<编号或issueN>-<简短描述>`（或 `chore/archive-*`）且仅改动 `AGENTS.md` 与 `docs/`；`product-qoderwake-xcoding`、`test-qoderwake-xcoding` 与 `deploy-qoderwake-xcoding` 均自动跳过该前缀分支，防止递归触发测试、部署或二次归档。发往 Issue/PR 的归档说明评论末尾附 `Co-authored-by: qoder-bot-agent (product)`。
+2. **两级归档口径（按完成判定分流）**：
+   - **整片完结**（原 plan 约定的所有测试/验收已完成）：在 `docs/features/` 写入完整日期归档记录（原规划编号、Issue/PR 与 merge commit、实际交付范围、行为与边界、实现定位、测试与验收记录、未验证面）；从 `docs/plans/` **删除**对应 plan；更新本文件 `功能点文档` 索引与全仓所有指向该 plan 的相对链接。
+   - **切片合入**（代码/部分平台已合入 `master`，但仍有真机/签名/首次 tag 实测等未完成验收）：**必须**在 `docs/features/` 写入切片交付记录（或追加至所属端 features 文档），如实标注已合入切片与未验证/剩余范围；**必须**同步本文件索引与上游 features，改为「已合入，待 `<具体待验项>`」（严禁继续保留「待 `<编号>`」或「仍为候选」）；若剩余范围已拆至后续独立 plan 则删除原 plan，否则保留原 plan 但强制将其头部状态更新为 `部分合入（PR #XX，merge <sha>），仅待 <具体待验项>`。
+3. **非合入关闭清理（`Not planned` / `Duplicate`）**：Issue 以 `Not planned` 或 `Duplicate` 关闭时，不写 `docs/features/` 交付记录，但须同步更新 `docs/plans/` 对应 plan 状态为 `已关闭（Not planned / Duplicate，Issue #N …）`（或经人工确认后移除），并同步标注下游依赖 plan。
+4. **发版前兜底门禁**：推送 `v*` tag 触发 [release.yml](.github/workflows/release.yml) 时，`archive-gate` job 会先于三端构建运行 `node scripts/check-release-archive.mjs`（本地发版前也可手动执行），校验文档死链、已关闭 Issue 对应 plan 状态滞后、已归档编号在 `AGENTS.md` 残留「待/仍为候选」表述及上个 tag 以来合入 PR 的归档覆盖；任一失败即早失败拒发。
 
 ## 命令与运行边界
 
@@ -148,7 +159,7 @@ qoder-bot/
 | 启动自动恢复 | 普通退出保留、只读恢复、等待与失败重试 | [2026-11-29-startup-recovery.md](docs/features/2026-11-29-startup-recovery.md) |
 | 主动断开连接 | 删除当前凭据、清视图、保留缓存与云资源 | [2026-11-29-disconnect.md](docs/features/2026-11-29-disconnect.md) |
 | 缓存与云端同步 | 每 PAT 隔离、完整分页、云优先与 stale 只读 | [2026-11-29-cache-sync.md](docs/features/2026-11-29-cache-sync.md) |
-| Bot 列表与切换 | 可见未归档 Agent、分页刷新与切换隔离 | [2026-11-29-bot-list.md](docs/features/2026-11-29-bot-list.md) |
+| Bot 列表与切换 | 仅显示 `qoderbot_` 前缀未归档 Agent（#3/PR #4）、分页刷新与切换隔离 | [2026-11-29-bot-list.md](docs/features/2026-11-29-bot-list.md) |
 | Bot 创建 | 名字创建、操作 ID、防重复及结果核对 | [2026-11-29-bot-creation.md](docs/features/2026-11-29-bot-creation.md) |
 | Bot 分组 | 描述共享、菜单/拖动移动、无空组及版本冲突核对 | [2026-11-29-bot-groups.md](docs/features/2026-11-29-bot-groups.md) |
 | 固定提示词 | 既定正文、字面插名及隐藏编辑入口 | [2026-11-29-system-prompt.md](docs/features/2026-11-29-system-prompt.md) |
@@ -164,7 +175,7 @@ qoder-bot/
 | Bot 归档 | 二次确认、全部活动检查、保留历史与未知结果 | [2026-11-29-bot-archive.md](docs/features/2026-11-29-bot-archive.md) |
 | 默认环境准备 | qoder-bot-env 查找、缺失创建与只读恢复边界 | [2026-11-29-default-environment.md](docs/features/2026-11-29-default-environment.md) |
 | 异常提示与配置隔离 | 脱敏、revision/changeId、旧回调与写入核对 | [2026-11-29-error-isolation.md](docs/features/2026-11-29-error-isolation.md) |
-| 桌面端 | Windows/macOS 当前 BFF 链路、目标受限 IPC 与独立平台验收 | [2026-11-29-desktop.md](docs/features/2026-11-29-desktop.md) |
+| 桌面端 | Windows/macOS 受限 IPC 与受信任业务层、隐藏菜单栏（#17）、自动更新切片（D204）与独立平台验收 | [2026-11-29-desktop.md](docs/features/2026-11-29-desktop.md) |
 | Android/iOS 移动端 | App 内业务层、原生适配、[本机编译与排障经验](docs/features/2026-11-29-android-ios.md#android-本机编译与排障经验2026-12-02)及两平台分别验收 | [2026-11-29-android-ios.md](docs/features/2026-11-29-android-ios.md) |
 | 本地运行与 Docker | 代理、SSE、server-only 缓存卷及部署验收 | [2026-11-29-local-docker.md](docs/features/2026-11-29-local-docker.md) |
 | Managed Deployment 能力证据 | Custom Tool 对话创建、cron 生命周期、归档删除、Run+Session 执行状态及实测限制；产品接入见下行 C018 归档记录 | [2026-12-05-managed-deployment-capability.md](docs/features/2026-12-05-managed-deployment-capability.md) |
@@ -177,6 +188,7 @@ qoder-bot/
 | 侧栏滚动条自动隐藏 | U172 已交付并合入 master（#34/PR #41）：静止隐藏、滚动显示、零布局位移；Chromium-only（Firefox 静止仍显为已知限制），桌面真实窗口验收待补 | [2026-12-12-U172-sidebar-autohide-scrollbar-web.md](docs/features/2026-12-12-U172-sidebar-autohide-scrollbar-web.md) |
 | macOS 桌面端平台无关切片 | Issue #25 切片已交付并合入 master（PR #44）：mac 原生菜单、更新通道放开、universal zip 发布资产段（未签名）；mac 真机构建/GUI/签名公证待 D301–D303 | [2026-12-12-issue25-macos-platform-independent-slice.md](docs/features/2026-12-12-issue25-macos-platform-independent-slice.md) |
 | Release 流水线 Android 资产段 | D002 已交付并合入 master（#28/PR #32）：正式签名 APK + android-update.json 冻结清单 + 验签/指纹/递增门禁；v0.1.2 真实 CI 运行取证通过并归档，D407 真机全链路验收待补 | [2026-12-12-D002-release-android-assets.md](docs/features/2026-12-12-D002-release-android-assets.md) |
+| Windows 自动更新实施切片 | D204 里程碑 B 代码与本地/dev 矩阵已合入并随 v0.1.1/v0.1.2 发布（#10/PR #16）：electron-updater@6.8.10、受控 IPC、重定向白名单与双重确认；真实源升级与隔离安装验收待 Windows 真机执行（D204 plan 保留跟踪） | [2026-12-12-D204-windows-auto-update-slice.md](docs/features/2026-12-12-D204-windows-auto-update-slice.md) |
 
 ## 参考依据
 

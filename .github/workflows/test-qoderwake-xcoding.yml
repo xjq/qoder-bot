@@ -50,7 +50,9 @@ jobs:
        github.event.status.name == 'In review') ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.draft == false &&
-       github.event.pull_request.base.ref == 'master')
+       github.event.pull_request.base.ref == 'master' &&
+       !startsWith(github.event.pull_request.head.ref, 'docs/archive-') &&
+       !startsWith(github.event.pull_request.head.ref, 'chore/archive-'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:

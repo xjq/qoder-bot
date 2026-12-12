@@ -4,7 +4,7 @@
 编号：U164
 类别：UI
 目标端：android（Expo／React Native；共享移动表现层影响 iOS，iOS 验收归 U165）
-状态：候选未批准开发
+状态：已关闭（Not planned，Issue #15 于 2026-12-06 以 NOT_PLANNED 关闭，PR #21 未合入关闭；保留记录备查，如需重启须重新评审）
 类型：现有默认移动主题与聊天界面的原生视觉改造
 基线：5311882925237d2465f0dcf2975e20e328ea17a1
 Issue：[#15](https://github.com/xjq/qoder-bot/issues/15)

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const readPackage = async () => JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-const readWorkflow = () => readFile(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+const readWorkflow = async () => (await readFile(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 
 test('桌面 publish 指向 xjq/qoder-bot GitHub Release，pack/dist 保持 --publish never', async () => {
   const pkg = await readPackage();
@@ -136,7 +136,7 @@ test('release 工作流 mac-assets 段只读构建与 latest-mac.yml 自检，pu
 });
 
 test('mac-package 手动工作流仅 workflow_dispatch、只读权限、--publish never 并上传 zip 与 feed', async () => {
-  const yaml = await readFile(new URL('../../.github/workflows/mac-package.yml', import.meta.url), 'utf8');
+  const yaml = (await readFile(new URL('../../.github/workflows/mac-package.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   assert.match(yaml, /workflow_dispatch/);
   assert.ok(!yaml.includes('tags:'), 'manual mac packaging must not trigger on tag push (release.yml owns that)');
   assert.match(yaml, /permissions:\n  contents: read/);
@@ -166,4 +166,42 @@ test('release 工作流 prerelease 由 tag 后缀推导（-rc.N/-beta.N），无
   assert.match(yaml, /prerelease=false/);
   assert.match(yaml, /case "\$TAG" in \*-rc\.\*\|\*-beta\.\*\) prerelease=true ;; esac/);
   assert.match(yaml, /args\+=\(--prerelease\)/);
+});
+
+test('release 工作流前置 archive-gate 只读兜底门禁，三端构建均依赖其通过', async () => {
+  const yaml = await readWorkflow();
+  const gateStart = yaml.indexOf('\n  archive-gate:');
+  const buildStart = yaml.indexOf('\n  build:');
+  const androidStart = yaml.indexOf('\n  android-assets:');
+  const macStart = yaml.indexOf('\n  mac-assets:');
+  const publishStart = yaml.indexOf('\n  publish:');
+  assert.ok(gateStart > 0 && buildStart > gateStart, 'archive-gate must precede build');
+  const gateSection = yaml.slice(gateStart, buildStart);
+  assert.ok(!gateSection.includes('contents: write'), 'archive-gate must stay read-only');
+  assert.ok(!gateSection.includes('gh release'), 'archive-gate must not touch Release API');
+  assert.match(gateSection, /node scripts\/check-release-archive\.mjs/);
+  assert.match(yaml.slice(buildStart, androidStart), /needs: \[archive-gate\]/);
+  assert.match(yaml.slice(androidStart, macStart), /needs: \[archive-gate\]/);
+  assert.match(yaml.slice(macStart, publishStart), /needs: \[archive-gate\]/);
+});
+
+test('product-qoderwake-xcoding 归档工作流与防循环守卫配置正确', async () => {
+  const productYaml = await readFile(new URL('../../.github/workflows/product-qoderwake-xcoding.yml', import.meta.url), 'utf8');
+  const deployYaml = await readFile(new URL('../../.github/workflows/deploy-qoderwake-xcoding.yml', import.meta.url), 'utf8');
+  const testYaml = await readFile(new URL('../../.github/workflows/test-qoderwake-xcoding.yml', import.meta.url), 'utf8');
+
+  assert.match(productYaml, /name: product-qoderwake-xcoding/);
+  assert.match(productYaml, /https:\/\/api\.qoder\.com\.cn\/v1\/qoderwake\/automation\/invoke\/atk_IJYZBCLO4D6CWGKC4JY6XSW7HGYO6SPY/);
+  assert.match(productYaml, /group: product-qoderwake-xcoding-master/);
+  assert.match(productYaml, /cancel-in-progress: false/);
+  assert.ok(!productYaml.includes('contents: write'), 'product-qoderwake-xcoding must stay read-only');
+  assert.match(productYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'docs\/archive-'\)/);
+  assert.match(productYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'chore\/archive-'\)/);
+  assert.match(productYaml, /state_reason == 'not_planned'/);
+
+  // deploy 与 test 工作流均跳过纯文档归档分支，防止死循环
+  assert.match(deployYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'docs\/archive-'\)/);
+  assert.match(deployYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'chore\/archive-'\)/);
+  assert.match(testYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'docs\/archive-'\)/);
+  assert.match(testYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'chore\/archive-'\)/);
 });

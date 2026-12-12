@@ -20,12 +20,12 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 
 - 发布授权由推送合规 `v*` tag 表达；任何可推送 `v*` tag 的主体都能产出公开 Release 并成为客户端更新源。tag 保护 ruleset 未创建（仓库治理变更，留待所有者决策）。
 - 不做 macOS/iOS/Linux 资产（D001 原始范围；macOS universal zip 资产段后由 #25/PR #44 扩展，见 [macOS 平台无关切片记录](./2026-12-12-issue25-macos-platform-independent-slice.md)，iOS/Linux 仍不做）；不建自建更新服务器；不改 `windows-package.yml`/`android-package.yml`/`qoderwake-invoke.yml` 语义。
-- 应用内自动更新（electron-updater 接入）属 D204（已随 PR #16 合入，真实源升级验收待补，见其 plan 状态）；本流水线只供给更新 feed（`latest.yml`）。
+- 应用内自动更新（electron-updater 接入）属 D204（已随 PR #16 合入并发布 `v0.1.1`/`v0.1.2`，见 [D204 切片记录](./2026-12-12-D204-windows-auto-update-slice.md)，真实源升级与隔离安装验收待补，见 [D204 plan](../plans/deployment/2026-12-05-D204-windows-auto-update.md)）；本流水线只供给更新 feed（`latest.yml`）。
 - 归档不等于已发布；每次实际发布以真实 tag 推送为准。
 
 ## 实现定位
 
-- `.github/workflows/release.yml`：触发与格式门禁（:10-33）、版本一致性校验（:49-58）、构建与产物自检（:59-92）、publish 二次自检与发布（:107-138）、资产读回核对（:139-155）、Android 预留段（:157-161）。
+- `.github/workflows/release.yml`：发版前归档兜底门禁（`archive-gate`，调用 `scripts/check-release-archive.mjs`）、Windows 构建与 `latest.yml` 自检（`build`）、Android 正式签名与 `android-update.json` 资产段（`android-assets`，见 [D002](./2026-12-12-D002-release-android-assets.md)）、macOS universal zip 与 `latest-mac.yml` 资产段（`mac-assets`，见 [Issue #25](./2026-12-12-issue25-macos-platform-independent-slice.md)）、以及三端汇聚二次自检/递增门禁/发布读回（`publish`）。
 - `desktop/package.json`：build.publish 配置；`build.win.artifactName = QoderBot-Setup-${version}.${ext}`（URL 安全名，保证安装包/blockmap 与 `latest.yml` path 一致）；`pack`/`dist` 脚本 `--publish never`。
 - `desktop/test/release-config.test.mjs`：结构回归（publish 配置与 --publish never、push tags 触发、无 environment、`github.ref_name`、prerelease 推导、大小写敏感门禁、版本/sha512 自检与发布命令）。
 
@@ -68,4 +68,4 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 ## 关联
 
 - [Issue #9](https://github.com/xjq/qoder-bot/issues/9) · [Issue #22](https://github.com/xjq/qoder-bot/issues/22) · [PR #12](https://github.com/xjq/qoder-bot/pull/12) · [PR #23](https://github.com/xjq/qoder-bot/pull/23)
-- 下游候选：[D204 Windows 自动更新](../plans/deployment/2026-12-05-D204-windows-auto-update.md)（已合入，真实源升级验收待补）、[D405 Android 应用内更新纯逻辑核心归档](./2026-12-08-D405-android-app-update-core.md)（剩余范围见 [D406](../plans/deployment/2026-12-07-D406-android-release-signing.md)/[D407](../plans/deployment/2026-12-07-D407-android-update-native-ui.md)）、[D002 Android 资产段归档](./2026-12-12-D002-release-android-assets.md)、D201 Windows 签名。
+- 下游候选：[D204 Windows 自动更新切片归档](./2026-12-12-D204-windows-auto-update-slice.md)（剩余真机验收见 [D204 plan](../plans/deployment/2026-12-05-D204-windows-auto-update.md)）、[D405 Android 应用内更新纯逻辑核心归档](./2026-12-08-D405-android-app-update-core.md)（剩余范围见 [D406](../plans/deployment/2026-12-07-D406-android-release-signing.md)/[D407](../plans/deployment/2026-12-07-D407-android-update-native-ui.md)）、[D002 Android 资产段归档](./2026-12-12-D002-release-android-assets.md)、D201 Windows 签名。

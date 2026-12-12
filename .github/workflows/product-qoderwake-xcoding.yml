@@ -1,0 +1,243 @@
+name: product-qoderwake-xcoding
+
+# 归档收尾阶段触发器：调用 QoderWake（xcoding）产品文档归档自动化。
+#   1) 功能 PR 合入 master -> pull_request.closed 且 merged=true、base=master
+#      自动跳过归档分支自身（docs/archive-* / chore/archive-*），防止归档 PR 合入触发死循环。
+#   2) Issue 以 Not planned / Duplicate 关闭 -> issues.closed 且 state_reason 为 not_planned 或 duplicate
+#      用于同步清理或标记 docs/plans/ 对应候选规划状态（completed 关闭由 PR 合入事件承接，避免重复触发）。
+#   3) 手动补跑 -> workflow_dispatch（可指定 pr_number 或 issue_number；均留空时取最新合入 master 的非归档 PR）。
+# 并发组固定为单通道 product-qoderwake-xcoding-master（cancel-in-progress: false），确保对 AGENTS.md 与
+#   docs/plans/ 的收尾严格串行，避免并发 PR 合入引发索引冲突。
+# 与 arch/coding/test/deploy 工作流同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
+
+on:
+  pull_request:
+    types: [closed]
+  issues:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Optional merged PR number to archive (takes precedence over issue_number)
+        required: false
+        default: ''
+        type: string
+      issue_number:
+        description: Optional closed Issue number to sync plan status
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: product-qoderwake-xcoding-master
+  cancel-in-progress: false
+
+jobs:
+  invoke:
+    name: Invoke QoderWake (xcoding) automation for post-merge archiving
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.merged == true &&
+       github.event.pull_request.base.ref == 'master' &&
+       !startsWith(github.event.pull_request.head.ref, 'docs/archive-') &&
+       !startsWith(github.event.pull_request.head.ref, 'chore/archive-')) ||
+      (github.event_name == 'issues' &&
+       (github.event.issue.state_reason == 'not_planned' ||
+        github.event.issue.state_reason == 'duplicate'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      QODERWAKE_ENDPOINT: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_IJYZBCLO4D6CWGKC4JY6XSW7HGYO6SPY
+    steps:
+      - name: Resolve archive target
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_STATE_REASON: ${{ github.event.issue.state_reason }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+          INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}
+        run: |
+          set -euo pipefail
+          owner="${REPOSITORY%%/*}"
+          name="${REPOSITORY##*/}"
+
+          graphql_with_retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if gh api graphql "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "::warning::gh api graphql failed (attempt $attempt/3), retrying in 2s..." >&2
+                sleep 2
+              fi
+            done
+            return 1
+          }
+
+          mode='pr'
+          if [ "$EVENT_NAME" = 'issues' ]; then
+            mode='issue'
+          elif [ "$EVENT_NAME" = 'workflow_dispatch' ] && [ -z "${INPUT_PR_NUMBER:-}" ] && [ -n "${INPUT_ISSUE_NUMBER:-}" ]; then
+            mode='issue'
+          fi
+
+          if [ "$mode" = 'issue' ]; then
+            if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+              event='manual.dispatch'
+              issue_number="${INPUT_ISSUE_NUMBER:-}"
+            else
+              event="issues.$EVENT_ACTION"
+              issue_number="${ISSUE_NUMBER:-}"
+            fi
+
+            issue_number="$(tr -dc '0-9' <<< "$issue_number")"
+            if [ -z "$issue_number" ]; then
+              echo "::error::No numeric issue number resolved"
+              exit 1
+            fi
+
+            graphql_with_retry \
+              -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state stateReason status { name } } } }' \
+              -f owner="$owner" -f name="$name" -F number="$issue_number" \
+              --jq '.data.repository.issue' > /tmp/product-issue.json
+
+            if [ "$(jq -r 'if . == null then "null" else "ok" end' /tmp/product-issue.json)" = 'null' ]; then
+              echo "::error::Issue #$issue_number not found in $REPOSITORY"
+              exit 1
+            fi
+
+            issue_state=$(jq -r '.state // ""' /tmp/product-issue.json)
+            state_reason=$(jq -r '.stateReason // ""' /tmp/product-issue.json)
+            echo "issue #${issue_number} $(jq -r '.title' /tmp/product-issue.json) — state: ${issue_state}, stateReason: ${state_reason:-<none>}"
+
+            if [ "$event" != 'manual.dispatch' ] && [ "$issue_state" != 'CLOSED' ]; then
+              echo "::notice::Issue #$issue_number is not CLOSED (state=$issue_state), skipping invocation"
+              echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+              echo "skipped: issue #$issue_number state=$issue_state" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            jq -n \
+              --arg repository "$REPOSITORY" \
+              --arg event "$event" \
+              --argjson issue_number "$issue_number" \
+              --arg state_reason "$state_reason" \
+              '{repository: $repository, event: $event, issue_number: $issue_number, state_reason: $state_reason}' \
+              > /tmp/product-payload.json
+            cat /tmp/product-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+            event='manual.dispatch'
+            pr_number="${INPUT_PR_NUMBER:-}"
+            if [ -z "$pr_number" ]; then
+              # 未指定编号时取最新合入 master 的非归档 PR（显式按 mergedAt 排序）
+              pr_number=$(gh pr list --state merged --base master --limit 50 \
+                --json number,headRefName,mergedAt \
+                --jq '[.[] | select((.headRefName | startswith("docs/archive-") | not) and (.headRefName | startswith("chore/archive-") | not))] | sort_by(.mergedAt) | last | .number // "none"')
+            fi
+          else
+            event='pull_request.merged'
+            pr_number="${PR_NUMBER:-}"
+          fi
+
+          pr_number="$(tr -dc '0-9' <<< "$pr_number")"
+          if [ -z "$pr_number" ]; then
+            echo "::error::No numeric PR number resolved (dispatch with an explicit pr_number or issue_number if no merged PR is found)"
+            exit 1
+          fi
+
+          graphql_with_retry \
+            -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ pullRequest(number:$number){ number title url state merged mergedAt baseRefName headRefName mergeCommit { oid } closingIssuesReferences(first:10){ nodes { number } } } } }' \
+            -f owner="$owner" -f name="$name" -F number="$pr_number" \
+            --jq '.data.repository.pullRequest' > /tmp/product-pr.json
+
+          if [ "$(jq -r 'if . == null then "null" else "ok" end' /tmp/product-pr.json)" = 'null' ]; then
+            echo "::error::PR #$pr_number not found in $REPOSITORY"
+            exit 1
+          fi
+
+          pr_merged=$(jq -r '.merged' /tmp/product-pr.json)
+          pr_base=$(jq -r '.baseRefName // ""' /tmp/product-pr.json)
+          pr_head=$(jq -r '.headRefName // ""' /tmp/product-pr.json)
+          echo "PR #${pr_number} $(jq -r '.title' /tmp/product-pr.json) — merged: ${pr_merged}, base: ${pr_base}, head: ${pr_head}"
+
+          if [ "$event" != 'manual.dispatch' ]; then
+            if [ "$pr_merged" != 'true' ] || [ "$pr_base" != 'master' ]; then
+              echo "::notice::PR #$pr_number is not merged into master (merged=$pr_merged base=$pr_base), skipping invocation"
+              echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+              echo "skipped: PR #$pr_number merged=$pr_merged base=$pr_base" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            case "$pr_head" in
+              docs/archive-*|chore/archive-*)
+                echo "::notice::PR #$pr_number is an archive PR ($pr_head), skipping invocation to prevent recursion"
+                echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+                echo "skipped: archive PR #$pr_number ($pr_head)" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+            esac
+          fi
+
+          jq --arg repository "$REPOSITORY" --arg event "$event" '{
+            repository: $repository,
+            event: $event,
+            pr_number: .number,
+            pr_title: .title,
+            pr_url: .url,
+            head_branch: .headRefName,
+            merge_commit_sha: (.mergeCommit.oid // ""),
+            merged_at: (.mergedAt // ""),
+            closing_issues: [.closingIssuesReferences.nodes[].number]
+          }' /tmp/product-pr.json > /tmp/product-payload.json
+          cat /tmp/product-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
+      - name: Invoke automation
+        if: steps.resolve.outputs.invoke_needed == 'true'
+        env:
+          # 产品归档自动化可配独立 secret QODERWAKE_PRODUCT_API；未配置时回落到现有 QODERWAKE_API
+          QODERWAKE_PRODUCT_API: ${{ secrets.QODERWAKE_PRODUCT_API }}
+          QODERWAKE_API: ${{ secrets.QODERWAKE_API }}
+        run: |
+          set -euo pipefail
+          if [ ! -s /tmp/product-payload.json ]; then
+            echo "::error::Missing /tmp/product-payload.json (resolve step produced no payload)"
+            exit 1
+          fi
+          bearer="${QODERWAKE_PRODUCT_API:-${QODERWAKE_API:-}}"
+          if [ -z "$bearer" ]; then
+            echo "::error::Neither secret QODERWAKE_PRODUCT_API nor QODERWAKE_API is set"
+            exit 1
+          fi
+          # 不加 --retry-all-errors：401/403 属配置错误，重试无意义
+          http_code=$(curl --silent --show-error --max-time 60 \
+            --retry 3 --retry-delay 5 \
+            --output /tmp/product-response.json --write-out '%{http_code}' \
+            --request POST \
+            --header "Authorization: Bearer $bearer" \
+            --header 'Content-Type: application/json' \
+            --data @/tmp/product-payload.json \
+            "$QODERWAKE_ENDPOINT")
+          echo "HTTP $http_code"
+          cat /tmp/product-response.json
+          echo
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::QoderWake automation invoke failed with HTTP $http_code"
+            exit 1
+          fi
+          echo "invoke=success http=$http_code" >> "$GITHUB_STEP_SUMMARY"
