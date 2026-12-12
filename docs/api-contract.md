@@ -24,7 +24,7 @@ const page = { items: [], nextPage: null };
 const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retryable: false } };
 ```
 
-`role` 只为 `user | assistant`，首版消息按纯文本安全渲染；`createdAt` 可为 ISO 字符串或 null。ID 与分页令牌均为不透明字符串，不能按字典序排序。`status`归一化为idle/running/unavailable，云rescheduling映射running、terminated映射unavailable，归档由独立布尔值表达；删除活动检查直接使用云原始status，不依赖缓存归一化值。`Session.createdAt` 为云创建时间投影，合法 ISO 字符串或 null，缺失/非法读 null，不造时间；连接选择与合并排序只按该时间判定，并列取云 desc 遍历更靠后对象，null 排在所有已知时间之后。
+`role` 只为 `user | assistant`，消息呈现按角色区分（2026-12-13 U121 修订，仅显示层措辞，不改字段与版本）：`assistant` 消息在 Web 表现层按受控基础 Markdown 安全渲染，`user` 消息按纯文本渲染；白名单与超预算降级见 U121 设计，两者都不执行 HTML、不自动加载外部资源、不生成可点击外链。`createdAt` 可为 ISO 字符串或 null。ID 与分页令牌均为不透明字符串，不能按字典序排序。`status`归一化为idle/running/unavailable，云rescheduling映射running、terminated映射unavailable，归档由独立布尔值表达；删除活动检查直接使用云原始status，不依赖缓存归一化值。`Session.createdAt` 为云创建时间投影，合法 ISO 字符串或 null，缺失/非法读 null，不造时间；连接选择与合并排序只按该时间判定，并列取云 desc 遍历更靠后对象，null 排在所有已知时间之后。
 
 `Message.images` 恒为数组，仅 user 消息可能非空，assistant 恒为 `[]`。元素 `{mediaType,sizeBytes,data}`：mediaType 为 `image/png|image/jpeg|image/webp|image/gif` 或 null（url/file 源未知类型），sizeBytes 为整数或 null，data 为 base64 字符串（云来源）或 null（缓存来源/SSE）。图片只以白名单 mediaType 的 data: URL 受控渲染，绝不渲染 SVG/HTML。SSE `message.complete` 的 images data 一律 null（单帧 1MB 上限）；前端 upsert 按索引保留已知非 null data，不被 null 覆盖。纯图 user 消息 text 为空串，不再被历史过滤。通用文件附件不加字段，以确定性文本附注写入正文。
 

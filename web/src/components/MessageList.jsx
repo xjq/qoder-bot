@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { MarkdownView } from './MarkdownView.jsx';
 
 export function MessageList({ messages, nextPage, onLoadOlder }) {
   const scroll = useRef(null);
@@ -24,6 +25,6 @@ export function MessageList({ messages, nextPage, onLoadOlder }) {
       ? <div key={message.id} className="bt-urow" data-message-id={message.id}><div className="bt-ububble">{message.images?.length > 0 && <div className="qb-msg-images">{message.images.map((image, index) => image.data && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.mediaType)
         ? <img key={index} className="qb-msg-image" src={`data:${image.mediaType};base64,${image.data}`} alt="附件图片" />
         : <div key={index} className="qb-img-placeholder">[图片] 离线，同步后可查看</div>)}</div>}{message.text ? <div className="md_markdown qb-plaintext">{message.text}</div> : null}</div></div>
-      : <div key={message.id} className="bt-astack" data-message-id={message.id}><div className="bt-msg"><div className="bt-msg-line"><div className="bt-bubble" aria-busy={message.streaming || undefined}><div className="md_markdown qb-plaintext">{message.text || (message.streaming ? '正在生成…' : '')}</div>{message.interrupted && <div className="qb-interrupted">已打断（未确认完整消息）</div>}</div></div></div></div>)}
+      : <div key={message.id} className="bt-astack" data-message-id={message.id}><div className="bt-msg"><div className="bt-msg-line"><div className="bt-bubble" aria-busy={message.streaming || undefined}><MarkdownView text={message.text || (message.streaming ? '正在生成…' : '')} />{message.interrupted && <div className="qb-interrupted">已打断（未确认完整消息）</div>}</div></div></div></div>)}
   </div></div></div>;
 }
