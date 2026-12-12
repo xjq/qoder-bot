@@ -16,6 +16,64 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 > **Agent 评论标识（全阶段强制）**：所有阶段 Agent 在 GitHub Issue 或 PR 发表任何评论（含设计评论、实施记录、关闭说明、测试报告、归档收尾记录等）时，末尾必须单独附带一行尾注 `Co-authored-by: qoder-bot-agent (<stage>)`（`<stage>` 依次取 `planning`、`product`、`arch`、`coding`、`test`），用于与仓库所有者本人评论可靠区分，防止自动化误触发或死循环。不含该尾注的评论视为人工本人评论。
 
+### Issue 状态机（全阶段共用）
+
+Issue 原生状态按状态机流转，不是线性流水线，存在小修改、重设计、门禁三类循环。各阶段下文的具体步骤与本节一致；遇到本节转移表未列出的“当前状态 + 触发事件”组合时，不自行改状态，先在 Issue 回报并由人工决定。`needs-confirmation` 只是 `Backlog` 上的人工确认门禁标签，不是独立原生状态。
+
+```mermaid
+stateDiagram-v2
+    state "Backlog" as Backlog
+    state "Backlog + needs-confirmation" as Gate
+    state "Todo" as Todo
+    state "In progress" as InProgress
+    state "In review" as InReview
+    state "Done" as Done
+    state "Closed Duplicate" as Dup
+    state "Closed Not planned" as NotPlanned
+
+    [*] --> Backlog: 产品规划评审后发布 Issue
+
+    Backlog --> Dup: arch 核对已实现
+    Backlog --> NotPlanned: 人工决定不做
+    Backlog --> Todo: arch 设计完成且无阻塞项
+    Backlog --> Gate: arch 设计完成但有阻塞项
+
+    Gate --> Todo: 人工拍板并移除标签
+    Gate --> Backlog: 人工打回, arch 移除标签并重设计
+
+    Todo --> Gate: coding 发现未裁定阻塞项
+    Todo --> InProgress: coding 领取
+
+    InProgress --> InReview: coding 推送分支并创建 PR
+
+    InReview --> InReview: PR 人工小修改, coding 推送后重跑 CI 与测试
+    InReview --> Backlog: 人工打回设计, 关闭旧 PR 并删分支
+    InReview --> Done: 人工批准, test 合并
+
+    Done --> [*]: product 归档收尾
+    Dup --> [*]: product 同步 plan 状态
+    NotPlanned --> [*]: product 同步 plan 状态
+```
+
+| 当前状态 | 触发事件 | 前提条件 | 执行者 | 动作 | 目标状态 |
+|---|---|---|---|---|---|
+| （新建） | 候选 plan 人工评审通过并授权发布 | 已打分类标签 | product | `gh issue create --label <分类>`，plan 记录 Issue 编号 | `Backlog` |
+| `Backlog` | 架构核对 | 已有实现证据且有可指向的被重复 Issue | arch | 评论证据，`gh issue close --reason duplicate --duplicate-of …` | `Duplicate`（关闭） |
+| `Backlog` | 人工决定不做 | — | 人工 | 以 `Not planned` 关闭 | `Not planned`（关闭） |
+| `Backlog` | 架构设计完成 | 阻塞性待确认项为“无” | arch | 发设计评论，`setIssueStatus` 设 `Todo` 并读回 | `Todo` |
+| `Backlog` | 架构设计完成 | 存在阻塞性待确认项 | arch | 发设计评论并列待拍板清单，打 `needs-confirmation` | `Backlog` + 门禁 |
+| `Backlog` / `Todo`（含门禁） | 架构阶段再次扫描 | 已有设计评论，之后无人工本人评论，无开放 PR 与活动分支 | arch | 跳过，不评论、不改标签与状态，仅在阶段汇总列出 | 不变 |
+| `Backlog` + 门禁 | 人工确认 | 人工已拍板 | 人工 | 移除 `needs-confirmation`，状态改 `Todo` | `Todo` |
+| `Backlog`（含门禁） | 人工打回重设计 | 存在晚于最后设计评论的人工本人评论 | arch | 关闭关联开放 PR 并删旧分支（PR 评论记 `head` SHA），移除门禁标签，发取代原设计的新设计评论 | 按新设计的阻塞项判定：`Todo` 或 `Backlog` + 门禁 |
+| `Todo` | 编码阶段领取 | 无门禁标签，已有设计评论与分类标签 | coding | `setIssueStatus` 设 `In progress` 并读回，建 worktree 与规范分支 | `In progress` |
+| `Todo` | 编码阶段核对 | 缺设计评论，或有未裁定阻塞项、互斥设计 | coding | 在 Issue 回报，打 `needs-confirmation` | `Backlog` + 门禁 |
+| `In progress` | 实现与自测完成 | 受影响模块测试通过 | coding | 提交、推送，`gh pr create` 正文写 `Closes #<编号>`，设 `In review` 并读回 | `In review` |
+| `In review` | PR 人工评论或非 `approved` Review | PR 仍为 `OPEN`，修改不违背现行设计 | coding → CI → test | 原分支最小修改并推送，`CI gate` 通过后测试阶段重验 | `In review`（不变） |
+| `In review` | `CI gate` 失败或未完成 | — | test | 回报失败日志，停止验收 | `In review`（不变） |
+| `In review` | 人工打回设计 | 人工在 Issue 评论意见 | 人工（或 test 代执行） → arch | 关闭旧 PR 并删分支（评论记 `head` SHA），状态退回 `Backlog`，由 arch 重设计 | `Backlog` |
+| `In review` | 人工明确批准合入 | `CI gate` 已通过，测试报告已发布 | test | `gh pr merge`（策略由人工指定），Issue 由 `Closes` 自动关闭，再设 `Done` 并读回 | `Done`（关闭） |
+| `Done` / `Duplicate` / `Not planned` | Issue 关闭 | 归档分支用 `docs/archive-*` 或 `chore/archive-*` | product | 按「归档收尾」处置 plan、features 与索引 | 终态，不再流转 |
+
 ### 产品规划
 
 [docs/plans/](docs/plans/) 是未来功能规划入口，不替代 `docs/features/` 的现行功能文档或唯一接口契约。
