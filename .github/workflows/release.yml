@@ -14,7 +14,7 @@ name: Release
 #   清单 android-update.json 字段冻结 {versionCode, url, sha256}：versionCode 用 aapt2 从 APK
 #   读回，url 为该 tag 正式 APK 资产的 Release API assets[].url（api.github.com 资产 URL，
 #   R1 决策 1；不用 github.com browser_download_url），sha256 为 APK 实际哈希。
-#   android-package.yml 的测试签名 APK 不得作为本流水线资产（负对照门禁强制拒绝）。
+#   非正式证书签名的 APK 不得作为本流水线资产（job 内一次性临时密钥负对照门禁强制拒绝）。
 #
 # Issue #25 新增 macOS 资产段：build（Windows）∥ android-assets ∥ mac-assets（universal zip，
 #   未签名降级如实记录）→ publish（needs: [build, android-assets, mac-assets]）。
@@ -191,11 +191,10 @@ jobs:
     needs: [archive-gate, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # 正式签名 secret 仅出现在本 job；contents: read 保持只读，actions: read 供负对照
-    # 只读下载测试轨（android-package.yml）最新成功 artifact。本 job 不接触 Release API。
+    # 正式签名 secret 仅出现在本 job；负对照在 job 内用一次性临时密钥重签副本自证，
+    # 不依赖跨工作流历史 artifact、不引入测试 secret，仅保留 contents: read，不接触 Release API。
     permissions:
       contents: read
-      actions: read
     steps:
       - name: Validate tag format
         shell: bash
@@ -335,21 +334,56 @@ jobs:
             exit 1
           fi
           echo "Tampered APK rejected as expected"
-      - name: Negative control - test-signed APK must fail release pin assertion
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Negative control - wrong-cert APK must fail release pin assertion
+        shell: bash
         run: |
-          RUN_ID=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-package.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$RUN_ID" ]; then
-            echo "::error::No successful test-track run available for wrong-cert negative control"
-            exit 1
-          fi
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name qoderbot-android-apk --dir /tmp/test-apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs /tmp/test-apk/app-release.apk > /tmp/test-apk-certs.txt
-          grep -qi 'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c' /tmp/test-apk-certs.txt \
-            || { echo "::error::Downloaded control APK does not carry the test certificate"; exit 1; }
-          if grep -qi '37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2' /tmp/test-apk-certs.txt; then
-            echo "::error::Test-signed APK unexpectedly matched the release pin"
+          set -euo pipefail
+          RELEASE_PIN='37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2'
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          NEG_KS=/tmp/ephemeral-neg.keystore
+          NEG_APK=/tmp/wrong-cert.apk
+          trap 'rm -f "$NEG_KS" "$NEG_APK" /tmp/wrong-cert-certs.txt /tmp/wrong-cert-v1.txt' EXIT
+          export NEG_PASS
+          NEG_PASS=$(openssl rand -hex 16)
+          keytool -genkeypair \
+            -keystore "$NEG_KS" \
+            -storetype PKCS12 \
+            -alias negcontrol \
+            -keyalg RSA -keysize 2048 -sigalg SHA256withRSA \
+            -validity 1 \
+            -dname "CN=QoderBot Negative Control, OU=CI, O=QoderBot, C=US" \
+            -storepass "$NEG_PASS" \
+            -keypass "$NEG_PASS"
+          NEG_PIN=$(keytool -exportcert -rfc -keystore "$NEG_KS" -storepass "$NEG_PASS" -alias negcontrol \
+            | openssl x509 -noout -fingerprint -sha256 \
+            | sed -E 's/^.*=//; s/://g' | tr '[:upper:]' '[:lower:]')
+          printf '%s' "$NEG_PIN" | grep -Eq '^[0-9a-f]{64}$' \
+            || { echo "::error::Failed to extract valid ephemeral cert SHA-256 fingerprint"; exit 1; }
+          [ "$NEG_PIN" != "$RELEASE_PIN" ] \
+            || { echo "::error::Ephemeral cert unexpectedly matched release pin"; exit 1; }
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "$NEG_APK"
+          "$APKSIGNER" sign \
+            --ks "$NEG_KS" \
+            --ks-key-alias negcontrol \
+            --ks-pass env:NEG_PASS \
+            --key-pass env:NEG_PASS \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            "$NEG_APK"
+          unset NEG_PASS
+          "$APKSIGNER" verify --verbose --print-certs "$NEG_APK" > /tmp/wrong-cert-certs.txt
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' /tmp/wrong-cert-certs.txt \
+            || { echo "::error::Control APK not verified with v2 scheme"; exit 1; }
+          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' /tmp/wrong-cert-certs.txt \
+            || { echo "::error::Control APK not verified with v3 scheme"; exit 1; }
+          "$APKSIGNER" verify --verbose --min-sdk-version 23 "$NEG_APK" > /tmp/wrong-cert-v1.txt
+          grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/wrong-cert-v1.txt \
+            || { echo "::error::Control APK not verified with v1 scheme"; exit 1; }
+          grep -qi "$NEG_PIN" /tmp/wrong-cert-certs.txt \
+            || { echo "::error::Control APK does not carry the ephemeral certificate"; exit 1; }
+          if grep -qi "$RELEASE_PIN" /tmp/wrong-cert-certs.txt; then
+            echo "::error::Wrong-cert APK unexpectedly matched the release pin"
             exit 1
           fi
           echo "Wrong-cert control rejected by release pin assertion as expected"

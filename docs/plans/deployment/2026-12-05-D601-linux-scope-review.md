@@ -26,7 +26,7 @@
 - 正式架构：[跨端架构 L7–11](../../features/2026-11-30-multi-platform-architecture.md#L7-L11)独立客户端范围同样不含 Linux。
 - 打包配置：[desktop/package.json L24–40](../../../desktop/package.json#L24-L40)显式配置 Windows NSIS/mac ZIP，没有项目专用 Linux 目标。
 - 安全代码：[runtime.mjs L11–16](../../../desktop/src/runtime.mjs#L11-L16)要求系统加密可用，不能推断 Linux 系统保护已验证。
-- CI：[android-package.yml L20–23](../../../.github/workflows/android-package.yml#L20-L23)的 ubuntu runner 是 Android 构建环境，不是 Linux 产品证据。
+- CI：[android-release-package.yml L21–25](../../../.github/workflows/android-release-package.yml#L21-L25) 的 ubuntu runner 是 Android 构建环境，不是 Linux 产品证据（原测试轨 `android-package.yml` 已移除）。
 
 ## 前置依赖与冲突
 

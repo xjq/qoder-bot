@@ -40,17 +40,20 @@ test('release 工作流两段式：build 不接触 Release API，publish 无审�
   assert.match(yaml, /github\.ref_name/);
 });
 
-test('release 工作流 android-assets 段只读签名/验签/读回，不接触 Release API，测试签名 APK 被负对照拒绝', async () => {
+test('release 工作流 android-assets 段只读签名/验签/读回，不接触 Release API，非正式签名 APK 被自包含负对照拒绝', async () => {
   const yaml = await readWorkflow();
   const androidStart = yaml.indexOf('\n  android-assets:');
   const macStart = yaml.indexOf('\n  mac-assets:');
   const publishStart = yaml.indexOf('\n  publish:');
   assert.ok(androidStart > 0 && macStart > androidStart && publishStart > macStart, 'android-assets job section not found');
   const androidSection = yaml.slice(androidStart, macStart);
-  // android-assets 与 build 同为只读构建段：不接触 Release API、不提权 write。
+  // android-assets 与 build 同为只读构建段：不接触 Release API、不提权 write、不依赖跨工作流 artifact。
   assert.ok(!androidSection.includes('gh release'), 'android-assets job must not touch Release API');
   assert.ok(!androidSection.includes('contents: write'), 'android-assets job must stay read-only');
-  assert.match(androidSection, /permissions:\s*\n\s*contents: read\s*\n\s*actions: read/);
+  assert.ok(!androidSection.includes('actions: read'), 'android-assets job must not require actions: read');
+  assert.ok(!androidSection.includes('gh run '), 'android-assets job must not depend on cross-workflow run artifacts');
+  assert.ok(!androidSection.includes('ANDROID_TEST_KEYSTORE_BASE64'), 'android-assets job must not reference test keystore secret');
+  assert.match(androidSection, /permissions:\s*\n\s*contents: read/);
   assert.match(androidSection, /actions\/upload-artifact@v4/);
   assert.match(androidSection, /name: release-android-\$\{\{ github\.ref_name \}\}/);
   // 同构复制 #26 D406 签名序列（含 D1 修复）：apksigner 显式重签 v1/v2/v3 + 强制校验 v1。
@@ -65,10 +68,10 @@ test('release 工作流 android-assets 段只读签名/验签/读回，不接触
   assert.match(androidSection, /aapt2" dump badging/);
   assert.match(androidSection, /APK versionName \$actual_name != tag version/);
   assert.match(androidSection, /APK versionCode \$actual_code != app\.json/);
-  // 负对照：篡改副本与测试签名 APK 必须被拒绝。
+  // 负对照：篡改副本与 job 内一次性临时密钥重签副本均必须被拒绝。
   assert.match(androidSection, /Tampered APK unexpectedly passed signature verification/);
-  assert.match(androidSection, /Test-signed APK unexpectedly matched the release pin/);
-  assert.match(androidSection, /fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c/);
+  assert.match(androidSection, /keytool -genkeypair/);
+  assert.match(androidSection, /Wrong-cert APK unexpectedly matched the release pin/);
   // 签名 secret 仅出现在 android-assets 段，publish 段不接触。
   assert.match(androidSection, /ANDROID_RELEASE_KEYSTORE_BASE64/);
   const publishSection = yaml.slice(publishStart);
@@ -145,6 +148,19 @@ test('mac-package 手动工作流仅 workflow_dispatch、只读权限、--publis
   assert.match(yaml, /desktop\/dist-pack\/\*\.zip/);
   assert.match(yaml, /desktop\/dist-pack\/latest-mac\.yml/);
   assert.ok(!yaml.includes('gh release'), 'manual packaging must not touch Release API');
+});
+
+test('android-release-package 手动工作流仅 workflow_dispatch、最小只读权限与自包含负对照', async () => {
+  const yaml = (await readFile(new URL('../../.github/workflows/android-release-package.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  assert.match(yaml, /workflow_dispatch/);
+  assert.ok(!yaml.includes('tags:'), 'manual android release packaging must not trigger on tag push');
+  assert.match(yaml, /permissions:\n  contents: read/);
+  assert.ok(!yaml.includes('actions: read'), 'android-release-package must not require actions: read');
+  assert.ok(!yaml.includes('gh run '), 'android-release-package must not depend on cross-workflow run artifacts');
+  assert.ok(!yaml.includes('gh release'), 'android-release-package must not touch Release API');
+  assert.ok(!yaml.includes('ANDROID_TEST_KEYSTORE_BASE64'), 'android-release-package must not reference test keystore secret');
+  assert.match(yaml, /keytool -genkeypair/);
+  assert.match(yaml, /Wrong-cert APK unexpectedly matched the release pin/);
 });
 
 test('release 工作流强制版本核对与 sha512 自检，发布用 --verify-tag 与 --clobber 并读回资产', async () => {
