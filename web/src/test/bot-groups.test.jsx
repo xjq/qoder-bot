@@ -79,7 +79,7 @@ it('publishes the first member before displaying a new group, with no empty grou
 it('moves through the menu without switching the selected Bot, clearing drafts, or rebuilding SSE', async () => {
   render(<App />);
   await userEvent.click(await screen.findByRole('button', { name: '打开 Bot 助手甲' }));
-  await screen.findByText('保留的历史');
+  await within(screen.getByRole('log', { name: '聊天消息' })).findByText('保留的历史');
   await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
   await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '保留草稿');
   const stream = calls.find(call => call.path.endsWith('/stream'));
@@ -88,7 +88,7 @@ it('moves through the menu without switching the selected Bot, clearing drafts, 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   const moved = within(screen.getByRole('region', { name: '分组 工作' })).getByRole('button', { name: '打开 Bot 助手甲' });
   expect(moved).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByText('保留的历史')).toBeInTheDocument();
+  expect(within(screen.getByRole('log', { name: '聊天消息' })).getByText('保留的历史')).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: '消息' })).toHaveValue('保留草稿');
   expect(stream.signal.aborted).toBe(false);
   expect(calls.filter(call => call.path.endsWith('/stream'))).toHaveLength(1);
@@ -165,7 +165,7 @@ it.each(['未分组', 'a'.repeat(51), 'a\u0085b', '\ud800'])('refuses an invalid
 it('allows moving a running Bot while keeping its archive action disabled', async () => {
   render(<App />);
   await userEvent.click(await screen.findByRole('button', { name: '打开 Bot 助手甲' }));
-  await screen.findByText('保留的历史');
+  await within(screen.getByRole('log', { name: '聊天消息' })).findByText('保留的历史');
   await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
   act(() => streamController.enqueue(new TextEncoder().encode('event: qoderbot\ndata: {"type":"session.status","sessionId":"s","status":"running","archived":false}\n\n')));
   await screen.findByRole('button', { name: '打断对话' });
