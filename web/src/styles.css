@@ -120,3 +120,11 @@ textarea { caret-color: var(--bt-accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0s !important; transition-duration: 0s !important; }
 }
+
+/* U172: 侧栏列表滚动条仅滚动活动期间显示；不改冻结源全局滚动条规则。 */
+.dsb-side-list.bt-list::-webkit-scrollbar-thumb{background-color:transparent}
+.dsb-side-list.bt-list[data-scrolling]::-webkit-scrollbar-thumb{background-color:var(--bt-line-2)}
+.dsb-side-list.bt-list[data-scrolling]::-webkit-scrollbar-thumb:hover{background-color:var(--bt-ink-3)}
+@media (prefers-reduced-motion: no-preference){
+  .dsb-side-list.bt-list::-webkit-scrollbar-thumb{transition:background-color .16s ease}
+}
