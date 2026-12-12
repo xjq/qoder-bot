@@ -198,12 +198,60 @@ test('request and redirect guards mount and clean up on the provided updater ses
   assert.equal((await noSession.manager.check()).errorCode, 'UPDATE_UNAVAILABLE');
 });
 
-test('non-Windows platforms and missing updater report explicit errors without network activity', async t => {
-  const mac = setup(t, { platform: 'darwin', updater: null });
-  const state = await mac.manager.check();
+test('unsupported platforms and missing updater report explicit errors without network activity', async t => {
+  const linux = setup(t, { platform: 'linux', updater: null });
+  const state = await linux.manager.check();
   assert.equal(state.errorCode, 'UPDATE_PLATFORM_UNSUPPORTED');
+  const mac = setup(t, { platform: 'darwin', updater: null });
+  assert.equal((await mac.manager.check()).errorCode, 'UPDATE_UNAVAILABLE');
   const broken = setup(t, { updater: null });
   assert.equal((await broken.manager.check()).errorCode, 'UPDATE_UNAVAILABLE');
+});
+
+test('darwin flows through the same state machine and installs via argument-less Squirrel quitAndInstall', async t => {
+  const f = setup(t, { platform: 'darwin' });
+  f.answerWith(0);
+  const checking = f.manager.check();
+  assert.equal(f.manager.getState().state, 'checking');
+  f.updater.emit('update-available', { version: '0.2.0' });
+  f.updater.emit('download-progress', { percent: 42.5 });
+  assert.deepEqual(f.manager.getState(), { state: 'downloading', currentVersion: '0.1.0', version: '0.2.0', progress: 42.5, errorCode: null });
+  f.updater.emit('update-downloaded', { version: '0.2.0' });
+  await checking; await pause();
+  assert.equal(f.manager.getState().state, 'installing');
+  assert.equal(f.dialogs.length, 1);
+  assert.match(f.dialogs[0].detail, /Gatekeeper/);
+  assert.match(f.dialogs[0].detail, /签名/);
+  assert.equal(f.dialogs[0].detail.includes('SmartScreen'), false);
+  // MacUpdater.quitAndInstall() takes no arguments; silent/force-run flags are Windows-only.
+  assert.deepEqual(f.updater.calls, ['check', ['install']]);
+});
+
+test('darwin declining the ask keeps downloaded state and settings install stays argument-less', async t => {
+  const f = setup(t, { platform: 'darwin' });
+  f.answerWith(1);
+  await f.manager.check();
+  f.updater.emit('update-downloaded', { version: '0.2.0' });
+  await pause();
+  assert.equal(f.manager.getState().state, 'downloaded');
+  assert.deepEqual(f.updater.calls, ['check']);
+  assert.equal(f.manager.execute('installUpdate').state, 'installing');
+  assert.deepEqual(f.updater.calls, ['check', ['install']]);
+});
+
+test('darwin keeps the sha512 fail-closed contract and the pinned-host redirect guard', async t => {
+  const f = setup(t, { platform: 'darwin' });
+  await f.manager.check();
+  f.updater.emit('update-available', { version: '0.2.0' });
+  f.updater.emit('error', new Error('sha512 checksum mismatch SYNTHETIC_DETAIL'));
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_CHECKSUM_MISMATCH');
+  assert.equal(JSON.stringify(f.manager.getState()).includes('SYNTHETIC'), false);
+  assert.throws(() => f.manager.execute('installUpdate'), { code: 'INVALID_INPUT' });
+  await f.manager.check();
+  f.session.listeners.redirect({ redirectURL: 'https://evil.example/asset' });
+  assert.equal(f.manager.getState().errorCode, 'UPDATE_REDIRECT_BLOCKED');
+  assert.deepEqual(await requestThrough(f.session, 'https://github.com/xjq/qoder-bot/releases/latest'), { cancel: true });
+  assert.deepEqual(await requestThrough(f.session, 'https://objects.githubusercontent.com/asset'), { cancel: true });
 });
 
 test('duplicate checks while busy are ignored and dispose detaches every listener', async t => {

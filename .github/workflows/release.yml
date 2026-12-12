@@ -15,6 +15,11 @@ name: Release
 #   读回，url 为该 tag 正式 APK 资产的 Release API assets[].url（api.github.com 资产 URL，
 #   R1 决策 1；不用 github.com browser_download_url），sha256 为 APK 实际哈希。
 #   android-package.yml 的测试签名 APK 不得作为本流水线资产（负对照门禁强制拒绝）。
+#
+# Issue #25 新增 macOS 资产段：build（Windows）∥ android-assets ∥ mac-assets（universal zip，
+#   未签名降级如实记录）→ publish（needs: [build, android-assets, mac-assets]）。
+#   mac-assets 只读构建 + latest-mac.yml sha512 自检，不接触 Release API；
+#   mac 资产为 zip + latest-mac.yml（electron-updater mac 通道 feed），不含 blockmap。
 
 on:
   push:
@@ -275,11 +280,84 @@ jobs:
             release-android/android-meta.json
           if-no-files-found: error
 
+  mac-assets:
+    name: Build macOS assets (no release access)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Validate tag format
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+|-beta\.[0-9]+)?$'; then
+            echo "::error::tag must match vX.Y.Z (optionally -rc.N or -beta.N), got: $TAG"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - name: Install web dependencies
+        run: npm --prefix web ci
+      - name: Install desktop dependencies
+        run: npm --prefix desktop ci
+      - name: Verify tag version matches desktop package version
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          pkg_version=$(node -p "require('./desktop/package.json').version")
+          if [ "$pkg_version" != "$version" ]; then
+            echo "::error::tag $TAG does not match desktop/package.json version $pkg_version"
+            exit 1
+          fi
+      - name: Build macOS universal zip (publish never)
+        run: npm --prefix desktop run dist
+      - name: Verify latest-mac.yml against zip hash
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          dist=desktop/dist-pack
+          zip_count=$(find "$dist" -maxdepth 1 -name '*.zip' | wc -l | tr -d ' ')
+          [ "$zip_count" = "1" ] || { echo "::error::expected exactly one mac zip, found $zip_count"; exit 1; }
+          zip=$(find "$dist" -maxdepth 1 -name '*.zip' | head -1)
+          [ -f "$dist/latest-mac.yml" ] || { echo "::error::latest-mac.yml missing in $dist"; exit 1; }
+          yml_version=$(sed -n 's/^version:[[:space:]]*//p' "$dist/latest-mac.yml")
+          yml_path=$(sed -n 's/^path:[[:space:]]*//p' "$dist/latest-mac.yml")
+          yml_sha512=$(sed -n 's/^sha512:[[:space:]]*//p' "$dist/latest-mac.yml")
+          [ "$yml_version" = "$version" ] || { echo "::error::latest-mac.yml version $yml_version != tag version $version"; exit 1; }
+          [ "$yml_path" = "$(basename "$zip")" ] || { echo "::error::latest-mac.yml path $yml_path != zip name $(basename "$zip")"; exit 1; }
+          [ -n "$yml_sha512" ] || { echo "::error::latest-mac.yml has no sha512 field"; exit 1; }
+          actual=$(openssl dgst -sha512 -binary "$zip" | base64 | tr -d '\n')
+          [ "$yml_sha512" = "$actual" ] || { echo "::error::latest-mac.yml sha512 does not match zip hash"; exit 1; }
+          echo "latest-mac.yml verified: version=$version path=$yml_path sha512 OK"
+      - name: Upload macOS release assets as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-mac-${{ github.ref_name }}
+          path: |
+            desktop/dist-pack/*.zip
+            desktop/dist-pack/latest-mac.yml
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub Release (auto on tag push)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [build, android-assets]
+    needs: [build, android-assets, mac-assets]
     permissions:
       contents: write
     steps:
@@ -303,6 +381,26 @@ jobs:
           [ -f "$yml_path" ] || { echo "installer $yml_path missing"; exit 1; }
           actual_sha512=$(openssl dgst -sha512 -binary "$yml_path" | base64 -w0)
           [ "$yml_sha512" = "$actual_sha512" ] || { echo "sha512 mismatch, refusing to publish"; exit 1; }
+      - name: Download macOS release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-mac-${{ github.ref_name }}
+          path: release-mac
+      - name: Re-verify macOS assets before upload
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-mac
+          version="${TAG#v}"
+          yml_version=$(sed -n 's/^version:[[:space:]]*//p' latest-mac.yml)
+          yml_path=$(sed -n 's/^path:[[:space:]]*//p' latest-mac.yml)
+          yml_sha512=$(sed -n 's/^sha512:[[:space:]]*//p' latest-mac.yml)
+          [ "$yml_version" = "$version" ] || { echo "latest-mac.yml version mismatch"; exit 1; }
+          [ -f "$yml_path" ] || { echo "mac zip $yml_path missing"; exit 1; }
+          actual_sha512=$(openssl dgst -sha512 -binary "$yml_path" | base64 -w0)
+          [ "$yml_sha512" = "$actual_sha512" ] || { echo "mac sha512 mismatch, refusing to publish"; exit 1; }
       - name: Download Android release assets
         uses: actions/download-artifact@v4
         with:
@@ -376,6 +474,16 @@ jobs:
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             ./*.exe ./*.exe.blockmap ./latest.yml
+      - name: Upload macOS assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-mac
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            ./*.zip ./latest-mac.yml
       - name: Upload Android APK and render update manifest
         shell: bash
         env:
@@ -417,6 +525,22 @@ jobs:
           echo "$assets" | grep -Fxq "$yml_path" || { echo "latest.yml url asset missing"; exit 1; }
           echo "Release $TAG assets verified:"
           echo "$assets"
+      - name: Read back macOS assets and verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release-mac
+          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for f in ./*.zip ./latest-mac.yml; do
+            name=$(basename "$f")
+            echo "$assets" | grep -Fxq "$name" || { echo "mac asset $name missing from release"; exit 1; }
+          done
+          yml_path=$(sed -n 's/^path:[[:space:]]*//p' latest-mac.yml)
+          echo "$assets" | grep -Fxq "$yml_path" || { echo "latest-mac.yml url asset missing"; exit 1; }
+          echo "macOS release assets verified"
       - name: Read back Android assets and verify manifest
         shell: bash
         env:

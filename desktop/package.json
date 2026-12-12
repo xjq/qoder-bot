@@ -41,7 +41,7 @@
     ],
     "win": { "target": "nsis", "icon": "assets/icon.png", "artifactName": "QoderBot-Setup-${version}.${ext}" },
     "nsis": { "oneClick": false, "perMachine": false, "allowElevation": false },
-    "mac": { "target": "zip", "category": "public.app-category.productivity", "icon": "assets/icon.icns" },
+    "mac": { "target": [{ "target": "zip", "arch": ["universal"] }], "category": "public.app-category.productivity", "icon": "assets/icon.icns", "artifactName": "QoderBot-${version}-mac.${ext}" },
     "publish": { "provider": "github", "owner": "xjq", "repo": "qoder-bot" }
   }
 }

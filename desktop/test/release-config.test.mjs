@@ -12,20 +12,24 @@ test('桌面 publish 指向 xjq/qoder-bot GitHub Release，pack/dist 保持 --pu
   assert.match(pkg.scripts.dist, /--publish never/);
   assert.equal(pkg.build.win.target, 'nsis');
   assert.ok(pkg.build.win.artifactName && !/\s/.test(pkg.build.win.artifactName), 'installer artifactName must be URL-safe so latest.yml path matches the release asset name');
+  // Issue #25：universal 单 zip 覆盖双架构自动更新 feed；artifactName URL-safe 与 latest-mac.yml path 一致。
+  assert.deepEqual(pkg.build.mac.target, [{ target: 'zip', arch: ['universal'] }]);
+  assert.ok(pkg.build.mac.artifactName && !/\s/.test(pkg.build.mac.artifactName), 'mac artifactName must be URL-safe so latest-mac.yml path matches the release asset name');
 });
 
 test('release 工作流两段式：build 不接触 Release API，publish 无审批门禁且权限最小化', async () => {
   const yaml = await readWorkflow();
   const buildStart = yaml.indexOf('\n  build:');
   const androidStart = yaml.indexOf('\n  android-assets:');
+  const macStart = yaml.indexOf('\n  mac-assets:');
   const publishStart = yaml.indexOf('\n  publish:');
-  assert.ok(buildStart > 0 && androidStart > buildStart && publishStart > androidStart, 'build/android-assets/publish job sections not found in order');
+  assert.ok(buildStart > 0 && androidStart > buildStart && macStart > androidStart && publishStart > macStart, 'build/android-assets/mac-assets/publish job sections not found in order');
   const buildSection = yaml.slice(buildStart, androidStart);
   const publishSection = yaml.slice(publishStart);
   assert.ok(!buildSection.includes('gh release'), 'build job must not touch Release API');
   assert.ok(!buildSection.includes('contents: write'), 'build job must stay read-only');
   assert.match(buildSection, /actions\/upload-artifact@v4/);
-  assert.match(publishSection, /needs: \[build, android-assets\]/);
+  assert.match(publishSection, /needs: \[build, android-assets, mac-assets\]/);
   assert.ok(!publishSection.includes('environment:'), 'publish job must not gate on an approval environment');
   assert.match(publishSection, /permissions:\s*\n\s*contents: write/);
   assert.match(yaml, /permissions:\n  contents: read/);
@@ -39,9 +43,10 @@ test('release 工作流两段式：build 不接触 Release API，publish 无审�
 test('release 工作流 android-assets 段只读签名/验签/读回，不接触 Release API，测试签名 APK 被负对照拒绝', async () => {
   const yaml = await readWorkflow();
   const androidStart = yaml.indexOf('\n  android-assets:');
+  const macStart = yaml.indexOf('\n  mac-assets:');
   const publishStart = yaml.indexOf('\n  publish:');
-  assert.ok(androidStart > 0 && publishStart > androidStart, 'android-assets job section not found');
-  const androidSection = yaml.slice(androidStart, publishStart);
+  assert.ok(androidStart > 0 && macStart > androidStart && publishStart > macStart, 'android-assets job section not found');
+  const androidSection = yaml.slice(androidStart, macStart);
   // android-assets 与 build 同为只读构建段：不接触 Release API、不提权 write。
   assert.ok(!androidSection.includes('gh release'), 'android-assets job must not touch Release API');
   assert.ok(!androidSection.includes('contents: write'), 'android-assets job must stay read-only');
@@ -99,6 +104,47 @@ test('release 工作流 publish Android 段：递增门禁前置、url 取 pinne
   assert.match(publishSection, /android sha256 mismatch, refusing to publish/);
   // Windows 段既有读回循环不弱化。
   assert.match(publishSection, /latest\.yml url asset missing/);
+});
+
+test('release 工作流 mac-assets 段只读构建与 latest-mac.yml 自检，publish 复核/上传/读回 mac 资产', async () => {
+  const yaml = await readWorkflow();
+  const macStart = yaml.indexOf('\n  mac-assets:');
+  const publishStart = yaml.indexOf('\n  publish:');
+  assert.ok(macStart > 0 && publishStart > macStart, 'mac-assets job section not found');
+  const macSection = yaml.slice(macStart, publishStart);
+  // mac-assets 与 build/android-assets 同为只读构建段：不接触 Release API、不提权 write。
+  assert.ok(!macSection.includes('gh release'), 'mac-assets job must not touch Release API');
+  assert.ok(!macSection.includes('contents: write'), 'mac-assets job must stay read-only');
+  assert.match(macSection, /runs-on: macos-latest/);
+  assert.match(macSection, /tag must match vX\.Y\.Z/);
+  assert.match(macSection, /does not match desktop\/package\.json version/);
+  assert.match(macSection, /npm --prefix desktop run dist/);
+  assert.match(macSection, /expected exactly one mac zip/);
+  assert.match(macSection, /latest-mac\.yml missing/);
+  assert.match(macSection, /latest-mac\.yml sha512 does not match zip hash/);
+  assert.match(macSection, /name: release-mac-\$\{\{ github\.ref_name \}\}/);
+  assert.match(macSection, /actions\/upload-artifact@v4/);
+  const publishSection = yaml.slice(publishStart);
+  assert.match(publishSection, /name: release-mac-\$\{\{ github\.ref_name \}\}/);
+  assert.match(publishSection, /latest-mac\.yml version mismatch/);
+  assert.match(publishSection, /mac sha512 mismatch, refusing to publish/);
+  assert.match(publishSection, /\.\/\*\.zip \.\/latest-mac\.yml/);
+  assert.match(publishSection, /mac asset \$name missing from release/);
+  assert.match(publishSection, /latest-mac\.yml url asset missing/);
+  // mac 段不引入签名 secret（无证书降级路径，Issue 正文口径）。
+  assert.ok(!macSection.includes('secrets.'), 'mac-assets must not reference signing secrets in the unsigned downgrade path');
+});
+
+test('mac-package 手动工作流仅 workflow_dispatch、只读权限、--publish never 并上传 zip 与 feed', async () => {
+  const yaml = await readFile(new URL('../../.github/workflows/mac-package.yml', import.meta.url), 'utf8');
+  assert.match(yaml, /workflow_dispatch/);
+  assert.ok(!yaml.includes('tags:'), 'manual mac packaging must not trigger on tag push (release.yml owns that)');
+  assert.match(yaml, /permissions:\n  contents: read/);
+  assert.match(yaml, /runs-on: macos-latest/);
+  assert.match(yaml, /npm --prefix desktop run dist/);
+  assert.match(yaml, /desktop\/dist-pack\/\*\.zip/);
+  assert.match(yaml, /desktop\/dist-pack\/latest-mac\.yml/);
+  assert.ok(!yaml.includes('gh release'), 'manual packaging must not touch Release API');
 });
 
 test('release 工作流强制版本核对与 sha512 自检，发布用 --verify-tag 与 --clobber 并读回资产', async () => {

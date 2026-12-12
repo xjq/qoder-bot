@@ -31,4 +31,6 @@ contextBridge.exposeInMainWorld('qoderbot', Object.freeze(bridge));
 
 window.addEventListener('DOMContentLoaded', () => {
   document.documentElement.dataset.platform = process.platform;
+  // Activates the frozen frame.css mac sidebar branch (html[data-mac]); the generated CSS stays untouched.
+  if (process.platform === 'darwin') document.documentElement.dataset.mac = '';
 });

@@ -1,0 +1,48 @@
+name: Mac Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to package (defaults to the selected branch)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Build macOS universal zip
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - name: Install web dependencies
+        run: npm --prefix web ci
+      - name: Install desktop dependencies
+        run: npm --prefix desktop ci
+      - name: Build macOS zip (publish never)
+        run: npm --prefix desktop run dist
+      - name: Upload macOS zip and update feed
+        uses: actions/upload-artifact@v4
+        with:
+          name: qoderbot-macos-zip
+          path: |
+            desktop/dist-pack/*.zip
+            desktop/dist-pack/latest-mac.yml
+          if-no-files-found: error
