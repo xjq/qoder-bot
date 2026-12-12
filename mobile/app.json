@@ -2,7 +2,7 @@
   "expo": {
     "name": "QoderBot",
     "slug": "qoder-bot",
-    "version": "0.1.0",
+    "version": "0.1.2",
     "orientation": "portrait",
     "scheme": "qoderbot",
     "userInterfaceStyle": "automatic",
@@ -10,7 +10,7 @@
     "assetBundlePatterns": ["**/*"],
     "android": {
       "package": "com.qoderbot.mobile",
-      "versionCode": 2
+      "versionCode": 3
     },
     "plugins": [
       ["expo-secure-store", { "configureAndroidBackup": true }],
