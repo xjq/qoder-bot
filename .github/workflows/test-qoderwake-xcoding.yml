@@ -1,9 +1,9 @@
 name: test-qoderwake-xcoding
 
 # PR 提测触发器：调用 QoderWake（xcoding）测试自动化。
-#   有 PR 被提交要求合并 -> pull_request.opened（非 draft）/ ready_for_review（draft 转正式）/ reopened
-#   其余事件均不触发：draft 首次提交不算“要求合并”，synchronize 与 closed（合入部署）归
-#   deploy-qoderwake-xcoding.yml，Issue 事件归 arch/coding 工作流。
+#   有 PR 被提交要求合并或已有开放 PR 推送新提交 -> pull_request.opened（非 draft）/ ready_for_review（draft 转正式）/ reopened / synchronize
+#   其余事件均不触发：draft 首次提交不算“要求合并”，closed（合入部署）归
+#   deploy-qoderwake-xcoding.yml，Issue 事件与 PR 评论修改归 arch/coding 工作流。
 # 载荷只带 PR 编号（加 repository 与 event 供路由），标题、分支、diff 由自动化自行按编号拉取。
 # 不限制 base 分支：任何 base 的 PR 提交都会触发，便于在功能分支间联调。
 # 与其它 QoderWake 工作流同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
@@ -11,7 +11,7 @@ name: test-qoderwake-xcoding
 
 on:
   pull_request:
-    types: [opened, ready_for_review, reopened]
+    types: [opened, ready_for_review, reopened, synchronize]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -70,11 +70,11 @@ jobs:
           fi
 
           # 复核用：PR 存在性与当前状态（标题、URL、分支只进日志，不进载荷）
-          gh pr view "$number" --json number,title,state,draft,baseRefName,headRefName,url \
+          gh pr view "$number" --json number,title,state,isDraft,baseRefName,headRefName,url \
             > /tmp/test-pr.json
-          jq '{number, state, draft, baseRefName, headRefName, title}' /tmp/test-pr.json
+          jq '{number, state, isDraft, baseRefName, headRefName, title}' /tmp/test-pr.json
           pr_state=$(jq -r '.state' /tmp/test-pr.json)
-          pr_draft=$(jq -r '.draft' /tmp/test-pr.json)
+          pr_draft=$(jq -r '.isDraft' /tmp/test-pr.json)
 
           if [ "$event" != 'manual.dispatch' ] && { [ "$pr_state" != 'OPEN' ] || [ "$pr_draft" = 'true' ]; }; then
             echo "::notice::PR #${number} is not an open ready-for-review PR (state=${pr_state} draft=${pr_draft}), skipping invocation"

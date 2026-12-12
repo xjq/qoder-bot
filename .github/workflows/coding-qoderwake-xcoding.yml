@@ -1,10 +1,13 @@
 name: coding-qoderwake-xcoding
 
 # 代码编写阶段触发器：调用 QoderWake（xcoding）编码自动化。
-#   Issue 状态被改成 Todo -> issues.status_changed 且新状态 category=planned（含 name=Todo 兜底）
+#   1) Issue 状态被改成 Todo -> issues.status_changed 且新状态 category=planned（含 name=Todo 兜底）
+#   2) 开放 PR 收到人工评论  -> issue_comment.created（PR 评论）或 pull_request_review.submitted（非 approved）
+#      且评论正文不含 Agent 尾注 "Co-authored-by: qoder-bot-agent"（防 QA/研发 Agent 同账号评论死循环）
 # 其它事件均不触发：新 Issue 提交与改成 Backlog 归 arch-qoderwake-xcoding.yml，
-#   In progress / In review / Done / Not planned / Duplicate 与 PR 事件也不走这里。
-# 载荷只带 Issue 编号（加 repository 与 event 供路由），设计与需求内容由自动化自行按编号拉取。
+#   In progress / In review / Done / Not planned / Duplicate 不走这里。
+# 载荷只带编号（Issue 触发带 issue_number；PR 评论触发带 pr_number 及从 Closes #<N> 解析的 issue_number），
+#   设计与评论内容由自动化自行按编号拉取。
 # Issue 状态是 GitHub public preview 能力且 REST 载荷不含 status：job 内用 GraphQL 复核当前状态与门禁标签，
 #   已继续流转（如紧接着改成 In progress）、非开放态或仍带 needs-confirmation 标签时跳过调用，避免重复或未确认起工。
 # 与 arch/deploy 工作流同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
@@ -12,6 +15,10 @@ name: coding-qoderwake-xcoding
 on:
   issues:
     types: [status_changed]
+  issue_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
   workflow_dispatch:
     inputs:
       issue_number:
@@ -19,13 +26,19 @@ on:
         required: false
         default: ''
         type: string
+      pr_number:
+        description: Optional open PR number to invoke for PR revision (takes precedence over issue_number)
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
   issues: read
+  pull-requests: read
 
 concurrency:
-  group: coding-qoderwake-xcoding-${{ github.event.issue.number || inputs.issue_number || github.run_id }}
+  group: coding-qoderwake-xcoding-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number || inputs.issue_number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -33,26 +46,112 @@ jobs:
     name: Invoke QoderWake (xcoding) automation for issue coding
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.action == 'status_changed' &&
-       (github.event.status.category == 'planned' || github.event.status.name == 'Todo'))
+      (github.event_name == 'issues' &&
+       github.event.action == 'status_changed' &&
+       (github.event.status.category == 'planned' || github.event.status.name == 'Todo')) ||
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request != null &&
+       github.event.issue.state == 'open' &&
+       !contains(github.event.comment.body || '', 'Co-authored-by: qoder-bot-agent')) ||
+      (github.event_name == 'pull_request_review' &&
+       github.event.pull_request.state == 'open' &&
+       github.event.review.state != 'approved' &&
+       !contains(github.event.review.body || '', 'Co-authored-by: qoder-bot-agent'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       QODERWAKE_ENDPOINT: https://api.qoder.com.cn/v1/qoderwake/automation/invoke/atk_KPC6LKVHYTCJH3JFEXQ4Z6GPCUPS4WUX
     steps:
-      - name: Resolve issue number
+      - name: Resolve target
         id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_ACTION: ${{ github.event.action }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           REPOSITORY: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+          COMMENT_BODY: ${{ github.event.comment.body || github.event.review.body || '' }}
         run: |
           set -euo pipefail
           owner="${REPOSITORY%%/*}"
           name="${REPOSITORY##*/}"
+
+          mode='issue'
+          if [ "$EVENT_NAME" = 'issue_comment' ] || [ "$EVENT_NAME" = 'pull_request_review' ]; then
+            mode='pr'
+          elif [ "$EVENT_NAME" = 'workflow_dispatch' ] && [ -n "${INPUT_PR_NUMBER:-}" ]; then
+            mode='pr'
+          fi
+
+          if [ "$mode" = 'pr' ]; then
+            if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+              event='manual.dispatch'
+              pr_number="${INPUT_PR_NUMBER:-}"
+            elif [ "$EVENT_NAME" = 'issue_comment' ]; then
+              event="issue_comment.$EVENT_ACTION"
+              pr_number="${ISSUE_NUMBER:-}"
+            else
+              event="pull_request_review.$EVENT_ACTION"
+              pr_number="${PR_NUMBER:-}"
+            fi
+
+            pr_number="$(tr -dc '0-9' <<< "$pr_number")"
+            if [ -z "$pr_number" ]; then
+              echo "::error::No numeric PR number resolved"
+              exit 1
+            fi
+
+            # 纵深防循环：忽略带 Agent 尾注或历史未带尾注的 QA 报告前缀评论
+            if [ "$EVENT_NAME" != 'workflow_dispatch' ]; then
+              if grep -Fq 'Co-authored-by: qoder-bot-agent' <<< "$COMMENT_BODY"; then
+                echo "::notice::PR #$pr_number comment carries Agent marker, skipping invocation"
+                echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+                echo "skipped: PR #$pr_number agent comment" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              if grep -Eq '^#{1,2}[[:space:]]+QA([[:space:]]|$)' <<< "$COMMENT_BODY"; then
+                echo "::notice::PR #$pr_number comment matches legacy QA report prefix, skipping invocation"
+                echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+                echo "skipped: PR #$pr_number legacy QA comment" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
+
+            gh pr view "$pr_number" --json number,title,state,isDraft,baseRefName,headRefName,body \
+              > /tmp/coding-pr.json
+            pr_state=$(jq -r '.state' /tmp/coding-pr.json)
+            echo "PR #${pr_number} $(jq -r '.title' /tmp/coding-pr.json) — state: ${pr_state}"
+
+            if [ "$event" != 'manual.dispatch' ] && [ "$pr_state" != 'OPEN' ]; then
+              echo "::notice::PR #$pr_number is not OPEN (state=$pr_state), skipping invocation"
+              echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+              echo "skipped: PR #$pr_number state=$pr_state" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            # 从 PR 正文提取 Closes #<N> 关联 Issue 编号（可选）
+            linked_issue=$(jq -r '.body // ""' /tmp/coding-pr.json \
+              | grep -Eio 'closes[[:space:]]+#[0-9]+' | head -n 1 | tr -dc '0-9' || true)
+
+            if [ -n "$linked_issue" ]; then
+              jq -n --arg repository "$REPOSITORY" --arg event "$event" \
+                --argjson pr_number "$pr_number" --argjson issue_number "$linked_issue" \
+                '{repository: $repository, event: $event, pr_number: $pr_number, issue_number: $issue_number}' \
+                > /tmp/coding-payload.json
+            else
+              jq -n --arg repository "$REPOSITORY" --arg event "$event" \
+                --argjson pr_number "$pr_number" \
+                '{repository: $repository, event: $event, pr_number: $pr_number}' \
+                > /tmp/coding-payload.json
+            fi
+            cat /tmp/coding-payload.json | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "invoke_needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
             event='manual.dispatch'

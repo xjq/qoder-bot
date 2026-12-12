@@ -14,6 +14,8 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 ## 开发规范
 
+> **Agent 评论标识（全阶段强制）**：所有阶段 Agent 在 GitHub Issue 或 PR 发表任何评论（含设计评论、实施记录、关闭说明、测试报告等）时，末尾必须单独附带一行尾注 `Co-authored-by: qoder-bot-agent (<stage>)`（`<stage>` 依次取 `planning`、`arch`、`coding`、`test`），用于与仓库所有者本人评论可靠区分，防止自动化误触发或死循环。不含该尾注的评论视为人工本人评论。
+
 ### 产品规划
 
 [docs/plans/](docs/plans/) 是未来功能规划入口，不替代 `docs/features/` 的现行功能文档或唯一接口契约。
@@ -36,7 +38,10 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 1. **读取开放 Issue**：用 `gh issue list --state open` 取当前仓库的开放 Issue，逐条处理；不凭记忆、计划或历史记录代替 Issue 原文。
 2. **核对是否已实现**：按 Issue 描述逐项对照正式文档（`docs/features/`、唯一接口契约和各端开发说明）与对应源码、测试，记录可复核的路径和行号证据。证据不足以判定时按未实现处理并写明缺口，不凭印象标记重复。
 3. **已实现则标记重复**：把该 Issue 置为原生 `Duplicate` 状态并关联被重复的 Issue（`gh issue close <编号> --reason duplicate --duplicate-of <被重复 Issue 编号或 URL>`，等价于 `setIssueStatus` 传 `duplicateIssueId`），在评论中写明已实现的证据。重复状态必须指向被重复的 Issue；没有可指向对象或结论有争议时先回报，不擅自关闭，也不用标签代替原生状态。
-4. **已设计未实施则跳过**：未实现时先查该 Issue 是否已有本阶段的设计评论（覆盖单一目标、范围与不做、现状证据、跨端与契约影响、待确认项与独立验证方式），并用 `gh issue develop --list <编号>` 与开放 PR 关联（PR 正文 `Closes #<编号>`）确认尚无分支、无 PR，原生状态仍为 `Todo` 或 `Backlog`（含处于 `Backlog` 且带有 `needs-confirmation` 门禁标签的“已设计待人工确认”项）。判定为“已完成设计、尚未实施”时直接跳过该 Issue：不追加第二份设计评论、不重写或修订已有设计、不改动门禁标签与原生状态，也不改用 `Duplicate` 等状态代替跳过；跳过项在本阶段汇总中列出编号与已有设计评论链接，交回人工决定是确认放行进入代码编写还是明确要求重新设计。仅当设计评论缺失，或已有评论明确不覆盖上述要点（如缺独立验证方式、缺契约影响）时，才按下一条补全设计，并在评论写明是对既有设计的补全而非重做。
+4. **已设计未实施则跳过（人工打回重设计例外）**：未实现时先查该 Issue 评论时间线中最后一份本阶段设计评论（覆盖单一目标、范围与不做、现状证据、跨端与契约影响、待确认项与独立验证方式）的时间 $T_{\text{design}}$，以及是否存在**晚于 $T_{\text{design}}$ 的人工本人评论**（不含 `Co-authored-by: qoder-bot-agent` 尾注的评论）：
+   - **已设计未实施（跳过）**：不存在晚于 $T_{\text{design}}$ 的人工本人评论，且经 `gh issue develop --list <编号>` 与关联开放 PR（PR 正文 `Closes #<编号>`）确认尚无开放 PR 与活动分支，原生状态仍为 `Todo` 或 `Backlog`（含处于 `Backlog` 且带有 `needs-confirmation` 门禁标签的“已设计待人工确认”项）时，直接跳过该 Issue：不追加第二份设计评论、不重写或修订已有设计、不改动门禁标签与原生状态，也不改用 `Duplicate` 等状态代替跳过；跳过项在本阶段汇总中列出编号与已有设计评论链接，交回人工决定是确认放行进入代码编写还是明确要求重新设计。
+   - **人工打回重新设计（例外，必须重设计）**：存在晚于 $T_{\text{design}}$ 的人工本人评论且当前原生状态为 `Backlog` 时，不跳过，按顺序执行收尾后进入第 5 条重新设计：① 查找该 Issue 关联的开放 PR（PR 正文 `Closes #<编号>` / timeline 交叉引用）及 `gh issue develop --list <编号>` 关联分支；若有开放 PR，先在 PR 评论关闭说明（注明因 Issue `#<编号>` 人工打回重新设计而关闭，记录 `head <commit_sha>` 与分支名，末尾附 `Co-authored-by: qoder-bot-agent (arch)`），再执行 `gh pr close <PR编号> --delete-branch` 关闭旧 PR 并删除旧远端分支（若无开放 PR 但远端残留同名未合入旧分支，确认后一并删除以释放规范分支名）；② 若 Issue 带有 `needs-confirmation` 标签，一并移除；③ 进入第 5 条，基于最新人工评论发布新的修订/重新设计评论（标题显式标明取代原设计评论，逐条回应人工意见），再按第 6 条流转状态。
+   - 仅当设计评论缺失，或已有评论明确不覆盖上述要点（如缺独立验证方式、缺契约影响）时，才按下一条补全设计，并在评论写明是对既有设计的补全而非重做。
 5. **未实现则完成设计**：按项目现行约束（共享核心与各端分层、唯一接口契约、既有功能规则）给出设计方案，写在该 Issue 的评论里，至少包含单一目标、范围与不做、现状证据、跨端与契约影响、待确认项和独立验证方式。其中“待确认项”必须明确拆分为两栏：
    - **阻塞性待确认项**（须人工拍板/授权后方可编码，如互斥架构或接口方案取舍、变更既有契约或验收口径、引入新依赖/敏感权限/签名包名/资源授权、上游接口未定稿等；无则显式写“无”）；
    - **非阻塞默认项**（给出明确推荐默认、随 PR 披露定案，不阻塞进入 `Todo`）。
@@ -44,11 +49,13 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
    - **无阻塞性待确认项**（阻塞性待确认项明确为“无”）时，把该 Issue 的 GitHub 原生状态设为 `Todo`：先读 `repository.planningStatuses` 取得当次 `Todo` 的 `id`，再用 `setIssueStatus(input:{issueId,statusId})` 设置，并读回 `issue.status.name` 确认。
    - **存在阻塞性待确认项**时，原生状态**保持 `Backlog`**（严禁设为 `Todo`），给该 Issue 打上门禁标签 `needs-confirmation`（`gh issue edit <编号> --add-label needs-confirmation`），并在设计评论末尾列出待人工拍板的清单；待人工回复确认、手动移除 `needs-confirmation` 并将状态改为 `Todo` 后再进入编码。
    - 状态只用原生状态流转，不使用 Project，也不用标签代替状态（`needs-confirmation` 仅作人工确认门禁标记）；状态 ID 不写死。
-7. 本阶段只产出 Issue 评论、门禁标签（`needs-confirmation`）与原生状态（`Duplicate`、`Todo` 或保持 `Backlog`）；按第 4 条跳过的 Issue 不留评论、不动标签与状态。不改仓库代码与正式文档，也不授权实施、提交、合并、推送或发布。
+7. 本阶段只产出 Issue 评论（末尾须附 `Co-authored-by: qoder-bot-agent (arch)`）、门禁标签（`needs-confirmation`）与原生状态（`Duplicate`、`Todo` 或保持 `Backlog`），以及在“人工打回重新设计”例外下关闭关联旧 PR 并删除旧功能分支；按第 4 条跳过的 Issue 不留评论、不动标签与状态。不改仓库代码与正式文档，也不授权实施、提交、合并、推送或发布。
 
 ### 代码编写
 
-1. **拉取待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name` 与 `labels`，筛选原生状态为 `Todo` 且**不含 `needs-confirmation` 标签**的 Issue，逐条处理；不凭记忆判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回架构设计阶段，不直接实现。若核对发现设计评论仍存在未裁定的阻塞性待确认项或互斥多份设计评论，先在 Issue 回报，将原生状态退回 `Backlog` 并补打 `needs-confirmation` 标签，不留在 `Todo` 空跑。
+1. **拉取待办任务（两类入口）**：
+   - **新待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name` 与 `labels`，筛选原生状态为 `Todo` 且**不含 `needs-confirmation` 标签**的 Issue，逐条处理；不凭记忆判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回架构设计阶段，不直接实现。若核对发现设计评论仍存在未裁定的阻塞性待确认项或互斥多份设计评论，先在 Issue 回报，将原生状态退回 `Backlog` 并补打 `needs-confirmation` 标签，不留在 `Todo` 空跑。
+   - **开放 PR 人工评论小修改**：当由开放 PR 上的人工本人评论或非 `approved` Review 触发（不含 `Co-authored-by: qoder-bot-agent` 尾注）时，先确认 PR 仍为 `OPEN` 且修改范围不违背关联 Issue 的现行架构设计；在独立 git worktree 检出该 PR 原分支，按人工意见完成最小修改、跑通受影响模块自测，直接提交并 `push` 到原 PR 分支（触发测试自动化重测），并在 PR 回复修改摘要与验证结果（末尾须附 `Co-authored-by: qoder-bot-agent (coding)`）；不新建重复 PR、不改 Issue 状态。若人工意见实质要求调整架构设计，不强行修改，在 PR/Issue 回报并建议用户改在 Issue 评论后将状态退回 `Backlog` 重新设计。
 2. **状态改为 In progress**：读当次 `planningStatuses` 取得 `In progress` 的 `id`，用 `setIssueStatus` 设置并读回 `status.name` 确认；不写死状态 ID，也不沿用旧值。
 3. **拉代码建分支**：在独立 git worktree 中基于最新默认分支创建专属功能分支（`git fetch` 后 `git worktree add <路径> -b <分支> origin/master`），或用 `gh issue develop <编号> --base master --name <分支> --checkout` 创建并原生关联分支；不在 `master` 或其他功能工作区直接开发。分支名必须与规划分类对应：前缀取该 Issue 分类标签对应的规划目录名（`core/`、`auxiliary/`、`ui/`、`deployment/`），其后依次为规划编号（小写，如 `u161`、`d001`）与简短描述，即 `<分类>/<规划编号>-<简短描述>`（例：`ui/u161-mint-theme-web`、`deployment/d001-github-release-feed`）；没有对应 plan 编号时用 Issue 编号（例：`auxiliary/issue17-hide-menubar`）。分类标签缺失或与规划目录不一致时先回报，不自行选前缀。
 4. **按设计实现**：只实现该 Issue 设计评论确定的范围，不顺带扩展；共享逻辑在共享核心实现一次，接口变化同步唯一契约与各端独立 fixture。设计与现状冲突或有缺口时回到 Issue 讨论，不擅自改设计。
@@ -56,18 +63,20 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 6. **提交并推送**：提交信息关联 Issue 编号，然后推送该分支到远端；普通功能提交不写 CHANGELOG。根目录 `CHANGELOG.md` 为用户向变更日志，仅在每次发版（推送 `v*` tag 发布 GitHub Release）时更新，新增版本条目与对应 Release 正文保持一致。
 7. **建 PR 并关联 Issue**：用 `gh pr create --base master --title … --body …` 创建 PR，正文必须写 `Closes #<编号>`，使 PR 与 Issue 原生关联，并在 PR 合入默认分支时由 GitHub 自动关闭该 Issue；不用 `Refs`，也不手动关闭 Issue。
 8. **状态改为 In review**：同样用 `setIssueStatus` 把该 Issue 的原生状态设为 `In review` 并读回确认。状态只在 Issue 上流转；PR 不单独标记（API 未暴露 PR 状态），评审状态以 GitHub 评审栏为准。
-9. 提交、推送、建 PR 与 Issue 状态流转由本阶段授权；合入 `master` 需用户明确批准，本阶段不合并、不发布，也不手动关闭 Issue（合并后由 PR 正文的 `Closes #<编号>` 自动关闭）。
+9. 提交、推送、建 PR、PR 评论回复（末尾须附 `Co-authored-by: qoder-bot-agent (coding)`）与 Issue 状态流转由本阶段授权；合入 `master` 需用户明确批准，本阶段不合并、不发布，也不手动关闭 Issue（合并后由 PR 正文的 `Closes #<编号>` 自动关闭）。
 
 ### 测试
 
 1. **拉取待验收项**：用 `gh api graphql` 读取开放 Issue 的 `status.name`，筛选原生状态为 `In review` 的 Issue，并取其关联 PR（分支由 `gh issue develop --list <编号>` 关联，或 PR 正文用 `Closes #<编号>` 关联）；Issue 与 PR 对不上时先回报，不猜测。
 2. **按设计验收**：逐条对照该 Issue 设计评论中的验收项与范围，在 PR 分支代码上验证；实现与设计不一致时先回报，不擅自改设计或扩大验收范围。
 3. **真实环境跑通**：按 Issue 涉及端分别在真实环境验证——服务器 Web 在实际浏览器操作并检查控制台与网络，Windows/macOS 在真实桌面窗口，Android/iOS 在真机或对应模拟器；缺环境或授权时如实标注未验证。单元测试、截图、构建产物或另一端证据不能替代目标端验收。
-4. **生成测试报告**：跑通后写测试报告并作为评论发到该 Issue（`gh issue comment <编号> --body-file <报告>`），包含验收项逐条结果、实际命令、环境与日期、未验证项；前端测试要截图留证，并在报告中写明截图的本地路径与取得方式。
+4. **生成测试报告**：跑通后写测试报告并作为评论发到该 Issue（`gh issue comment <编号> --body-file <报告>`），包含验收项逐条结果、实际命令、环境与日期、未验证项；前端测试要截图留证，并在报告中写明截图的本地路径与取得方式。发往 Issue 或 PR 的所有测试评论末尾须附 `Co-authored-by: qoder-bot-agent (test)`。
 5. **截图不入库**：截图只保存在本地，不提交到代码库、不上传到评论、不外发第三方图床，也不使用未公开接口；需要时由人工查看或自行上传。
 6. **保留人工核验环境**：同时保留可供人工核验的环境或产物（Web 预览地址、桌面安装包、移动构建产物等），在报告中写明访问方式、所需授权与保留期限；部署到公网或生产需另行授权，不擅自部署。
 7. **人工确认通过**：用户明确确认可以合入主分支后，执行 `gh pr merge` 合入 `master`（合并策略由用户指定），PR 随合并关闭，Issue 由 PR 正文的 `Closes #<编号>` 自动关闭；随后仍用 `setIssueStatus` 把该 Issue 原生状态设为 `Done` 并读回确认（原生规划状态与 Issue 关闭状态相互独立）；该确认即合并授权，本阶段不自行决定合并。
-8. **人工不通过**：执行 `gh pr close` 关闭该 PR，把用户意见原文评论到 PR（`gh pr comment`），并用 `setIssueStatus` 把 Issue 原生状态退回 `Backlog`，等待重新设计；不删除分支、不改写用户意见。
+8. **人工不通过**：按问题性质分两条路径处理：
+   - **仅需小修改（设计无需变更）**：不关闭 PR、不退回 `Backlog`，用户直接在开放 PR 评论或提交 Review 意见，自动触发编码阶段在原分支修改并 `push`，随后自动重跑测试。
+   - **设计有问题需打回重新设计**：由用户在 Issue 评论打回意见并将 Issue 原生状态改为 `Backlog`，由架构设计自动化自动关闭关联旧 PR、删除旧远端分支（PR 评论留关闭说明与 `head SHA`）并基于用户意见重新设计。若需测试阶段代为执行打回，须先在 Issue 记录用户意见原文与旧 PR/`head SHA`、执行 `gh pr close <PR编号> --delete-branch`（评论带 `Co-authored-by: qoder-bot-agent (test)`），最后再把 Issue 状态退回 `Backlog`。
 9. 无论通过与否，都在 Issue 记录人工结论；归档仍按产品规划阶段的“测试与归档”执行（先写 features 记录再移除 plan），本阶段不直接删除 plan、不发布。
 
 ## 命令与运行边界
