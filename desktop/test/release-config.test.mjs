@@ -168,21 +168,33 @@ test('release 工作流 prerelease 由 tag 后缀推导（-rc.N/-beta.N），无
   assert.match(yaml, /args\+=\(--prerelease\)/);
 });
 
-test('release 工作流前置 archive-gate 只读兜底门禁，三端构建均依赖其通过', async () => {
+test('release 工作流前置 archive-gate 与 verify 只读门禁，三端构建均依赖其通过', async () => {
   const yaml = await readWorkflow();
   const gateStart = yaml.indexOf('\n  archive-gate:');
+  const verifyStart = yaml.indexOf('\n  verify:');
   const buildStart = yaml.indexOf('\n  build:');
   const androidStart = yaml.indexOf('\n  android-assets:');
   const macStart = yaml.indexOf('\n  mac-assets:');
   const publishStart = yaml.indexOf('\n  publish:');
-  assert.ok(gateStart > 0 && buildStart > gateStart, 'archive-gate must precede build');
-  const gateSection = yaml.slice(gateStart, buildStart);
+  assert.ok(gateStart > 0 && verifyStart > gateStart && buildStart > verifyStart, 'archive-gate and verify must precede build');
+  const gateSection = yaml.slice(gateStart, verifyStart);
   assert.ok(!gateSection.includes('contents: write'), 'archive-gate must stay read-only');
   assert.ok(!gateSection.includes('gh release'), 'archive-gate must not touch Release API');
   assert.match(gateSection, /node scripts\/check-release-archive\.mjs/);
-  assert.match(yaml.slice(buildStart, androidStart), /needs: \[archive-gate\]/);
-  assert.match(yaml.slice(androidStart, macStart), /needs: \[archive-gate\]/);
-  assert.match(yaml.slice(macStart, publishStart), /needs: \[archive-gate\]/);
+  const verifySection = yaml.slice(verifyStart, buildStart);
+  assert.ok(!verifySection.includes('contents: write'), 'verify must stay read-only');
+  assert.ok(!verifySection.includes('gh release'), 'verify must not touch Release API');
+  assert.match(verifySection, /npm --prefix server test/);
+  assert.match(verifySection, /npm --prefix web test -- --run/);
+  assert.match(verifySection, /npm --prefix web run build/);
+  assert.match(verifySection, /npm --prefix web run test:dev/);
+  assert.match(verifySection, /npm --prefix desktop test/);
+  assert.match(verifySection, /npm --prefix desktop run build/);
+  assert.match(verifySection, /npm --prefix mobile test -- --runInBand/);
+  assert.match(verifySection, /npm --prefix mobile run typecheck/);
+  assert.match(yaml.slice(buildStart, androidStart), /needs: \[archive-gate, verify\]/);
+  assert.match(yaml.slice(androidStart, macStart), /needs: \[archive-gate, verify\]/);
+  assert.match(yaml.slice(macStart, publishStart), /needs: \[archive-gate, verify\]/);
 });
 
 test('product-qoderwake-xcoding 归档工作流与防循环守卫配置正确', async () => {
@@ -199,9 +211,13 @@ test('product-qoderwake-xcoding 归档工作流与防循环守卫配置正确', 
   assert.match(productYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'chore\/archive-'\)/);
   assert.match(productYaml, /state_reason == 'not_planned'/);
 
-  // deploy 与 test 工作流均跳过纯文档归档分支，防止死循环
+  // deploy 与 test 工作流均跳过纯文档归档分支，防止死循环；test 工作流以 CI 绿灯为前置门禁
   assert.match(deployYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'docs\/archive-'\)/);
   assert.match(deployYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'chore\/archive-'\)/);
-  assert.match(testYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'docs\/archive-'\)/);
-  assert.match(testYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'chore\/archive-'\)/);
+  assert.match(testYaml, /workflows: \["CI"\]/);
+  assert.match(testYaml, /github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(testYaml, /checks: read/);
+  assert.match(testYaml, /select\(\.name == "CI gate"\)/);
+  assert.match(testYaml, /!startsWith\(github\.event\.workflow_run\.head_branch, 'docs\/archive-'\)/);
+  assert.match(testYaml, /!startsWith\(github\.event\.workflow_run\.head_branch, 'chore\/archive-'\)/);
 });

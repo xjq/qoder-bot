@@ -1,0 +1,196 @@
+name: CI
+
+# PR 与 master 推送轻量自动检查工作流：
+#   1) pull_request 时按跨模块依赖矩阵做路径过滤，纯文档改动跳过构建与测试；
+#   2) push 到 master 或手动触发时全量运行四模块检查；
+#   3) ci-status 聚合门禁便于后续配置分支保护 Required Check，同时不阻塞纯文档 PR。
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect affected modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      server: ${{ steps.filter.outputs.server }}
+      web: ${{ steps.filter.outputs.web }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+      mobile: ${{ steps.filter.outputs.mobile }}
+    steps:
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != 'pull_request' ]; then
+            server=true
+            web=true
+            desktop=true
+            mobile=true
+            echo "Non-PR event ($EVENT_NAME): running all module checks."
+          else
+            files=$(gh api --paginate "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
+            echo "Changed files:"
+            printf '%s\n' "$files"
+
+            match() {
+              printf '%s\n' "$files" | grep -Eq "$1"
+            }
+
+            server=false; web=false; desktop=false; mobile=false
+            if match '^(server/|\.github/workflows/ci\.yml$)'; then server=true; fi
+            if match '^(web/|server/|desktop/|\.github/workflows/ci\.yml$)'; then web=true; fi
+            if match '^(desktop/|server/|web/|\.github/workflows/.*\.yml$)'; then desktop=true; fi
+            if match '^(mobile/|server/|web/|\.github/workflows/ci\.yml$)'; then mobile=true; fi
+          fi
+
+          {
+            echo "server=$server"
+            echo "web=$web"
+            echo "desktop=$desktop"
+            echo "mobile=$mobile"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### CI Path Filter"
+            echo "- server: \`$server\`"
+            echo "- web: \`$web\`"
+            echo "- desktop: \`$desktop\`"
+            echo "- mobile: \`$mobile\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  server:
+    name: Server tests
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install server dependencies
+        run: npm --prefix server ci
+      - name: Run server tests
+        run: npm --prefix server test
+
+  web:
+    name: Web tests & build
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        run: npm --prefix web ci
+      - name: Run web unit tests
+        run: npm --prefix web test -- --run
+      - name: Build web bundle
+        run: npm --prefix web run build
+      - name: Check mock dev boundary
+        run: npm --prefix web run test:dev
+
+  desktop:
+    name: Desktop tests & build
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - name: Run desktop unit & gate tests
+        run: npm --prefix desktop test
+      - name: Install web dependencies for desktop runtime build
+        run: npm --prefix web ci
+      - name: Install desktop dependencies (skip Electron binary download)
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm --prefix desktop ci
+      - name: Build desktop IPC runtime bundle
+        run: npm --prefix desktop run build
+
+  mobile:
+    name: Mobile tests & typecheck
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install mobile dependencies
+        run: npm --prefix mobile ci
+      - name: Run mobile unit tests
+        run: npm --prefix mobile test -- --runInBand
+      - name: Run mobile TypeScript check
+        run: npm --prefix mobile run typecheck
+
+  ci-status:
+    name: CI gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs: [changes, server, web, desktop, mobile]
+    steps:
+      - name: Evaluate job results
+        shell: bash
+        env:
+          RES_CHANGES: ${{ needs.changes.result }}
+          RES_SERVER: ${{ needs.server.result }}
+          RES_WEB: ${{ needs.web.result }}
+          RES_DESKTOP: ${{ needs.desktop.result }}
+          RES_MOBILE: ${{ needs.mobile.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for pair in "changes:$RES_CHANGES" "server:$RES_SERVER" "web:$RES_WEB" "desktop:$RES_DESKTOP" "mobile:$RES_MOBILE"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            echo "$name: $res"
+            case "$res" in
+              success|skipped) ;;
+              *)
+                echo "::error::Job $name ended with status: $res"
+                failed=1
+                ;;
+            esac
+          done
+          exit "$failed"
