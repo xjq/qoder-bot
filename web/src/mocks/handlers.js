@@ -1,5 +1,5 @@
 import { http, HttpResponse, delay } from 'msw';
-import { createIdentity, MOCK_TIME, WELCOME_GUIDANCE, WELCOME_REPLY, MOVIE_WELCOME_REPLY } from './fixtures.js';
+import { createIdentity, MOCK_TIME, WELCOME_GUIDANCE, WELCOME_REPLY, MOVIE_WELCOME_REPLY, botPreviews } from './fixtures.js';
 import { getScenario, setScenario, SCENARIOS } from './scenarios.js';
 
 export { setScenario, SCENARIOS };
@@ -445,7 +445,8 @@ export const handlers = [
     }
     const nextPage = start + 2 < bots.length ? opaque('page') : null;
     if (nextPage) store.pages.set(nextPage, { key: 'bots', start: start + 2 });
-    return reply({ items: bots.slice(start, start + 2), nextPage, cache: cache(store) }, 200, revision);
+    const items = bots.slice(start, start + 2);
+    return reply({ items, nextPage, cache: cache(store), previews: botPreviews(store, items) }, 200, revision);
   }),
   route('post', '/api/bots', async ({ request, store, revision }) => {
     const body = await jsonBody(request, ['name', 'system', 'avatar', 'operationId']);

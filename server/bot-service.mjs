@@ -2,6 +2,7 @@ import { AppError, isTransient } from './errors.mjs';
 import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel, buildAgentBody,
   validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate } from './bot-format.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
+import { botPreviews } from './bot-preview.mjs';
 
 export function createBotService() {
   const guards = new Map(), pendingSessions = new Map();
@@ -303,6 +304,11 @@ export function createBotService() {
       if (guard.archiveMutation === mutation) guard.archiveMutation = false;
     }
   };
+  // Previews are derived per response from the local message cache only; a cache read failure
+  // degrades to an empty map with the existing cache warning, never failing the list itself.
+  const previewsFor = (context, items) => {
+    try { return botPreviews(context.cache, items); } catch { context.cacheWarning?.(); return {}; }
+  };
   const listBots = async (context, page = null) => {
     const scope = JSON.stringify(['bots', page]);
     const generation = cacheGeneration(context);
@@ -323,14 +329,15 @@ export function createBotService() {
         }
         cache.savePage(scope, result);
       });
-      return result;
+      return { ...result, previews: previewsFor(context, items) };
     } catch (error) {
       assertCurrent(context);
       if (!isTransient(error)) throw error;
       context.markStale?.();
       const cached = context.cache.readPage(scope);
       if (!cached) throw error;
-      return { ...cached, items: cached.items.filter(bot => !archivedLocally(context, bot.id)),
+      const items = cached.items.filter(bot => !archivedLocally(context, bot.id));
+      return { ...cached, items, previews: previewsFor(context, items),
         cache: { source: 'cache', syncedAt: cached.cache?.syncedAt ?? null, stale: true } };
     }
   };

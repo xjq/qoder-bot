@@ -28,7 +28,7 @@ export interface ConfigState {
 }
 export interface Envelope<T> { data: T; revision: string; cacheWarning?: boolean }
 export interface ErrorPayload { code: string; message: string; retryable: boolean }
-export interface BotPage { items: Bot[]; nextPage: string | null; cache?: CacheInfo }
+export interface BotPage { items: Bot[]; nextPage: string | null; cache?: CacheInfo; previews: Record<string, string> }
 export interface SessionLookup { session: Session | null; cache?: CacheInfo }
 export interface SessionStart { session: Session; initializationError?: ErrorPayload }
 export interface CreateBotResult extends SessionStart { bot: Bot }
