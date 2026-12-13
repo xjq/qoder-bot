@@ -5,6 +5,7 @@ import { createSessionService } from './session-service.mjs';
 import { createRoutineService } from './routine-service.mjs';
 import { createSkillService } from './skill-service.mjs';
 import { createMemoryStoreService } from './memory-store-service.mjs';
+import { createContextRotationService } from './context-rotation-service.mjs';
 import { ensureDefaultEnvironment } from './environment-service.mjs';
 import { syncMetadata, cloudPage } from './sync-service.mjs';
 import { validateObject, validateId, validatePage, validatePat, validateCursor } from './validation.mjs';
@@ -39,13 +40,15 @@ function attachmentParts(images, files) {
 
 // Platform capabilities own credential persistence, cache opening and cryptography.
 // The HTTP adapter uses the same contexts and configuration lifecycle as execute/subscribe.
-export function createBusinessRuntime({ credentials, openCache, clientFor, randomUUID, hashPrompt }) {
+export function createBusinessRuntime({ credentials, openCache, clientFor, randomUUID, hashPrompt, rotationTiming = {} }) {
   const configStore = createConfigStore(credentials, { randomUUID });
   const botService = createBotService();
   const memoryStoreService = createMemoryStoreService({ botService });
   const sessionService = createSessionService({ botService, hashPrompt, memoryStoreService });
   const routineService = createRoutineService({ botService });
   const skillService = createSkillService({ botService });
+  const rotationService = createContextRotationService({ botService, sessionService, memoryStoreService,
+    createContext: ({ revision } = {}) => createContext({ revision }), timing: rotationTiming });
   const environmentOwner = {};
   const configurationTasks = new Set(), subscriptions = new Set();
   let restoration, restorationError, configurationVersion = 0, manualCandidate, manualMethod, shutdownPromise, closed = false;
@@ -285,7 +288,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     try {
       validateId(sessionId); validateCursor(cursor);
       if (typeof onEvent !== 'function' || onHeartbeat !== undefined && typeof onHeartbeat !== 'function') throw new AppError('INVALID_INPUT');
-      const task = runSessionStream(context.client, sessionId, cursor, { context, botService, sessionService, routineService, skillService, onEvent, onHeartbeat });
+      const task = runSessionStream(context.client, sessionId, cursor, { context, botService, sessionService, routineService, skillService, rotationService, onEvent, onHeartbeat });
       subscriptions.add(task);
       try { await task; } finally { subscriptions.delete(task); }
     } catch (error) { throw await handleError(context, error); }
@@ -296,11 +299,11 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
       closed = true; ++configurationVersion; restorationError = null;
       const cleared = configStore.clear(undefined, { forget: false });
       sessionService.shutdown(); botService.shutdown(); routineService.shutdown(); skillService.shutdown(); memoryStoreService.shutdown();
-      shutdownPromise = Promise.allSettled([cleared, ...configurationTasks, ...subscriptions]).then(() => undefined);
+      shutdownPromise = Promise.allSettled([cleared, rotationService.shutdown(), ...configurationTasks, ...subscriptions]).then(() => undefined);
     }
     return shutdownPromise;
   };
   restoreSavedConfig();
   return { execute, getRevision: () => configStore.snapshot().revision, subscribe, shutdown,
-    configStore, botService, sessionService, routineService, skillService, memoryStoreService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
+    configStore, botService, sessionService, routineService, skillService, memoryStoreService, rotationService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
 }

@@ -70,6 +70,10 @@ function checkedEvent(value, sessionId) {
     case 'session.status':
       if (['idle', 'running', 'unavailable'].includes(value.status) && typeof value.archived === 'boolean') return value;
       break;
+    case 'session.rotated':
+      if (string(value.botId) && value.botId.length && string(value.newSessionId) && value.newSessionId.length
+        && value.newSessionId !== sessionId) return value;
+      break;
     case 'error':
       if (value.error && string(value.error.code) && string(value.error.message) && typeof value.error.retryable === 'boolean') return value;
       break;
@@ -82,7 +86,7 @@ export async function subscribeSession(sessionId, { cursor, signal, revision, on
   if (globalThis.qoderbot !== undefined) {
     return subscribeDesktop(sessionId, { cursor, signal, revision, onEvent: frame => {
       const event = checkedEvent(frame.event, sessionId);
-      const frameId = ['message.start', 'message.delta', 'ready', 'error'].includes(event.type) ? '' : (frame.frameId ?? '');
+      const frameId = ['message.start', 'message.delta', 'ready', 'error', 'session.rotated'].includes(event.type) ? '' : (frame.frameId ?? '');
       if (event.type === 'message.complete' && frameId !== event.message.id) throw failure('消息事件ID不匹配');
       onEvent({ event, frameId });
     } }).catch(error => {
@@ -112,7 +116,7 @@ export async function subscribeSession(sessionId, { cursor, signal, revision, on
     let value;
     try { value = JSON.parse(frame.data); } catch { throw failure('事件流JSON损坏，请重新同步'); }
     const event = checkedEvent(value, sessionId);
-    const frameId = ['message.start', 'message.delta', 'ready', 'error'].includes(event.type) ? '' : frame.id;
+    const frameId = ['message.start', 'message.delta', 'ready', 'error', 'session.rotated'].includes(event.type) ? '' : frame.id;
     if (event.type === 'message.complete' && frameId !== event.message.id) throw failure('消息事件ID不匹配');
     onEvent({ event, frameId });
   });

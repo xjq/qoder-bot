@@ -14,6 +14,8 @@ const checkStateLimit = (bytes, count) => {
 };
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const cloudError = () => new AppError('CLOUD_ERROR');
+// C025: graceful stream exit after a session.rotated frame — not an error, no error frame.
+const ROTATION_EXIT = Symbol('rotation-exit');
 const BODY_NETWORK_CODES = new Set(['UND_ERR_SOCKET', 'UND_ERR_BODY_TIMEOUT', 'ECONNRESET', 'ETIMEDOUT']);
 const streamError = error => error instanceof AppError ? asAppError(error)
   : new AppError('CLOUD_ERROR', { retryable: !(error instanceof SyntaxError) && BODY_NETWORK_CODES.has(error?.cause?.code) });
@@ -124,8 +126,9 @@ function normalizeRawFrame(raw, sessionId, group = null) {
 }
 
 export async function runSessionStream(client, sessionId, cursor,
-  { context, botService, sessionService, routineService, skillService, onEvent, onHeartbeat = () => {}, onOpen = () => {}, onInterrupt = () => {} }) {
-  let reader, upstreamBody, releaseStream, timer, stopReason, finished = false;
+  { context, botService, sessionService, routineService, skillService, rotationService, onEvent, onHeartbeat = () => {}, onOpen = () => {}, onInterrupt = () => {} }) {
+  let reader, upstreamBody, releaseStream, releaseRotation, timer, stopReason, finished = false;
+  let rotationExit = false;
   const discardBody = body => { try { Promise.resolve(body?.cancel()).catch(() => {}); } catch { /* Closed upstream. */ } };
   let buffering = false, pumpDone = true, bufferedBytes = 0, warning = false;
   let lastWrite = Date.now();
@@ -312,6 +315,7 @@ export async function runSessionStream(client, sessionId, cursor,
         ctx.assertCurrent();
         try { ctx.cache.upsertMessages(sessionId, [event.message]); }
         catch { ctx.cacheWarning(); }
+        rotationService?.noteMessages(ctx, session.botId, sessionId);
       }
       let groupHint = false;
       if (event.type === 'session.status') {
@@ -336,6 +340,7 @@ export async function runSessionStream(client, sessionId, cursor,
       if (frameId !== null) { completeIds.add(frameId); idBytes += byteLength(frameId); }
       await flushWarning();
       if (groupHint) await write({ type: 'error', sessionId, ...errorEnvelope(new AppError('GROUP_NO_MEMBER_REPLY')) });
+      if (event.type === 'session.status' && event.status === 'idle') rotationService?.noteIdle(ctx, session.botId, sessionId);
       if (event.type === 'session.status' && (event.archived || event.status === 'unavailable')) {
         throw new AppError(event.archived ? 'BOT_ARCHIVED' : 'SESSION_UNAVAILABLE');
       }
@@ -440,6 +445,18 @@ export async function runSessionStream(client, sessionId, cursor,
       await processChunk(chunk);
     }
     await write({ type: 'ready', sessionId });
+    if (rotationService) {
+      releaseRotation = rotationService.registerStream(ctx, sessionId, payload => {
+        void (async () => {
+          try {
+            await write({ type: 'session.rotated', botId: payload.botId, sessionId, newSessionId: payload.newSessionId });
+            rotationExit = true;
+            interrupt(ROTATION_EXIT);
+            context.controller.abort();
+          } catch { /* Closed stream: the client finds the new session via findSession. */ }
+        })();
+      });
+    }
     if (group) group.live = true;
     await flushWarning();
     for (;;) {
@@ -461,6 +478,7 @@ export async function runSessionStream(client, sessionId, cursor,
       await processChunk(chunk.value);
     }
   } catch (error) {
+    if (rotationExit) return;
     throw !context.isCurrent() || (context.signal.aborted && !stopReason)
       ? new AppError('CONFIG_CHANGED') : streamError(stopReason ?? error);
   } finally {
@@ -469,6 +487,7 @@ export async function runSessionStream(client, sessionId, cursor,
     clearTimeout(timer);
     context.signal.removeEventListener('abort', onAbort);
     releaseStream?.();
+    releaseRotation?.();
     context.controller.abort();
     if (reader) {
       try { await reader.cancel(); } catch { /* The upstream may already be disconnected. */ }

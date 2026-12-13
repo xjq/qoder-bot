@@ -112,6 +112,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
         <ChatView owner={owner} bot={bot} session={session} revision={revision} blocked={blocked || cache?.stale === true}
           cache={cache} welcomeError={welcomeError} recovering={starting}
           onWelcome={welcome => applySession(session, welcome)}
+          onRotated={() => void load()}
           onRecover={recover} onArchived={onArchived} />
       ) : (
         <View style={styles.start}>
@@ -139,7 +140,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   );
 }
 
-function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError, recovering, onWelcome, onRecover, onArchived }: {
+function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError, recovering, onWelcome, onRotated, onRecover, onArchived }: {
   owner: BusinessOwner;
   bot: Bot;
   session: Session;
@@ -149,11 +150,12 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
   welcomeError: ErrorPayload | null;
   recovering: boolean;
   onWelcome: (welcome: Welcome) => void;
+  onRotated: (newSessionId: string) => void;
   onRecover: (retry: boolean) => Promise<boolean>;
   onArchived: (botId: string) => void;
 }) {
   const { p } = useTheme();
-  const chat = useChatSession(owner, session, revision, blocked, onWelcome);
+  const chat = useChatSession(owner, session, revision, blocked, onWelcome, onRotated);
   const state = chat.state;
   const welcome = state.welcome ?? session.welcome;
   const welcomeBlocked = welcome !== undefined && ['pending', 'unknown'].includes(welcome.status);

@@ -149,6 +149,7 @@ export function mockCloud() {
     deployments: [], deploymentSequence: 0,
     skills: [], skillSequence: 0,
     memoryStores: [], memoryStoreSequence: 0,
+    dreams: [], dreamSequence: 0,
     files: new Map(), fileSeq: 0, resourceSeq: 0,
   };
   const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
@@ -282,7 +283,7 @@ export function mockCloud() {
       if (!state.sessions.some(item => item.id === id)) return error(404);
       return page(state.threads.get(id) ?? [], url);
     }
-    const sessionMatch = path.match(/^\/sessions\/([^/]+)(\/events\/stream|\/events|\/cancel)?$/);
+    const sessionMatch = path.match(/^\/sessions\/([^/]+)(\/events\/stream|\/events|\/cancel|\/archive)?$/);
     if (sessionMatch) {
       const id = decodeURIComponent(sessionMatch[1]);
       const session = state.sessions.find(item => item.id === id);
@@ -301,6 +302,12 @@ export function mockCloud() {
       if (suffix === '/cancel' && method === 'POST') {
         const status = session.status === 'idle' ? 200 : 202;
         session.status = 'idle'; return json({ id, type: 'session', status: 'canceling' }, status);
+      }
+      // Probe 2026-12-14 (Issue #67): archive returns 200 with archived_at set and status
+      // 'terminated'; the session disappears from include_archived=false listings.
+      if (suffix === '/archive' && method === 'POST') {
+        if (!session.archived_at) { session.archived_at = '2026-12-14T00:00:00Z'; session.status = 'terminated'; }
+        return json(session);
       }
       if (suffix === '/events' && method === 'GET') {
         const events = [...(state.events.get(id) ?? [])];
@@ -478,6 +485,34 @@ export function mockCloud() {
       if (method === 'POST' && memoryStoreMatch[2]) {
         store.archived_at = '2026-12-14T00:00:00Z'; store.status = 'archived'; return json(store);
       }
+    }
+    if (path === '/dreams' && method === 'GET') return page(state.dreams.filter(dream => !dream.archived_at), url);
+    if (path === '/dreams' && method === 'POST') {
+      const inputs = body?.inputs;
+      if (!Array.isArray(inputs)) return error(400);
+      // Probe 2026-12-14 (Issue #67): exactly one existing memory_store input is required.
+      const stores = inputs.filter(input => input?.type === 'memory_store');
+      if (stores.length !== 1 || !state.memoryStores.some(store => store.id === stores[0].memory_store_id && !store.archived_at)) {
+        return error(400, "A 'memory_store' input is required.");
+      }
+      const sessions = inputs.find(input => input?.type === 'sessions');
+      if (sessions !== undefined && (!Array.isArray(sessions.session_ids) || !sessions.session_ids.length || sessions.session_ids.length > 100
+        || sessions.session_ids.some(id => !state.sessions.some(session => session.id === id)))) return error(400);
+      // Probe 2026-12-14: workspace-level mutex — one active dream per identity.
+      if (state.dreams.some(dream => !dream.archived_at && ['pending', 'running'].includes(dream.status))) {
+        return error(409, 'A dream is already running in this workspace.');
+      }
+      const dream = { type: 'dream', id: `drm_${++state.dreamSequence}`, status: 'pending', inputs: structuredClone(inputs),
+        outputs: [], model: { id: 'auto' }, instructions: typeof body.instructions === 'string' ? body.instructions : null,
+        session_id: null, created_at: '2026-12-14T00:00:00Z', ended_at: null, archived_at: null,
+        usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, error: null };
+      state.dreams.push(dream);
+      return json(dream, 201);
+    }
+    const dreamMatch = path.match(/^\/dreams\/([^/]+)$/);
+    if (dreamMatch && method === 'GET') {
+      const dream = state.dreams.find(item => item.id === decodeURIComponent(dreamMatch[1]));
+      return dream ? json(dream) : error(404);
     }
     if (path === '/files' && method === 'POST') {
       const form = init.body;

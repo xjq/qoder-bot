@@ -14,9 +14,11 @@ const unknown = error => error.code?.endsWith('OUTCOME_UNKNOWN') || !error.statu
 const outcome = (code, message) => Object.assign(new Error(message), { code, retryable: false });
 const persistentError = error => error?.code?.endsWith('OUTCOME_UNKNOWN') || error?.code === 'CACHE_ERROR';
 
-export function useChatSession(session, revision, blocked = false) {
+export function useChatSession(session, revision, blocked = false, { onRotated = null, restoreDraft = null, onRestoreDone = null } = {}) {
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
+  const rotationRef = useRef({ onRotated, restoreDraft, onRestoreDone });
+  rotationRef.current = { onRotated, restoreDraft, onRestoreDone };
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const stateRef = useRef(state);
   const current = useRef(null);
@@ -63,6 +65,12 @@ export function useChatSession(session, revision, blocked = false) {
     current.current = context;
     commit({ type: 'reset', status: session?.status, welcome: session?.welcome });
     if (!session || !revision) return () => { context.controller.abort(); };
+    // C025: a rotation remount restores the draft the user was typing on the old session.
+    const { restoreDraft: draft, onRestoreDone: restoreDone } = rotationRef.current;
+    if (draft !== null && draft !== undefined) {
+      commit({ type: 'draft.changed', draft });
+      restoreDone?.();
+    }
     const start = async () => {
       let attempt = 0;
       let cursorReset = false;
@@ -87,6 +95,14 @@ export function useChatSession(session, revision, blocked = false) {
               onEvent(payload) {
                 if (!active(context) || streamController.signal.aborted) return;
                 const event = payload.event;
+                if (event.type === 'session.rotated') {
+                  // C025: the server ends this stream after the rotated frame; the owner
+                  // switches to the new session, which rebuilds this effect from scratch.
+                  context.rotated = true;
+                  rotationRef.current.onRotated?.(event.newSessionId);
+                  streamController.abort();
+                  return;
+                }
                 if (event.type === 'ready') {
                   commit({ type: 'connection.changed', connection: 'syncing' });
                   const statusEpoch = ++context.statusEpoch;
@@ -116,7 +132,7 @@ export function useChatSession(session, revision, blocked = false) {
             context.controller.signal.removeEventListener('abort', abortStream);
             streamController.abort();
           }
-          if (!active(context)) return;
+          if (!active(context) || context.rotated) return;
           commit({ type: 'connection.changed', connection: 'reconnecting' });
         } catch (error) {
           if (!active(context)) return;

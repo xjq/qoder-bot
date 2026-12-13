@@ -119,4 +119,30 @@ describe('useChatSession against the in-App owner', () => {
     });
     await waitFor(() => expect(result.current.state.connection).toBe('ready'));
   });
+
+  test('session.rotated notifies the screen, stops the old stream and preserves the draft across the switch', async () => {
+    const fake = fakeOwner();
+    const onRotated = jest.fn();
+    const { result, rerender } = renderHook(
+      ({ s }: { s: Session }) => useChatSession(fake.owner, s, 'r1', false, () => undefined, onRotated),
+      { initialProps: { s: session } },
+    );
+    await waitFor(() => expect(fake.owner.subscribeSession).toHaveBeenCalled());
+    await act(async () => {
+      fake.emit?.({ event: { type: 'ready', sessionId: session.id }, frameId: null });
+    });
+    await waitFor(() => expect(result.current.state.connection).toBe('ready'));
+    act(() => result.current.setDraft('轮换前草稿'));
+    await act(async () => {
+      fake.emit?.({ event: { type: 'session.rotated', sessionId: session.id, botId: 'bot-1', newSessionId: 'session-2' }, frameId: null });
+    });
+    expect(onRotated).toHaveBeenCalledWith('session-2');
+    expect(fake.owner.abortSubscription).toHaveBeenCalled();
+    const nextSession: Session = { ...session, id: 'session-2' };
+    fake.owner.getHistory.mockResolvedValue({ data: { ...history, items: [], session: nextSession }, revision: 'r1' });
+    fake.owner.getSession.mockResolvedValue({ data: { session: nextSession }, revision: 'r1' });
+    rerender({ s: nextSession });
+    await waitFor(() => expect(result.current.state.draft).toBe('轮换前草稿'));
+    await waitFor(() => expect(fake.owner.subscribeSession).toHaveBeenLastCalledWith('session-2', 'e0', expect.anything()));
+  });
 });

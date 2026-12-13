@@ -80,6 +80,8 @@ export interface StreamFrame {
     message?: Message;
     status?: string;
     archived?: boolean;
+    botId?: string;
+    newSessionId?: string;
     eventId?: string;
     routine?: Routine | null;
     skill?: Skill | null;

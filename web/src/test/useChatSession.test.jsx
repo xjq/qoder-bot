@@ -419,4 +419,22 @@ describe('会话 hook', () => {
     expect(result.current.messages).toEqual([]);
     unmount();
   });
+  it('session.rotated上抛切换回调，停止旧流重连', async () => {
+    const onRotated = vi.fn();
+    const { result } = renderHook(() => useChatSession(session, 'r', false, { onRotated }));
+    await waitFor(() => expect(result.current.connection).toBe('ready'));
+    const streamsBefore = requests.filter(request => request.path.endsWith('/stream')).length;
+    act(() => push({ type: 'session.rotated', botId: 'b', newSessionId: 's2' }));
+    await waitFor(() => expect(onRotated).toHaveBeenCalledWith('s2'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(requests.filter(request => request.path.endsWith('/stream')).length).toBe(streamsBefore);
+    expect(result.current.connection).not.toBe('error');
+  });
+  it('轮换重挂载按restoreDraft恢复草稿且只消费一次', async () => {
+    const onRestoreDone = vi.fn();
+    const { result } = renderHook(() => useChatSession(session, 'r', false, { restoreDraft: '轮换前的草稿', onRestoreDone }));
+    await waitFor(() => expect(result.current.connection).toBe('ready'));
+    expect(result.current.draft).toBe('轮换前的草稿');
+    expect(onRestoreDone).toHaveBeenCalledOnce();
+  });
 });
