@@ -57,6 +57,18 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 - `releases/latest` 返回 v0.1.2（prerelease=false）；7 资产匿名下载均 HTTP 200；Release 正文读回与批准稿一致（仅末尾换行归一化差异）。
 - 本次发布使 D407 真实源全链路验收解除更新源依赖（待 Android 真机执行）；D406 里程碑 A 级真实运行证据由 android-assets 段（同构签名序列）提供，里程碑 B 仍待专用设备。
 
+**v0.1.3 正式发布（2026-12-13，自动任务「每日发版」，v0.1.2 后合并 9 个 PR 达阈值：#47–#55）**：
+
+- 发版前补齐 U124 归档收尾（提交 `8f3b9c0`：Issue #46/PR #49 整片完结，features 记录 + plan 移除 + 索引/引用同步）；本地 gh 版本不支持 `stateReason`/`closingIssuesReferences` 字段导致门禁降级跳过 GitHub 交叉校验，经 GraphQL 注入数据完整复跑 `checkReleaseArchive` 通过（ok=true，无错误无警告）。
+- 版本备料提交 `a33de0b`（desktop/package.json 0.1.3 含 lockfile；mobile/app.json version 0.1.3、versionCode 4；CHANGELOG.md 先行写入 0.1.3 条目——preflight 经 `extract-changelog.mjs` 从 CHANGELOG 提取 Release 正文，条目必须先于 tag 存在；desktop ci + test 218/218、mobile ci + test 313/313 + typecheck 通过）。
+- 首跑 run [49104176121](https://github.com/xjq/qoder-bot/actions/runs/49104176121)：门禁与三端构建全绿，publish 在「Create draft release」步骤失败——`gh release create --draft` 成功后 ~0.3s 内 releases 列表尚读不到新 draft（tag 关联延迟），按 tag 过滤得 0 条误判失败，遗留空 draft（id 480350346）。根因为工作流竞态缺陷，最小修复提交 `f775a07`：RELEASE_ID 解析改为 10 次 × 3s 有界重试；desktop 守护测试 218/218、`bash -n` 与真实列表解析验证通过。
+- 二跑 run [49105376200](https://github.com/xjq/qoder-bot/actions/runs/49105376200)（tag 删除重推至 `f775a07`）：android-assets Gradle 构建失败于 `foojay-resolver-convention:1.0.0` 插件瞬时解析失败（同代码首跑 Android 段已成功，判定 transient 基础设施故障，无代码改动），publish 跳过。
+- 三跑 run [49105907165](https://github.com/xjq/qoder-bot/actions/runs/49105907165)（再次删除重推 tag）：preflight/archive-gate/verify/build/android-assets/mac-assets/publish 全绿；残留空 draft 由 publish 的 stale 清理逻辑自动删除，draft 态完成资产/哈希/正文回读校验后原子公开（release id 480365684，publishedAt 2026-12-13T12:03:37Z）。
+- 发布结果核对：[Release v0.1.3](https://github.com/xjq/qoder-bot/releases/tag/v0.1.3) 正式版（非 draft/prerelease，标题经发布后编辑为「QoderBot v0.1.3」），资产 7 项：`QoderBot-Setup-0.1.3.exe`（122203298 字节）、`.exe.blockmap`（129193 字节）、`latest.yml`、`QoderBot-Android-0.1.3.apk`（80899667 字节）、`android-update.json`、`QoderBot-0.1.3-mac.zip`（217025554 字节）、`latest-mac.yml`。
+- `latest.yml` version=0.1.3、path 与 exe 名一致；`latest-mac.yml` version=0.1.3、path 与 zip 名一致；sha512 经 CI 双重自检。`android-update.json` = `{versionCode:4, url:api 资产 URL（=APK assets[].url，读回核对一致）, sha256:9a3408ff…}`，独立匿名下载 APK 实算 sha256 逐字一致；versionCode 4 > v0.1.2 基线 3，递增门禁通过路径真实取证。
+- `releases/latest` 返回 v0.1.3（prerelease=false）；7 资产匿名下载均 HTTP 200；Release 正文读回与 CHANGELOG 0.1.3 条目归一化后逐字一致。
+- 本次发布为 0.1.2 正式包设备提供 Android 应用内更新真实源（D407 真机全链路验收仍待执行）；Windows D204 真实源升级验收同样解除版本依赖待真机执行。
+
 ## 未验证面与剩余范围
 
 - 预发布语义验证（`-rc.N`/`-beta.N` tag 的 `releases/latest` 不返回 prerelease）：未执行，留待首次预发布。
