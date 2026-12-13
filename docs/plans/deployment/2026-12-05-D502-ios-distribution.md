@@ -4,9 +4,9 @@
 编号：D502
 类别：部署（deployment）
 目标端：iOS 原生客户端真机
-状态：候选，未批准开发
+状态：候选，未批准开发。关联 Issue #24（已随 PR #47 合并关闭，2026-12-13）：iOS 工程链路配置切片已合入 master（merge `5b7672d`，见[切片交付记录](../../features/2026-12-13-issue24-ios-app-link-slice.md)），`bundleIdentifier: com.qoderbot.mobile` 已随 PR 披露定案；Apple 团队/证书与分发方式仍待批准，本片真机签名与受控分发验证未执行。
 类型：新增
-基线：`4ea085f67df86cd69a25f45a05eb805b052e6160`；仅静态核验。
+基线：`4ea085f67df86cd69a25f45a05eb805b052e6160`；仅静态核验。现状条目已按 2026-12-13 PR #47 合入结果更新。
 
 ## 单一目标
 
@@ -24,8 +24,8 @@
 
 - 正式条件：[跨端架构 L118–125](../../features/2026-11-30-multi-platform-architecture.md#L118-L125)要求 iOS 签名、设备及独立平台证据。
 - 正式授权：[移动功能 L104–106](../../features/2026-11-29-android-ios.md#L104-L106)区分真实云、安装、签名和发布。
-- 配置：[app.json L2–16](../../../mobile/app.json#L2-L16)有共用应用配置/插件，未声明获批 iOS 身份或分发设置。
-- 清单：[package.json L7–13](../../../mobile/package.json#L7-L13)没有真机签名/分发脚本；共享依赖不构成发行链路。
+- 配置：[app.json](../../../mobile/app.json)有共用应用配置/插件；2026-12-13 PR #47 起已声明 `ios.bundleIdentifier: com.qoderbot.mobile`（iPhone-only），签名身份与分发设置仍未声明、待批准。
+- 清单：[package.json](../../../mobile/package.json)已有 `ios`/`prebuild:ios`/`export:ios` 工程脚本（PR #47），仍无真机签名/分发脚本；共享依赖不构成发行链路。
 - 凭据代码：[credentials.ts L12–22](../../../mobile/src/business/credentials.ts#L12-L22)已有安全存储适配，iOS 身份/系统行为仍须独立验证。
 
 ## 前置依赖与冲突

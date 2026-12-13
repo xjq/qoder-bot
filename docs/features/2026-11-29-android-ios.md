@@ -1,6 +1,6 @@
 # 2026-11-29 Android 与 iOS 移动端
 
-日期：2026-11-29。更新：2026-12-02。Android 功能分支已有 Expo 入口与 App 内业务层；130 项移动测试、类型检查与 Release APK 构建通过。已在 Android 16 手机覆盖安装并核对启动闪退修复，尚未完成可见界面交互与真实云验收；iOS 未单独验收。
+日期：2026-11-29。更新：2026-12-13。Android 功能分支已有 Expo 入口与 App 内业务层；130 项移动测试、类型检查与 Release APK 构建通过。已在 Android 16 手机覆盖安装并核对启动闪退修复，尚未完成可见界面交互与真实云验收；iOS 工程链路配置切片已合入（Issue #24/PR #47，见[切片交付记录](./2026-12-13-issue24-ios-app-link-slice.md)），原生构建与真机验收未执行。
 
 ## 目标
 
@@ -9,7 +9,7 @@
 ## 行为与边界
 
 - 移动产品应具有 PAT 配置、Bot 列表/名字头像创建/自动欢迎/分组/重命名/归档、历史分页、两轮聊天、打断与恢复的共同语义；复用现有功能规则，不扩展新的业务。Android 与 iOS 共用需求不等于共用一次验收结果。
-- Android 已有 Expo 应用入口、App 内业务层与原生适配；iOS 仍只有共享的移动表现层与业务层源码，没有独立应用链路。组件和依赖存在或 APK 已生成都不代表已在设备安装、启动或通过原生验收。
+- Android 已有 Expo 应用入口、App 内业务层与原生适配；iOS 共享移动表现层与业务层源码，工程链路配置切片已合入（app.json iOS 段与 `ios`/`prebuild:ios`/`export:ios` 脚本，Issue #24/PR #47），但尚未原生构建、安装或验收。组件和依赖存在或 APK 已生成都不代表已在设备安装、启动或通过原生验收。
 - 现有组件接收归一化数据及 owner 回调，不自行决定云状态、存凭据或直接访问 QCA/SQLite；不导入 react-dom、浏览器 MSW、电脑连接模块或参考产品运行时。
 - 使用原生 RN tokens、字体、圆角、受控头像、气泡与输入框，依据同一冻结视觉来源并保留许可证/NOTICE、哈希与改动说明；不把 DOM/CSS 强转 RN，不增加主题、附件、工具审批或长期记忆。
 - 保留原生安全区、键盘避让、触控/长按目标、旋转和字体缩放，不能拿桌面尺寸覆盖移动适配。发送/取消守卫、拒绝或未知结果保留草稿、纯文本展示及 Bot/revision 切换隔离与 Web 一致。
@@ -96,6 +96,12 @@ fi
 - 保留 [app-startup.test.tsx](../../mobile/src/test/app-startup.test.tsx) 的等待、未配置、失败与重试回归；每个 APK 至少在设备上冷启动、再次打开并检查当前应用 PID 的 crash buffer。`am start` 返回 `Status: ok` 只说明启动请求被接受，不证明随后没有崩溃。
 - 用 `adb devices -l` 确认唯一目标，再指定 `-s <serial>` 安装/启动，使用 `install -r` 保留数据；日志限定应用崩溃栈，不记录 PAT、请求正文或其它应用内容。没有设备就明确未验证，不安装模拟器或访问真实云冒充已通过。
 - 手机拒绝 `INJECT_EVENTS` 时不自动打开 USB 调试安全选项或提升权限；明确哪些点击/键盘路径需用户手动确认。应用被通知栏或锁屏遮挡时，不把其它界面截图当应用证据；完整聊天、取消和前后台恢复仍需单独验收。
+
+## 2026-12-13 iOS 工程链路配置切片（Issue #24 / PR #47）
+
+- Issue #24 按人工裁定（2026-12-12：视觉收敛为「iOS 渲染当前共享 tokens 无偏差」；先编码，构建验证后续再说）交付 Linux 可完成的配置切片，PR #47（merge `5b7672d`）合入 master：`mobile/app.json` 新增 `expo.ios` 段（`bundleIdentifier: com.qoderbot.mobile`、`supportsTablet: false`，iPhone-only、portrait、无新增权限/ATS 例外）；`mobile/package.json` 新增 `ios`/`prebuild:ios`/`export:ios` 脚本；新增配置契约单测 `mobile/src/test/ios-app-config.test.ts`。Android 段、共享核心、业务层、视觉 tokens 与接口契约零改动。
+- 验收：Linux 下 `prebuild:ios` 工程生成核对（bundle id/仅 iPhone/portrait/权限面）与 `export:ios` JS 打包预检通过，移动全量 16 套件 295/295 与 typecheck 通过（CI run 49003692802）；详见[切片交付记录](./2026-12-13-issue24-ios-app-link-slice.md)与 Issue #24 测试报告评论。
+- 未验证：iOS 原生编译、模拟器取证（D501）、真机签名安装（D502）、真机完整业务验收（D503 及超出其两轮聊天范围的 Issue #24 清单项）、Keychain/SQLite 真机生命周期与独立可用性。prebuild/export 成功不替代原生验收；产物证据回填待原生验收产出后执行。
 
 ## 验收要求
 
