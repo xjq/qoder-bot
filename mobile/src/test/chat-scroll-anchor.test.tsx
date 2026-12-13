@@ -6,7 +6,7 @@
 // are reading older history.
 import React from 'react';
 import { FlatList } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { MessageList } from '../components/MessageList';
 import { ThemeContext, palette } from '../ui/tokens';
 import type { Message } from '../types';
@@ -171,5 +171,89 @@ describe('MessageList 底部锚定（F3 群聊重进）', () => {
     scrollTo(list, 1200);
     growContent(list, 2200);
     expect(scrollSpy).toHaveBeenCalledWith({ animated: false });
+  });
+});
+
+// F4 regression (Issue #64 / PR #75 r4): on device the initial group history can finish
+// measuring AFTER the last contentSize/layout event, so the event-driven sticks alone
+// settle ~1-2 messages short with no later correction (remount 2/2 + cold start 1/1).
+// A one-shot post-settle terminal stick must anchor to the true bottom even when no
+// further events ever fire — while user drag still wins (T06 guard).
+describe('MessageList 底部锚定（F4 初始落定终态锚定）', () => {
+  let scrollSpy: jest.SpyInstance;
+  beforeEach(() => {
+    // 只 fake setTimeout/clearTimeout（@types/jest 30 仅暴露 doNotFake 补集写法），
+    // 不触碰 React scheduler 与微任务，保证渲染与 act 行为不变。
+    jest.useFakeTimers({
+      doNotFake: ['Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask',
+        'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback',
+        'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval'],
+    });
+    scrollSpy = jest.spyOn(FlatList.prototype, 'scrollToEnd').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    scrollSpy.mockRestore();
+    jest.useRealTimers();
+  });
+
+  const flushSettle = () => act(() => { jest.runAllTimers(); });
+  const speaker = { botId: 'bot-1', name: '成员A', avatar, archived: false };
+
+  test('群聊重进：初始落定后无 contentSize/layout 事件，终态滚底仍锚定最新', () => {
+    const list = renderList({
+      messages: [message('g1', { role: 'user' }), message('g2', { speaker }), message('g3', { speaker })],
+      groupBotId: 'agent_group',
+    });
+    growContent(list);
+    expect(scrollSpy).toHaveBeenCalledWith({ animated: false });
+    scrollSpy.mockClear();
+    // 程序性落位 shortfall ≈200px（>80px 容差），无用户拖动；此后无任何事件（r4 真机时序）。
+    scrollTo(list, 1200);
+    flushSettle();
+    expect(scrollSpy).toHaveBeenCalledWith({ animated: false });
+  });
+
+  test('冷启动首次进群：全程零 contentSize/layout 事件，终态滚底仍触发', () => {
+    renderList({
+      messages: [message('g1', { role: 'user' }), message('g2', { speaker })],
+      groupBotId: 'agent_group',
+    });
+    expect(scrollSpy).not.toHaveBeenCalled();
+    flushSettle();
+    expect(scrollSpy).toHaveBeenCalledWith({ animated: false });
+  });
+
+  test('终态滚底前用户已上滑读历史：不强拉（T06 守护）', () => {
+    const list = renderList();
+    fireEvent(list, 'scrollBeginDrag');
+    scrollTo(list, 0);
+    scrollSpy.mockClear();
+    flushSettle();
+    expect(scrollSpy).not.toHaveBeenCalled();
+  });
+
+  test('终态滚底只触发一次，其后不再重复调度', () => {
+    renderList();
+    flushSettle();
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    scrollSpy.mockClear();
+    flushSettle();
+    expect(scrollSpy).not.toHaveBeenCalled();
+  });
+
+  test('空列表不调度终态滚底，首份数据到达后武装一次', () => {
+    const { rerender } = render(wrap(<MessageList messages={[]} nextPage={null} onLoadOlder={jest.fn()} />));
+    flushSettle();
+    expect(scrollSpy).not.toHaveBeenCalled();
+    rerender(wrap(<MessageList messages={messages} nextPage={null} onLoadOlder={jest.fn()} />));
+    flushSettle();
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test('卸载取消未触发的终态滚底', () => {
+    const { unmount } = render(wrap(<MessageList messages={messages} nextPage={null} onLoadOlder={jest.fn()} />));
+    unmount();
+    flushSettle();
+    expect(scrollSpy).not.toHaveBeenCalled();
   });
 });

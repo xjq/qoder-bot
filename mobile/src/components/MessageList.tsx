@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Id, Message } from '../types';
 import { Mark } from '../ui/marks';
@@ -6,6 +6,10 @@ import { radius, type, useTheme } from '../ui/tokens';
 import { Markdown } from './Markdown';
 
 const BOTTOM_STICK_THRESHOLD = 80;
+// F4: on device the initial history can finish measuring after the last
+// contentSize/layout event, so event-driven sticks alone settle short with no
+// later correction. One post-settle terminal stick closes that gap.
+const INITIAL_ANCHOR_DELAY_MS = 400;
 
 export interface MessageListProps {
   messages: readonly Message[];
@@ -27,6 +31,15 @@ export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: Mes
   // the UI keeps the same red line defensively (C023).
   const visible = groupBotId === undefined ? messages
     : messages.filter(message => !(message.role === 'assistant' && message.speaker && message.speaker.botId === groupBotId));
+  const hasVisible = visible.length > 0;
+  useEffect(() => {
+    if (!hasVisible) return;
+    // One-shot per data arrival (boolean dep); user drag still wins via atBottomRef (T06).
+    const timer = setTimeout(() => {
+      if (atBottomRef.current) listRef.current?.scrollToEnd({ animated: false });
+    }, INITIAL_ANCHOR_DELAY_MS);
+    return () => { clearTimeout(timer); };
+  }, [hasVisible]);
   return <FlatList ref={listRef} data={visible} keyExtractor={message => message.id}
     scrollEventThrottle={16}
     onScrollBeginDrag={() => { userScrollRef.current = true; }}
