@@ -4,6 +4,8 @@ import { IMAGE_MAX, FILE_MAX, TOTAL_MAX } from '../../server/attachments.mjs';
 const BUSINESS = Object.freeze({
   getConfig: [], configure: ['pat'], disconnect: [], listBots: ['page'],
   createBot: ['name', 'system', 'avatar', 'operationId'], getBot: ['botId'],
+  createGroupBot: ['name', 'avatar', 'operationId', 'members'], getGroupMembers: ['botId'],
+  updateGroupMembers: ['botId', 'members'], checkGroupMembers: ['botId', 'members'],
   renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
   moveBot: ['botId', 'group'], checkBotGroup: ['botId', 'group'], archiveBot: ['botId'],
   findSession: ['botId'], startSession: ['botId'], getSession: ['sessionId'],
@@ -59,6 +61,10 @@ function inputFor(method, input) {
     } else if (key === 'operationId') { if (method === 'checkRoutineCreate' || method === 'checkSkillCreate') { if (value !== undefined) text(value); } else uuid(value); }
     else if (key === 'page') cursor(value);
     else if (key === 'avatar') { object(value, ['shape', 'color']); text(value.shape); text(value.color); }
+    else if (key === 'members') {
+      if (!Array.isArray(value) || value.length < 1 || value.length > 10) invalid();
+      for (const entry of value) id(entry);
+    }
     else if (key === 'group' && value !== null) { object(value, ['id', 'name']); uuid(value.id); text(value.name); }
   }
 }

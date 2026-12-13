@@ -9,10 +9,24 @@ export function string(value) {
 export function projectBot(value) {
   if (!object(value) || typeof value.name !== 'string') throw new AppError('CACHE_ERROR');
   const avatar = value.avatar;
+  // Legacy rows without kind read as single chat; no forced rebuild.
+  const kind = value.kind === 'group' ? 'group' : 'chat';
   return { id: string(value.id), name: value.name,
     avatar: object(avatar) && SHAPES.includes(avatar.shape) && COLORS.includes(avatar.color)
       ? { shape: avatar.shape, color: avatar.color } : { shape: 'star', color: 'blue' },
-    group: normalizeBotGroup(value.group), ...(value.welcomeEnabled === true ? { welcomeEnabled: true } : {}) };
+    group: normalizeBotGroup(value.group), kind,
+    ...(kind === 'group' ? { members: Array.isArray(value.members) ? value.members.map(projectGroupMember) : [] } : {}),
+    ...(value.welcomeEnabled === true ? { welcomeEnabled: true } : {}) };
+}
+function projectGroupMember(value) {
+  if (!object(value) || typeof value.botId !== 'string' || !value.botId
+    || !['active', 'archived', 'unknown'].includes(value.state)
+    || !(value.name === null || typeof value.name === 'string')
+    || !(value.avatar === null || object(value.avatar) && SHAPES.includes(value.avatar.shape) && COLORS.includes(value.avatar.color))) {
+    throw new AppError('CACHE_ERROR');
+  }
+  return { botId: value.botId, name: value.name,
+    avatar: value.avatar === null ? null : { shape: value.avatar.shape, color: value.avatar.color }, state: value.state };
 }
 export function projectSession(value) {
   if (!object(value)) throw new AppError('CACHE_ERROR');

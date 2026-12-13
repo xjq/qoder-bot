@@ -180,6 +180,9 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     getSkill: async (id) => request('/skills/' + segment(id), { resource: 'skill' }),
     updateAgentSkills: async (id, skills, version) => request('/agents/' + segment(id),
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { skills, version } }),
+    // Partial update: only multiagent/system plus the OCC version; description/tools/skills/metadata stay untouched.
+    updateAgentMultiagent: async (id, fields, version) => request('/agents/' + segment(id),
+      { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { ...fields, version } }),
     openStream: async (sessionId, cursor) => request('/sessions/' + segment(sessionId) + '/events/stream?'
       + new URLSearchParams({ 'event_deltas[]': 'agent.message' }),
       { resource: 'session', stream: true, cursor }),

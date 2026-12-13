@@ -1,5 +1,6 @@
 import { AppError } from './errors.mjs';
 import { DEFAULT_AGENT_MODEL } from './bot-defaults.mjs';
+import { buildGroupPrompt } from './group-prompt.mjs';
 
 export const SHAPES = Object.freeze(['whale', 'star', 'moon', 'wave', 'squircle', 'zed', 'hex',
   'gumdrop', 'peanut', 'saucer', 'bunny', 'kitty', 'beacon', 'plus', 'magnet', 'acorn',
@@ -44,6 +45,8 @@ export const SKILL_TOOL = Object.freeze({
   },
 });
 const INPUT_FIELDS = new Set(['name', 'system', 'avatar', 'operationId']);
+const GROUP_INPUT_FIELDS = new Set(['name', 'avatar', 'operationId', 'members']);
+export const GROUP_MEMBER_MAX = 10;
 const defaultAvatar = () => ({ shape: 'star', color: 'blue' });
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const validAvatar = (value) => object(value) && SHAPES.includes(value.shape) && COLORS.includes(value.color);
@@ -110,13 +113,45 @@ export function mergeGroupDescription(description, group) {
   return merged;
 }
 
+export function isGroupAgent(agent) {
+  return object(agent) && (agent.metadata?.qoderbot_group_v1 === 'enabled' || agent.multiagent?.type === 'coordinator');
+}
+
+// Roster IDs are cloud-authoritative; malformed entries are skipped, never guessed.
+export function groupMemberIds(agent) {
+  const entries = agent?.multiagent?.agents;
+  if (!Array.isArray(entries)) return [];
+  return entries.filter(entry => object(entry) && typeof entry.id === 'string' && entry.id).map(entry => entry.id);
+}
+
 export function normalizeAgent(agent) {
   if (!object(agent) || typeof agent.id !== 'string' || !agent.id || typeof agent.name !== 'string') {
     throw new AppError('CLOUD_ERROR');
   }
+  const group = isGroupAgent(agent);
   return { id: agent.id, name: agent.name.startsWith(PREFIX) ? agent.name.slice(PREFIX.length) : agent.name,
     avatar: parseAvatarDescription(agent.description), group: parseGroupDescription(agent.description),
+    kind: group ? 'group' : 'chat',
+    ...(group ? { members: groupMemberIds(agent).map(botId => ({ botId, name: null, avatar: null, state: 'unknown' })) } : {}),
     ...(agent.metadata?.qoderbot_welcome_v1 === 'enabled' ? { welcomeEnabled: true } : {}) };
+}
+
+// Member names/avatars join the current PAT cache only: active rows resolve fully, archived rows
+// keep the last known snapshot from the previous group projection, and unresolvable IDs stay
+// 'unknown' — an incomplete cache must never assert a cloud deletion or archive.
+export function resolveGroupMembers(bot, lookup) {
+  if (bot.kind !== 'group') return bot;
+  let previous = null;
+  try { previous = lookup.readBot(bot.id); } catch { /* Degrade to unknown members. */ }
+  const members = bot.members.map(entry => {
+    let cached = null, archived = false;
+    try { cached = lookup.readBot(entry.botId); } catch { /* Degrade to unknown. */ }
+    try { archived = lookup.isBotArchived(entry.botId); } catch { /* Degrade to unknown. */ }
+    if (cached) return { botId: entry.botId, name: cached.name, avatar: cached.avatar, state: 'active' };
+    const last = previous?.members?.find(item => item.botId === entry.botId) ?? null;
+    return { botId: entry.botId, name: last?.name ?? null, avatar: last?.avatar ?? null, state: archived ? 'archived' : 'unknown' };
+  });
+  return { ...bot, members };
 }
 
 export function isManagedAgent(agent) {
@@ -164,4 +199,48 @@ export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL)
   if (!Number.isSafeInteger(context) || context <= 0 || !Array.isArray(model.available_context_windows)
     || !model.available_context_windows.includes(context)) throw new AppError('CONTEXT_WINDOW_UNSUPPORTED');
   return { id: modelConfig.id, context_window: context };
+}
+
+export function validateGroupMembersInput(members) {
+  if (!Array.isArray(members) || members.length < 1 || members.length > GROUP_MEMBER_MAX) throw new AppError('GROUP_MEMBER_INVALID');
+  const seen = new Set();
+  for (const id of members) {
+    if (typeof id !== 'string' || !id || id.length > 16000 || !id.isWellFormed() || id === '.' || id === '..'
+      || /[\p{Cc}\s/\\?#]/u.test(id) || seen.has(id)) throw new AppError('GROUP_MEMBER_INVALID');
+    seen.add(id);
+  }
+  return [...members];
+}
+
+export function validateGroupBotInput(input) {
+  if (!object(input) || Object.keys(input).some((key) => !GROUP_INPUT_FIELDS.has(key)) || !Object.hasOwn(input, 'members')) {
+    throw new AppError('INVALID_INPUT');
+  }
+  if (typeof input.name !== 'string' || !input.name.isWellFormed() || /\p{Cc}/u.test(input.name)) throw new AppError('INVALID_INPUT');
+  const name = input.name.trim();
+  if (!name || characterCount(name) > 100) throw new AppError('INVALID_INPUT');
+  const avatar = input.avatar === undefined ? defaultAvatar() : input.avatar;
+  if (!validAvatar(avatar) || Object.keys(avatar).some((key) => key !== 'shape' && key !== 'color')) throw new AppError('INVALID_INPUT');
+  if (typeof input.operationId !== 'string' || !UUID.test(input.operationId)) throw new AppError('INVALID_INPUT');
+  return { name, avatar: { shape: avatar.shape, color: avatar.color }, operationId: input.operationId,
+    members: validateGroupMembersInput(input.members) };
+}
+
+export function validateGroupMembersUpdate(input) {
+  if (!object(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'members')) throw new AppError('INVALID_INPUT');
+  return { members: validateGroupMembersInput(input.members) };
+}
+
+// Group coordinators only declare the built-in toolset: routine/skill custom tools stay single-chat
+// capabilities (C022 design). Member entries omit version so the cloud pins each member's latest.
+export function buildGroupAgentBody(input, members, modelConfig = DEFAULT_AGENT_MODEL) {
+  const { name, avatar } = input;
+  if (!object(modelConfig) || typeof modelConfig.id !== 'string' || !modelConfig.id
+    || !Number.isSafeInteger(modelConfig.context_window) || modelConfig.context_window <= 0) {
+    throw new AppError('MODEL_UNAVAILABLE');
+  }
+  return { name: PREFIX + name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
+    system: buildGroupPrompt(members), description: JSON.stringify({ ...avatar, group: null }),
+    tools: [{ type: 'agent_toolset_20260401' }],
+    multiagent: { type: 'coordinator', agents: input.members.map(botId => ({ type: 'agent', id: botId })) } };
 }

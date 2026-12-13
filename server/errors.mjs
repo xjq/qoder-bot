@@ -1,5 +1,6 @@
 const DEFINITIONS = Object.freeze({
   INVALID_INPUT: [400, '输入参数无效'],
+  GROUP_MEMBER_INVALID: [400, '群聊成员无效：须为 1–10 个未归档的普通 Bot，不重复、不嵌套'],
   PAT_REQUIRED: [401, '请先配置 PAT'],
   PAT_INVALID: [401, 'PAT 无效或已过期'],
   FORBIDDEN_ORIGIN: [403, '不允许此来源访问'],

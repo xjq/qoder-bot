@@ -1,5 +1,5 @@
 import { AppError } from './errors.mjs';
-import { normalizeAgent, isManagedAgent } from './bot-format.mjs';
+import { normalizeAgent, isManagedAgent, resolveGroupMembers } from './bot-format.mjs';
 
 export function assertCurrent(context) {
   if (context.signal?.aborted || context.isCurrent && !context.isCurrent()) throw new AppError('CONFIG_CHANGED');
@@ -90,7 +90,7 @@ export async function syncMetadata(client, cache, { signal, isCurrent = () => tr
   const agents = await collectPages(page => client.listAgents(page), context);
   const bots = [], sessions = [];
   for (const agent of agents) {
-    const bot = normalizeAgent(agent);
+    const bot = resolveGroupMembers(normalizeAgent(agent), cache);
     if (agent.archived_at || !isManagedAgent(agent)) continue;
     bots.push(bot);
     const rawSessions = await collectPages(page => client.listSessions(bot.id, page), context);

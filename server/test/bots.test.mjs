@@ -42,7 +42,7 @@ test('creating Bot uses fixed model and starts one welcome Session without files
     const body = input();
     const result = await api(origin, '/api/bots', { method: 'POST', body, revision });
     assert.equal(result.status, 201);
-    assert.deepEqual(result.data.bot, { id: 'agent_2', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null, welcomeEnabled: true });
+    assert.deepEqual(result.data.bot, { id: 'agent_2', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null, kind: 'chat', welcomeEnabled: true });
     const call = cloud.calls.find(call => call.path === '/agents' && call.method === 'POST');
     assert.deepEqual(call.body, { name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 }, system: body.system, description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL], metadata: { qoderbot_welcome_v1: 'enabled' } });
     assert.equal(call.headers.get('idempotency-key'), body.operationId);

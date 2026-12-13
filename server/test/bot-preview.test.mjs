@@ -122,7 +122,7 @@ test('listBots derives previews lazily from the message cache without touching B
     assert.deepEqual(listed.data.previews, { agent_demo: '最终回复' });
     assert.deepEqual(listed.data.items.map(bot => bot.id).sort(), ['agent_demo', 'agent_other']);
     for (const bot of listed.data.items) assert.equal('preview' in bot, false);
-    assert.deepEqual(Object.keys(listed.data.items[0]).sort(), ['avatar', 'group', 'id', 'name']);
+    assert.deepEqual(Object.keys(listed.data.items[0]).sort(), ['avatar', 'group', 'id', 'kind', 'name']);
     assert.equal(cache.generation, generationBefore);
     const again = await api(origin, '/api/bots', { revision });
     assert.deepEqual(again.data.previews, { agent_demo: '最终回复' });

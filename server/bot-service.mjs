@@ -1,6 +1,8 @@
 import { AppError, isTransient } from './errors.mjs';
 import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel, buildAgentBody,
-  validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate } from './bot-format.mjs';
+  validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate,
+  isGroupAgent, groupMemberIds, resolveGroupMembers, validateGroupBotInput, validateGroupMembersUpdate, buildGroupAgentBody } from './bot-format.mjs';
+import { buildGroupPrompt } from './group-prompt.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 import { botPreviews } from './bot-preview.mjs';
 
@@ -47,7 +49,7 @@ export function createBotService() {
     const raw = await getRawAgent(context, id);
     const archived = Boolean(raw.archived_at) || archivedLocally(context, id);
     if (raw.archived_at && !guardFor(context, id).archived) markArchived(context, id, raw.archived_at);
-    return { bot: normalizeAgent(raw), archived };
+    return { bot: resolveGroupMembers(normalizeAgent(raw), context.cache), archived };
   };
   const assertLive = async (context, id) => {
     if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
@@ -110,7 +112,7 @@ export function createBotService() {
     const archived = Boolean(raw.archived_at) || archivedLocally(context, id);
     const confirmed = !archived && guard.nameObservation === observation && observation?.name === name
       && (generation === null || cacheGeneration(context) === generation) && matchesNameObservation(raw, id, observation);
-    const bot = normalizeAgent(raw);
+    const bot = resolveGroupMembers(normalizeAgent(raw), context.cache);
     if (confirmed) {
       try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
     }
@@ -169,7 +171,7 @@ export function createBotService() {
         if (!matchesNameObservation(updated, id, observation)
           || generation !== null && cacheGeneration(context) !== generation) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
       }
-      const bot = normalizeAgent(updated);
+      const bot = resolveGroupMembers(normalizeAgent(updated), context.cache);
       try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
       return { bot };
     } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
@@ -201,7 +203,7 @@ export function createBotService() {
     const unchanged = generation === null || cacheGeneration(context) === generation;
     const confirmed = unchanged && !archived && sameGroup(guard.groupObservation?.group, group)
       && matchesGroupObservation(raw, id, guard.groupObservation);
-    const bot = normalizeAgent(raw);
+    const bot = resolveGroupMembers(normalizeAgent(raw), context.cache);
     if (confirmed) {
       try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
     }
@@ -225,7 +227,7 @@ export function createBotService() {
       const description = mergeGroupDescription(raw.description, group);
       const persist = confirmed => {
         assertCurrent(context);
-        const bot = normalizeAgent(confirmed);
+        const bot = resolveGroupMembers(normalizeAgent(confirmed), context.cache);
         try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
         return { bot };
       };
@@ -364,7 +366,7 @@ export function createBotService() {
       const items = [];
       for (const agent of raw.data) {
         if (agent.archived_at) continue;
-        const bot = normalizeAgent(agent);
+        const bot = resolveGroupMembers(normalizeAgent(agent), context.cache);
         if (isManagedAgent(agent) && !archivedLocally(context, bot.id)) items.push(bot);
       }
       const result = { items, nextPage: raw.nextPage,
@@ -398,8 +400,144 @@ export function createBotService() {
     try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
     return { bot };
   };
+  // Each member is precisely verified against the cloud: existing, unarchived, managed prefix and
+  // not itself a group. A missing member is a definite rejection, never a guessed success.
+  const verifyGroupMember = async (context, botId) => {
+    let raw;
+    try { raw = await getRawAgent(context, botId); } catch (error) {
+      if (error.code === 'BOT_NOT_FOUND') throw new AppError('GROUP_MEMBER_INVALID');
+      throw error;
+    }
+    if (raw.archived_at || archivedLocally(context, botId) || !isManagedAgent(raw) || isGroupAgent(raw)) {
+      throw new AppError('GROUP_MEMBER_INVALID');
+    }
+    return { botId, name: normalizeAgent(raw).name };
+  };
+  const createGroupBot = async (context, input) => {
+    const validated = validateGroupBotInput(input);
+    const members = [];
+    for (const botId of validated.members) {
+      members.push(await verifyGroupMember(context, botId));
+      assertCurrent(context);
+    }
+    const model = validateDefaultModel(await context.client.listModels());
+    assertCurrent(context);
+    const raw = await context.client.createAgent(
+      { ...buildGroupAgentBody(validated, members, model), metadata: { qoderbot_group_v1: 'enabled' } },
+      { operationId: validated.operationId });
+    assertCurrent(context);
+    let bot;
+    try {
+      bot = normalizeAgent(raw);
+      if (bot.kind !== 'group' || !sameMemberSet(groupMemberIds(raw), validated.members)) throw new Error('damaged group success');
+    } catch { throw new AppError('CREATE_OUTCOME_UNKNOWN'); }
+    bot = resolveGroupMembers(bot, context.cache);
+    try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+    return { bot };
+  };
+  const getGroupMembers = async (context, id) => {
+    const raw = await getRawAgent(context, id);
+    if (!isGroupAgent(raw)) throw new AppError('INVALID_INPUT');
+    const members = [];
+    for (const botId of groupMemberIds(raw)) {
+      assertCurrent(context);
+      const memberRaw = await getRawAgent(context, botId);
+      const member = normalizeAgent(memberRaw);
+      members.push({ botId, name: member.name, avatar: member.avatar, archived: Boolean(memberRaw.archived_at) });
+    }
+    return { members };
+  };
+  const memberSetKey = ids => [...ids].sort().join('\u0000');
+  const sameMemberSet = (left, right) => memberSetKey(left) === memberSetKey(right);
+  const matchesMembersObservation = (agent, id, observation) => {
+    if (!observation || agent?.id !== id || agent.archived_at || !Number.isSafeInteger(agent.version)
+      || agent.version < observation.version || !observation.noWrite && agent.version === observation.version) return false;
+    try { normalizeAgent(agent); } catch { return false; }
+    if (!isGroupAgent(agent) || observation.projectionFields.some(key => !Object.hasOwn(agent, key))) return false;
+    if (Object.hasOwn(agent, 'description') && agent.description !== null && typeof agent.description !== 'string'
+      || Object.hasOwn(agent, 'metadata') && (!agent.metadata || typeof agent.metadata !== 'object' || Array.isArray(agent.metadata)
+        || Object.values(agent.metadata).some(value => typeof value !== 'string'))
+      || Object.hasOwn(agent, 'archived_at') && agent.archived_at !== null && typeof agent.archived_at !== 'string') return false;
+    return sameMemberSet(groupMemberIds(agent), observation.members) && agent.system === observation.system;
+  };
+  const updateGroupMembers = async (context, id, input) => {
+    const { members } = validateGroupMembersUpdate(input);
+    assertCurrent(context);
+    const guard = guardFor(context, id);
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    // Same metadata mutex as rename/group/skill binding: never blocks Session creation, sending or streams.
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) throw new AppError('BOT_UPDATE_CONFLICT');
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    try {
+      const raw = await getRawAgent(context, id);
+      assertCurrent(context);
+      if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+      if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+      if (!Number.isSafeInteger(raw.version) || raw.version <= 0) throw new AppError('CLOUD_ERROR');
+      if (!isGroupAgent(raw)) throw new AppError('INVALID_INPUT');
+      const verified = [];
+      for (const botId of members) {
+        verified.push(await verifyGroupMember(context, botId));
+        assertCurrent(context);
+      }
+      const system = buildGroupPrompt(verified);
+      const observation = { version: raw.version, members, system,
+        noWrite: sameMemberSet(groupMemberIds(raw), members) && raw.system === system,
+        projectionFields: ['description', 'metadata', 'tools', 'skills', 'archived_at'].filter(key => Object.hasOwn(raw, key)) };
+      guard.membersObservation = observation;
+      const persist = confirmed => {
+        assertCurrent(context);
+        const bot = resolveGroupMembers(normalizeAgent(confirmed), context.cache);
+        try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+        return { bot };
+      };
+      if (observation.noWrite) return persist(raw);
+      const confirmedUpdate = candidate => matchesMembersObservation(candidate, id, observation);
+      let updated;
+      try {
+        assertCurrent(context);
+        updated = await context.client.updateAgentMultiagent(id,
+          { multiagent: { type: 'coordinator', agents: members.map(botId => ({ type: 'agent', id: botId })) }, system }, raw.version);
+        assertCurrent(context);
+        if (!confirmedUpdate(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      } catch (error) {
+        assertCurrent(context);
+        if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
+        try {
+          updated = context.withFreshClient
+            ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+          assertCurrent(context);
+        } catch (confirmationError) {
+          assertCurrent(context);
+          if (confirmationError.code === 'PAT_INVALID') throw confirmationError;
+          updated = null;
+        }
+        if (!confirmedUpdate(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      }
+      return persist(updated);
+    } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
+  };
+  const checkGroupMembers = async (context, id, input) => {
+    const { members } = validateGroupMembersUpdate(input);
+    const guard = guardFor(context, id), observation = guard.membersObservation;
+    const generation = cacheGeneration(context);
+    const raw = await getRawAgent(context, id);
+    if (raw.archived_at && !guard.archived) markArchived(context, id, raw.archived_at);
+    const archived = Boolean(raw.archived_at) || archivedLocally(context, id);
+    const confirmed = !archived && guard.membersObservation === observation && observation
+      && sameMemberSet(observation.members, members)
+      && (generation === null || cacheGeneration(context) === generation)
+      && matchesMembersObservation(raw, id, observation);
+    const bot = resolveGroupMembers(normalizeAgent(raw), context.cache);
+    if (confirmed) {
+      try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+    }
+    return { bot, archived, confirmed };
+  };
   return {
     deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
+    createGroupBot, getGroupMembers, updateGroupMembers, checkGroupMembers,
     reserveSession, isSessionPending,
     registerBotStream(context, id, stop) {
       if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');

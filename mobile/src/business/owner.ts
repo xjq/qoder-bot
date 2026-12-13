@@ -2,6 +2,7 @@ import * as Crypto from 'expo-crypto';
 import type {
   BotGroup, BotPage, BotState, ConfigState, CreateBotResult, Envelope, HistoryPage,
   SendResult, SessionLookup, SessionStart, StreamFrame, TimelinePage,
+  CreateGroupBotResult, GroupMembersResult, GroupMembersUpdate, GroupMembersCheck,
 } from './types';
 
 export interface SubscriptionHandlers {
@@ -115,6 +116,20 @@ export class BusinessOwner {
   }
 
   archiveBot(botId: string) { return this.run<{ botId: string; archived: boolean }>('archiveBot', { botId }); }
+
+  createGroupBot(name: string, avatar: { shape: string; color: string }, operationId: string, members: string[]) {
+    return this.run<CreateGroupBotResult>('createGroupBot', { name, avatar, operationId, members });
+  }
+
+  getGroupMembers(botId: string) { return this.run<GroupMembersResult>('getGroupMembers', { botId }); }
+
+  updateGroupMembers(botId: string, members: string[]) {
+    return this.run<GroupMembersUpdate>('updateGroupMembers', { botId, members });
+  }
+
+  checkGroupMembers(botId: string, members: string[]) {
+    return this.run<GroupMembersCheck>('checkGroupMembers', { botId, members });
+  }
 
   findSession(botId: string) { return this.run<SessionLookup>('findSession', { botId }); }
 
