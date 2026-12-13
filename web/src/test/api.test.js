@@ -66,6 +66,7 @@ describe('apiRequest HTTP boundary', () => {
     [401, 'PAT_REQUIRED', false], [401, 'PAT_INVALID', false],
     [409, 'CONFIG_CHANGED', false], [429, 'CLOUD_RATE_LIMIT', true],
     [502, 'SEND_OUTCOME_UNKNOWN', false],
+    [502, 'MEMORY_STORE_CREATE_UNKNOWN', false], [502, 'MEMORY_STORE_BIND_UNKNOWN', false],
   ])('sanitizes JSON errors with status %s and code %s', async (status, code, retryable) => {
     boundary.use(http.get(`${origin}/api/bots`, () => HttpResponse.json({
       error: { code, message: 'SYNTHETIC_SECRET <html> internal stack', retryable: true },
