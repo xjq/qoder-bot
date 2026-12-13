@@ -28,7 +28,7 @@ test('normalization removes only one leading prefix and never exposes cloud secr
     description: '{"shape":"moon","color":"cyan","url":"javascript:bad"}',
     model: 'secret-model', system: 'secret-system', pat: 'secret-pat', archived_at: null };
   assert.deepEqual(normalizeAgent(cloud), { id: 'agent_demo', name: 'abc',
-    avatar: { shape: 'moon', color: 'cyan' }, group: null });
+    avatar: { shape: 'moon', color: 'cyan' }, group: null, kind: 'chat' });
   assert.equal(normalizeAgent({ ...cloud, name: 'qoderbot_qoderbot_abc' }).name, 'qoderbot_abc');
   assert.equal(normalizeAgent({ ...cloud, name: 'abc_qoderbot_def' }).name, 'abc_qoderbot_def');
   assert.equal(cloud.description, '{"shape":"moon","color":"cyan","url":"javascript:bad"}');

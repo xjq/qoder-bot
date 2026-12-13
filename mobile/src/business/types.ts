@@ -1,6 +1,8 @@
 export interface Avatar { shape: string; color: string }
 export interface BotGroup { id: string; name: string }
-export interface Bot { id: string; name: string; avatar: Avatar; group: BotGroup | null; welcomeEnabled?: boolean }
+export type BotKind = 'chat' | 'group';
+export interface GroupMemberSummary { botId: string; name: string | null; avatar: Avatar | null; state: 'active' | 'archived' | 'unknown' }
+export interface Bot { id: string; name: string; avatar: Avatar; group: BotGroup | null; kind: BotKind; members?: GroupMemberSummary[]; welcomeEnabled?: boolean }
 export interface Welcome { status: 'pending' | 'unknown' | 'sent'; messageId: string | null }
 export interface Session {
   id: string;
@@ -46,6 +48,11 @@ export interface TimelinePage {
 }
 export interface SendResult { userMessage: Message; session?: Session; status?: string }
 export interface BotState { bot: Bot; archived: boolean }
+export interface GroupMember { botId: string; name: string | null; avatar: Avatar | null; archived: boolean }
+export interface GroupMembersResult { members: GroupMember[] }
+export interface GroupMembersUpdate { bot: Bot }
+export interface GroupMembersCheck { bot: Bot; archived: boolean; confirmed: boolean }
+export interface CreateGroupBotResult { bot: Bot }
 export interface Routine {
   id: string;
   name: string;

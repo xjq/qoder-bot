@@ -192,6 +192,10 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
       return { bot, ...initialization };
     },
     getBot: (ctx, { botId }) => botService.getBotState(ctx, botId),
+    createGroupBot: (ctx, input) => botService.createGroupBot(ctx, input),
+    getGroupMembers: (ctx, { botId }) => botService.getGroupMembers(ctx, botId),
+    updateGroupMembers: (ctx, { botId, ...body }) => botService.updateGroupMembers(ctx, botId, body),
+    checkGroupMembers: (ctx, { botId, ...body }) => botService.checkGroupMembers(ctx, botId, body),
     renameBot: (ctx, { botId, ...body }) => botService.updateBotName(ctx, botId, body),
     checkBotName: (ctx, { botId, ...body }) => botService.checkBotName(ctx, botId, body),
     moveBot: (ctx, { botId, ...body }) => botService.updateBotGroup(ctx, botId, body),
@@ -227,6 +231,8 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
   const fields = {
     listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId'],
     getBot: ['botId'], renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
+    createGroupBot: ['name', 'avatar', 'operationId', 'members'],
+    getGroupMembers: ['botId'], updateGroupMembers: ['botId', 'members'], checkGroupMembers: ['botId', 'members'],
     moveBot: ['botId', 'group'], checkBotGroup: ['botId', 'group'], archiveBot: ['botId'], findSession: ['botId'], startSession: ['botId'],
     getSession: ['sessionId'], getHistory: ['sessionId', 'page'], getTimeline: ['botId', 'page'], sendMessage: ['sessionId', 'text', 'images', 'files'], cancelSession: ['sessionId'], ensureEnvironment: [],
     listRoutines: ['botId', 'page'], getRoutine: ['botId', 'routineId'],

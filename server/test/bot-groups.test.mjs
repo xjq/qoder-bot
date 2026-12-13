@@ -27,7 +27,7 @@ test('creation defaults to null group and rejects publishing a group through cre
     const body = { name: 'new', system: 'TEST ONLY', operationId: randomUUID() };
     const created = await api(origin, '/api/bots', { method: 'POST', body, revision });
     assert.equal(created.status, 201);
-    assert.deepEqual(created.data.bot, { id: 'agent_2', name: 'new', avatar, group: null, welcomeEnabled: true });
+    assert.deepEqual(created.data.bot, { id: 'agent_2', name: 'new', avatar, group: null, kind: 'chat', welcomeEnabled: true });
     assert.equal(created.data.session.botId, 'agent_2');
     assert.equal(cloud.calls.find(call => call.method === 'POST' && call.path === '/agents').body.description,
       '{"shape":"star","color":"blue","group":null}');
@@ -52,7 +52,7 @@ test('list and detail read legacy or invalid groups as null without cloud repair
     const revision = await connect(origin);
     const listed = await api(origin, '/api/bots', { revision });
     for (let i = 0; i < descriptions.length; i++) {
-      const bot = { id: `agent_${i}`, name: 'demo', avatar: { shape: 'moon', color: 'cyan' }, group: i === 1 ? group : null };
+      const bot = { id: `agent_${i}`, name: 'demo', avatar: { shape: 'moon', color: 'cyan' }, group: i === 1 ? group : null, kind: 'chat' };
       assert.deepEqual(listed.data.items[i], bot);
       assert.deepEqual((await api(origin, `/api/bots/agent_${i}`, { revision })).data, { bot, archived: false });
     }
@@ -73,7 +73,7 @@ test('group update preserves all description fields including invalid avatars an
     const revision = await connect(origin);
     const result = await move(origin, revision);
     assert.equal(result.status, 200);
-    assert.deepEqual(result.data, { bot: { id: 'agent_demo', name: 'demo', avatar, group } });
+    assert.deepEqual(result.data, { bot: { id: 'agent_demo', name: 'demo', avatar, group, kind: 'chat' } });
     const call = updates(cloud)[0];
     assert.deepEqual(Object.keys(call.body).sort(), ['description', 'version']);
     assert.equal(call.body.version, 1);
@@ -327,7 +327,7 @@ for (const confirmation of ['unchanged-version', 'wrong-group', 'unavailable', '
       expectError(await move(origin, revision), 502, 'UPDATE_OUTCOME_UNKNOWN');
       assert.equal(updates(cloud).length, 1);
       assert.equal(cache.generation, generation);
-      assert.deepEqual(cache.readBot('agent_demo'), { id: 'agent_demo', name: 'demo', avatar, group });
+      assert.deepEqual(cache.readBot('agent_demo'), { id: 'agent_demo', name: 'demo', avatar, group, kind: 'chat' });
       cloud.hooks.delete('GET /agents/agent_demo');
       assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('unknown metadata is not a chat blocker'), revision })).status, 202);
     });
@@ -341,7 +341,7 @@ test('cloud-confirmed group updates return success with cache warning if SQLite 
     cloud.hooks.set('POST /agents/agent_demo', () => { app.locals.configStore.snapshot().cache.close(); });
     const result = await move(origin, revision);
     assert.equal(result.status, 200);
-    assert.deepEqual(result.data, { bot: { id: 'agent_demo', name: 'demo', avatar, group } });
+    assert.deepEqual(result.data, { bot: { id: 'agent_demo', name: 'demo', avatar, group, kind: 'chat' } });
     assert.equal(result.headers.get('x-qoderbot-cache-status'), 'error');
     assert.equal(result.headers.get('x-qoderbot-revision'), revision);
     assert.equal(updates(cloud).length, 1);

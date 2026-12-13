@@ -10,8 +10,20 @@ export function createBotsRouter({ business, botService, sessionService, runtime
   router.post('/', business, async (req, res) => {
     res.status(201).json(await runtime.executeInContext('createBot', req.body, req.context));
   });
+  router.post('/group', business, async (req, res) => {
+    res.status(201).json(await runtime.executeInContext('createGroupBot', req.body, req.context));
+  });
   router.get('/:botId', business, async (req, res) => {
     res.json(await botService.getBotState(req.context, req.params.botId));
+  });
+  router.get('/:botId/members', business, async (req, res) => {
+    res.json(await botService.getGroupMembers(req.context, req.params.botId));
+  });
+  router.post('/:botId/members', business, async (req, res) => {
+    res.json(await botService.updateGroupMembers(req.context, req.params.botId, req.body));
+  });
+  router.post('/:botId/members/check', business, async (req, res) => {
+    res.json(await botService.checkGroupMembers(req.context, req.params.botId, req.body));
   });
   router.post('/:botId/name', business, async (req, res) => {
     res.json(await botService.updateBotName(req.context, req.params.botId, req.body));
