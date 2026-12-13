@@ -3,7 +3,7 @@ import { StackIcon, GearIcon, PlusIcon, SidebarIcon, DotsIcon } from '../dsbot-u
 import { BotAvatar } from './BotAvatar.jsx';
 import { relativeSyncTime } from '../sync-time.js';
 
-export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onMove, onOpenMove, onSettings, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], activeBusy = false, renaming }) {
+export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onMove, onOpenMove, onSettings, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], activeBusy = false, renaming, previews = {}, selectedPreview = null }) {
   const [menu, setMenu] = useState(null);
   const [folded, setFolded] = useState([]);
   const [dropTarget, setDropTarget] = useState(null);
@@ -79,7 +79,7 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onDelete, onM
               if (event.key === 'Escape') { event.preventDefault(); cancelEdit(); menuTrigger.current?.focus(); }
               if (event.key === 'Enter' && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void renaming.save(bot, true); }
             }} onBlur={() => { if (!composing.current) void renaming.save(bot); }} />
-          : <span className="bt-row-title">{bot.name}</span>}</span><span className="bt-row-preview">{blockedIds.includes(bot.id) ? '结果待确认' : renameLocked(bot.id) ? state.status === 'pending' ? '正在保存名字' : '重命名待核对' : movingIds.includes(bot.id) ? '分组更新待核对' : selectedId === bot.id && activeBusy ? '正在处理' : '云端对话'}</span></span>}
+          : <span className="bt-row-title">{bot.name}</span>}</span><span className="bt-row-preview">{blockedIds.includes(bot.id) ? '结果待确认' : renameLocked(bot.id) ? state.status === 'pending' ? '正在保存名字' : '重命名待核对' : movingIds.includes(bot.id) ? '分组更新待核对' : selectedId === bot.id && activeBusy ? '正在处理' : (selectedId === bot.id && selectedPreview?.botId === bot.id && selectedPreview.text) || (Object.hasOwn(previews, bot.id) ? previews[bot.id] : '') || '云端对话'}</span></span>}
       </Row>{!collapsed && <button type="button" className="qb-bot-menu" aria-label={`Bot ${bot.name} 操作`} aria-haspopup="menu" aria-expanded={menu === bot.id} onClick={event => { menuTrigger.current = event.currentTarget; setMenu(menu === bot.id ? null : bot.id); }}><DotsIcon /></button>}
       {menu === bot.id && !collapsed && <div ref={menuElement} className="qb-bot-actions" role="menu" aria-label={`Bot ${bot.name} 菜单`} onKeyDown={menuKey}>
         <button type="button" role="menuitem" disabled={blockedIds.includes(bot.id) || movingIds.includes(bot.id) || renameLocked(bot.id) || renaming?.blockedIds.includes(bot.id)} onClick={() => { closeMenu(); renaming?.open(bot); }}>重命名</button>
