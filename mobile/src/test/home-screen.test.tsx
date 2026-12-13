@@ -86,3 +86,74 @@ describe('HomeScreen bot management', () => {
     await waitFor(() => expect(screen.queryByText('小星')).toBeNull());
   });
 });
+
+describe('HomeScreen bot preview subtitle (U174)', () => {
+  const withPreviews = (previews: Record<string, string>, page?: Partial<{ items: unknown[]; nextPage: string | null }>) => {
+    const owner = fakeOwner();
+    owner.listBots.mockResolvedValue({
+      data: { items: [bot], nextPage: null, cache, previews, ...page }, revision: 'r1',
+    });
+    return owner;
+  };
+
+  test('renders the preview first sentence as a single-line subtitle', async () => {
+    const longPreview = '这是一段很长的最近消息预览'.repeat(10);
+    renderHome(withPreviews({ 'bot-1': longPreview }));
+    const subtitle = await screen.findByText(longPreview);
+    expect(subtitle.props.numberOfLines).toBe(1);
+  });
+
+  test('falls back to 云端对话 when the previews map has no entry', async () => {
+    renderHome(withPreviews({}));
+    await screen.findByText('小星');
+    expect(screen.getByText('云端对话')).toBeTruthy();
+  });
+
+  test('falls back to 云端对话 when the preview entry is an empty string', async () => {
+    renderHome(withPreviews({ 'bot-1': '' }));
+    await screen.findByText('小星');
+    expect(screen.getByText('云端对话')).toBeTruthy();
+  });
+
+  test('pending confirmation hint takes priority over the preview', async () => {
+    const owner = withPreviews({ 'bot-1': '最近消息预览' });
+    owner.renameBot.mockRejectedValueOnce(Object.assign(new Error('unknown'), { code: 'UPDATE_OUTCOME_UNKNOWN' }));
+    renderHome(owner);
+    await screen.findByText('最近消息预览');
+    fireEvent.press(screen.getByLabelText('管理 小星'));
+    fireEvent.press(screen.getByLabelText('重命名'));
+    fireEvent.changeText(screen.getByLabelText('重命名 小星'), '待确认');
+    fireEvent.press(screen.getByLabelText('保存'));
+    await screen.findByText('结果待确认，点击管理并核对');
+    expect(screen.queryByText('最近消息预览')).toBeNull();
+  });
+
+  test('remount rereads listBots and shows the updated preview', async () => {
+    const owner = withPreviews({ 'bot-1': '旧预览' });
+    const view = renderHome(owner);
+    await screen.findByText('旧预览');
+    view.unmount();
+    owner.listBots.mockResolvedValue({
+      data: { items: [bot], nextPage: null, cache, previews: { 'bot-1': '新完成消息的首句' } }, revision: 'r1',
+    });
+    renderHome(owner);
+    await screen.findByText('新完成消息的首句');
+    expect(screen.queryByText('旧预览')).toBeNull();
+  });
+
+  test('pagination append merges previews instead of replacing them', async () => {
+    const bot2 = { id: 'bot-2', name: '小月', avatar, group: null };
+    const owner = fakeOwner();
+    owner.listBots
+      .mockResolvedValueOnce({ data: { items: [bot], nextPage: 'p2', cache, previews: { 'bot-1': '第一页预览' } }, revision: 'r1' })
+      .mockResolvedValueOnce({ data: { items: [bot2], nextPage: null, cache, previews: { 'bot-2': '第二页预览' } }, revision: 'r1' });
+    renderHome(owner);
+    await screen.findByText('第一页预览');
+    fireEvent.press(screen.getByLabelText('管理 小星'));
+    fireEvent.press(screen.getByLabelText('移动分组'));
+    fireEvent.press(screen.getByLabelText('加载更多分组'));
+    await waitFor(() => expect(owner.listBots).toHaveBeenCalledWith('p2'));
+    await screen.findByText('第二页预览');
+    expect(screen.getByText('第一页预览')).toBeTruthy();
+  });
+});
