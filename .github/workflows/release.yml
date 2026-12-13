@@ -441,9 +441,16 @@ jobs:
           if [ "$prerelease" = "true" ]; then args+=(--prerelease); fi
           gh "${args[@]}"
           # Draft Release 无法通过 REST /releases/tags/$TAG 访问（返回 404），须经列表提取唯一 RELEASE_ID。
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > created-releases.json
-          release_id=$(node -e "const m=require('./created-releases.json').filter(x=>x.tag_name===process.argv[1]&&x.draft===true);if(m.length!==1){console.error('expected 1 draft release for '+process.argv[1]+', found '+m.length);process.exit(1);}process.stdout.write(String(m[0].id))" "$TAG")
-          [ -n "$release_id" ] || { echo "failed to resolve draft RELEASE_ID for $TAG"; exit 1; }
+          # 创建后列表可见性/tag 关联存在短暂延迟（v0.1.3 首跑实测），做有界重试而非立即失败。
+          release_id=""
+          for attempt in $(seq 1 10); do
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > created-releases.json
+            release_id=$(node -e "const m=require('./created-releases.json').filter(x=>x.tag_name===process.argv[1]&&x.draft===true);process.stdout.write(m.length===1?String(m[0].id):'')" "$TAG")
+            [ -n "$release_id" ] && break
+            echo "draft release for $TAG not visible yet (attempt $attempt/10); retrying in 3s"
+            sleep 3
+          done
+          [ -n "$release_id" ] || { echo "failed to resolve draft RELEASE_ID for $TAG after retries"; exit 1; }
           if [ -n "${GITHUB_ENV:-}" ]; then
             echo "RELEASE_ID=$release_id" >> "$GITHUB_ENV"
           fi
