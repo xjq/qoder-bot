@@ -22,7 +22,7 @@ Issue：[#60](https://github.com/xjq/qoder-bot/issues/60)
   - **打断当前轮与异常隔离**：确认群聊中触发 `cancelSession` 的停止确认语义（复用 `ackEpoch` 与真实 `idle` 核对），覆盖子成员委派进行中打断、某成员委派失败或超轮次上限时的脱敏错误提示；全路径遵守 PAT/revision/generation 隔离。
   - **三端传输适配**：同步 [docs/api-contract.md](../../api-contract.md) 流帧与消息对象、桌面 [desktop/src/ipc.mjs](../../../desktop/src/ipc.mjs) 流帧白名单校验与移动 [mobile/src/business/types.ts](../../../mobile/src/business/types.ts) `Message`/`StreamFrame` 类型及三端各自独立 fixture。
 - **本次不做**：
-  - 不做群聊 Bot 的创建、列表投影与成员增删管理（归 [C022](2026-12-13-C022-group-chat-bot-core.md)）。
+  - 不做群聊 Bot 的创建、列表投影与成员增删管理（归 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)）。
   - 不做五端界面、气泡样式与 `@` 自动补全弹窗（归 [C161](2026-12-13-C161-group-chat-web.md)–[C165](2026-12-13-C165-group-chat-ios.md)）。
   - 不自建客户端多 Session 拼接冒充群时间线；不绕过 QCA 原生 `multiagent` 委派机制；不破坏普通单聊 Bot 的现有 SSE/历史/合并时间线行为。
 
@@ -38,7 +38,7 @@ Issue：[#60](https://github.com/xjq/qoder-bot/issues/60)
 
 - **强依赖**：
   1. 依据已完成的 [C001 能力取证](../../features/2026-12-13-qca-multiagent-group-capability.md)（#58/PR #69 已合入）明确主 Session 与子 Thread 的事件归属、SSE 推送方式及 `cancelSession` 联动停止语义；
-  2. 依赖 [C022 群聊 Bot 与成员核心](2026-12-13-C022-group-chat-bot-core.md) 提供群聊 Bot 标识与成员名录投影。
+  2. 依赖 [C022 群聊 Bot 与成员核心](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73） 提供群聊 Bot 标识与成员名录投影。
 - **并发与顺序边界**：多成员并发委派时，多个子 Thread 的增量 delta 可能交错到达；共享核心必须按 `messageId` / `session_thread_id` 隔离各成员的进行中缓冲，不得将不同成员的增量文本拼成同一条气泡，且完整事件到达后必须以完整权威事件覆盖增量。
 - **契约与边界**：BFF HTTP/SSE 变更仅在批准实施后统一维护于 [docs/api-contract.md](../../api-contract.md)，本候选不预设未批准字段名。
 

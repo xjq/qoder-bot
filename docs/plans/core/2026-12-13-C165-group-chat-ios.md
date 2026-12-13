@@ -19,7 +19,7 @@ Issue：[#65](https://github.com/xjq/qoder-bot/issues/65)
   - **iOS 平台交互适配**：核对并修复 iOS 下 SafeArea 安全区、`KeyboardAvoidingView` 软键盘避让、`@成员` 选择浮层定位、中文输入法组合态与长列表滚动/触控反馈。
   - **iOS 构建与端到端验收**：在 macOS + Xcode 环境下构建并在 iOS 模拟器或真机运行，端到端验证创建群聊、列表区分、多成员对话流与互相 `@` 展示、`@成员` 选择发送、成员增删、打断当前轮与重启缓存恢复，截图本地留证。
 - **本次不做**：
-  - 不重复实现共享核心逻辑（归 [C022](2026-12-13-C022-group-chat-bot-core.md)、[C023](2026-12-13-C023-group-chat-stream-core.md)）或另起一套独立 iOS UI（复用 [C164](2026-12-13-C164-group-chat-android.md)）。
+  - 不重复实现共享核心逻辑（归 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)、[C023](2026-12-13-C023-group-chat-stream-core.md)）或另起一套独立 iOS UI（复用 [C164](2026-12-13-C164-group-chat-android.md)）。
   - 不包含 TestFlight / App Store 签名分发（归 `D501`/`D502`），不替代 Android 验收。
 
 ## 现状交叉核验
@@ -29,7 +29,7 @@ Issue：[#65](https://github.com/xjq/qoder-bot/issues/65)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C022](2026-12-13-C022-group-chat-bot-core.md)、[C023](2026-12-13-C023-group-chat-stream-core.md) 与 [C164 Android/移动表现层群聊实现](2026-12-13-C164-group-chat-android.md) 合入。
+- **强依赖**：依赖 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73）、[C023](2026-12-13-C023-group-chat-stream-core.md) 与 [C164 Android/移动表现层群聊实现](2026-12-13-C164-group-chat-android.md) 合入。
 - **环境前置**：iOS 原生构建与端到端验收依赖 macOS + Xcode / iOS 模拟器或真机环境；缺环境时如实标注未验证，不得以 Android 截图或 Jest 测试冒充完成。
 
 ## 独立验证

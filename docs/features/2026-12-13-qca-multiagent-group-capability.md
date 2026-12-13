@@ -1,6 +1,6 @@
 # 2026-12-13 QCA Multiagent 委派与群聊事件流能力取证
 
-规划编号：C001（原 plan `docs/plans/core/2026-12-05-C001-group-capability.md`，2026-12-13 修订版，已随整片完结归档删除；评审快照见 Issue #58 正文）。Issue #58 / PR #69（merge `4a22d8ba16c767193f42d40ed989d29ad26c7d00`）。本文保存真实云证据与边界结论，为 C022（群聊 Bot 与成员核心，#59）与 C023（群聊多成员对话流核心，#60）提供唯一上游依据；不代表 QoderBot 已实现群聊功能。
+规划编号：C001（原 plan `docs/plans/core/2026-12-05-C001-group-capability.md`，2026-12-13 修订版，已随整片完结归档删除；评审快照见 Issue #58 正文）。Issue #58 / PR #69（merge `4a22d8ba16c767193f42d40ed989d29ad26c7d00`）。本文保存真实云证据与边界结论，为 C022（群聊 Bot 与成员核心，#59，已交付合入，见 [C022 归档](2026-12-13-C022-group-chat-bot-core.md)）与 C023（群聊多成员对话流核心，#60）提供唯一上游依据；群聊对话流与五端 UI 仍未实现。
 
 ## 结论
 
@@ -136,4 +136,4 @@ QCA Managed Mode 原生 `multiagent`（coordinator）+ Session Threads 可支撑
 - **授权与人工结论**：真实云探针经 Issue #58 人工评论（2026-12-13T13:14:24Z）批准（secret PAT_TEST、coordinator 模型 auto、脚本独立目录）；编码阶段实施记录（2026-12-13T13:38:14Z）披露 P0–P4 全部完成与自测结果；人工合入 PR #69 即验收批准。PR #69 与 Issue #58 上无独立测试阶段报告评论，验收证据以取证记录内 P1–P4 实测、清理回读与 CI 为准，如实注明。
 - **测试与验收记录**：真实云探针 P1–P4 全部执行（错误路径 400×3、404×2、409×1 原文留档；13 回合约 4.54 credits）；清理回读残留 0（4 Agent + 4 Session 全部归档，复用既有 qoder-bot-env）；`npm --prefix server test` 523 pass / 0 fail（零运行时改动回归基线）；`node --check` 探针脚本 ×5 通过；PR head `CI gate` 通过（[run 49116329552](https://github.com/xjq/qoder-bot/actions/runs/49116329552)，docs-only 路径四端常规测试按影响检测跳过）。原始证据 `evidence.jsonl` 留本机证据目录（不入库）。
 - **plan 处置**：原 plan `docs/plans/core/2026-12-05-C001-group-capability.md` 已删除（整片完结）；`AGENTS.md` 功能点索引新增本记录行；C022/C023/C002 plan 中指向原 plan 的链接已改指本文。
-- **剩余范围**：无（本片为能力取证）。未验证面见「限制与未验证项」，由下游 C022/C023 设计时按需补充取证；群聊业务代码与五端 UI（C022/C023、C161–C165）仍为候选，归档不等于产品发布。
+- **剩余范围**：无（本片为能力取证）。未验证面见「限制与未验证项」，由下游 C022/C023 设计时按需补充取证；群聊业务代码与五端 UI（C022/C023、C161–C165）仍为候选，归档不等于产品发布。（2026-12-14 更新：C022 群聊生命周期共享核心已随 #59/PR #73 合入，见 [C022 归档](2026-12-13-C022-group-chat-bot-core.md)；对话流 C023 与五端 UI C161–C165 仍为候选。）

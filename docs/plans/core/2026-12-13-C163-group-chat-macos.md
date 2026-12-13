@@ -19,7 +19,7 @@ Issue：[#63](https://github.com/xjq/qoder-bot/issues/63)
   - **macOS 平台交互适配**：核对并修复 macOS 下群聊 `@成员` 弹窗与中文/日文 IME 组合输入（composition）兼容性、快捷键与窗口焦点、滚动及原生菜单栏协同表现。
   - **macOS 独立构建与真实窗口验收**：在 macOS 真实机器运行 `desktop` 构建与 Electron 桌面窗口，端到端验证群聊创建、侧栏展示、多成员对话流与互相 `@` 展示、`@成员` 补全、成员管理、打断取消及退出重启恢复，截图本地留证。
 - **本次不做**：
-  - 不重复实现共享核心逻辑（归 [C022](2026-12-13-C022-group-chat-bot-core.md)、[C023](2026-12-13-C023-group-chat-stream-core.md)）或另建桌面 UI（复用 [C161](2026-12-13-C161-group-chat-web.md)）。
+  - 不重复实现共享核心逻辑（归 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)、[C023](2026-12-13-C023-group-chat-stream-core.md)）或另建桌面 UI（复用 [C161](2026-12-13-C161-group-chat-web.md)）。
   - 不覆盖 macOS 正式代码签名与公证（归 `D302`），不替代 Windows 或移动端验收。
 
 ## 现状交叉核验
@@ -29,7 +29,7 @@ Issue：[#63](https://github.com/xjq/qoder-bot/issues/63)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C022](2026-12-13-C022-group-chat-bot-core.md)、[C023](2026-12-13-C023-group-chat-stream-core.md)、[C161](2026-12-13-C161-group-chat-web.md) 及 [C162 桌面受限 IPC 联调](2026-12-13-C162-group-chat-windows.md) 合入。
+- **强依赖**：依赖 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73）、[C023](2026-12-13-C023-group-chat-stream-core.md)、[C161](2026-12-13-C161-group-chat-web.md) 及 [C162 桌面受限 IPC 联调](2026-12-13-C162-group-chat-windows.md) 合入。
 - **环境前置**：真实窗口验收依赖可用的 macOS 真机环境；无 macOS 机器时不得以 Windows 截图或 CI 打包代替验收结论。
 
 ## 独立验证

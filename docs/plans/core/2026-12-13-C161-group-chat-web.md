@@ -36,7 +36,7 @@ Issue：[#61](https://github.com/xjq/qoder-bot/issues/61)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C022 群聊 Bot 与成员核心](2026-12-13-C022-group-chat-bot-core.md) 与 [C023 群聊多成员对话流核心](2026-12-13-C023-group-chat-stream-core.md) 完成 BFF 契约与共享核心实现。
+- **强依赖**：依赖 [C022 群聊 Bot 与成员核心](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73） 与 [C023 群聊多成员对话流核心](2026-12-13-C023-group-chat-stream-core.md) 完成 BFF 契约与共享核心实现。
 - **单聊回归保护**：普通单聊 Bot 的侧栏展示、气泡排版、分组拖动、草稿保留与重命名行为必须保持零退化。
 - **安全渲染**：群名、成员昵称与发言文本必须按纯文本/受控 Markdown 安全渲染，严禁 HTML/脚本注入。
 
