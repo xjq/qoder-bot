@@ -1,7 +1,10 @@
 import {
   AppUpdateController,
   isPinnedAssetUrl,
+  isPinnedDownloadUrl,
+  isPinnedLatestUrl,
   isAllowedRedirectUrl,
+  pinnedDownloadTag,
   isNewerVersion,
   normalizeFingerprint,
   parseUpdateManifest,
@@ -10,9 +13,19 @@ import {
   type UpdateRequestOptions,
 } from '../business/app-update';
 
-const FEED_URL = 'https://api.github.com/repos/xjq/qoder-bot/releases/latest';
-const MANIFEST_ASSET_API = 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/999';
+// Issue #56: the check chain is two github.com hops (releases/latest 302 -> pinned tag ->
+// releases/download/<tag>/android-update.json). No api.github.com REST quota is consumed
+// while checking. manifest.url keeps dual forms: the new pinned github.com download link
+// and the legacy pinned api asset URL (still live on v0.1.3 and earlier).
+const LATEST_URL = 'https://github.com/xjq/qoder-bot/releases/latest';
+const TAG = 'v0.2.0';
+const tagLocation = (tag: string) => `https://github.com/xjq/qoder-bot/releases/tag/${tag}`;
+const manifestFetchUrl = (tag: string) => `https://github.com/xjq/qoder-bot/releases/download/${tag}/android-update.json`;
+const downloadUrlFor = (tag: string) => `https://github.com/xjq/qoder-bot/releases/download/${tag}/QoderBot-Android-${tag.replace(/^v/, '')}.apk`;
+const APK_DOWNLOAD = downloadUrlFor(TAG);
+const MANIFEST_FETCH = manifestFetchUrl(TAG);
 const APK_ASSET_API = 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/12345';
+const LEGACY_FEED_URL = 'https://api.github.com/repos/xjq/qoder-bot/releases/latest';
 const APK_REDIRECT = 'https://release-assets.githubusercontent.com/github-production-release-asset/12345/app-release.apk?sig=abc';
 // R1 §2/§4.3: release-assets is the measured current delivery domain (primary real traffic);
 // objects.githubusercontent.com is the historical domain, kept as a compatibility fixture.
@@ -23,19 +36,19 @@ const APK_SHA256 = 'cd'.repeat(32);
 const CACHE_DIR = '/data/user/0/com.qoderbot.mobile/cache';
 const DEST = `${CACHE_DIR}/android-update-3.apk`;
 
+const statusError = (status: number) => Object.assign(new Error(`update request failed with status ${status}`), { status });
+
 interface Scenario {
   localVersionCode?: number;
   pin?: string | null;
   remoteVersionCode?: number;
   tagName?: string;
-  draft?: boolean;
-  prerelease?: boolean;
-  includeManifestAsset?: boolean;
-  manifestAssetUrl?: string;
+  latestLocation?: string | null;
+  latestError?: Error;
+  manifestError?: Error;
   manifest?: unknown;
   manifestUrl?: string;
   apkSha256?: string;
-  apkSize?: number | null;
   downloadHops?: string[];
   downloadError?: Error;
   hashResult?: string;
@@ -43,30 +56,23 @@ interface Scenario {
   certResult?: string;
   certError?: Error;
   installError?: Error;
-  feedError?: Error;
-  release?: unknown;
 }
 
 function harness(scenario: Scenario = {}) {
   const localVersionCode = scenario.localVersionCode ?? 2;
   const pin = scenario.pin === undefined ? PIN : scenario.pin;
   const remoteVersionCode = scenario.remoteVersionCode ?? 3;
-  const manifestUrl = scenario.manifestUrl ?? APK_ASSET_API;
+  const tagName = scenario.tagName ?? TAG;
+  const manifestUrl = scenario.manifestUrl ?? downloadUrlFor(tagName);
   const apkSha256 = scenario.apkSha256 ?? APK_SHA256;
-  const manifestAssetUrl = scenario.manifestAssetUrl ?? MANIFEST_ASSET_API;
+  const latestLocation = scenario.latestLocation === undefined ? tagLocation(tagName) : scenario.latestLocation;
+  const expectedManifestFetch = manifestFetchUrl(tagName);
   const manifestRaw = scenario.manifest === undefined ? { versionCode: remoteVersionCode, url: manifestUrl, sha256: apkSha256 } : scenario.manifest;
-  const release = scenario.release === undefined ? {
-    tag_name: scenario.tagName ?? 'v0.2.0',
-    draft: scenario.draft ?? false,
-    prerelease: scenario.prerelease ?? false,
-    assets: [
-      ...(scenario.includeManifestAsset === false ? [] : [{ name: 'android-update.json', url: manifestAssetUrl, size: 200 }]),
-      { name: 'app-release.apk', url: manifestUrl, size: scenario.apkSize === undefined ? 80_000_000 : scenario.apkSize },
-    ],
-  } : scenario.release;
   const files = new Map<string, string>();
   const calls = {
+    resolveLatestTag: [] as string[],
     fetchJson: [] as string[],
+    fetchJsonHeaders: [] as (Record<string, string> | undefined)[],
     download: [] as { url: string; dest: string; headers?: Record<string, string> }[],
     guardHops: [] as { url: string; allowed: boolean }[],
     hashFile: [] as string[],
@@ -75,13 +81,18 @@ function harness(scenario: Scenario = {}) {
     deleteFile: [] as string[],
   };
   const ports: AppUpdatePorts = {
-    fetchJson: jest.fn(async (url: string) => {
+    resolveLatestTag: jest.fn(async (url: string) => {
+      calls.resolveLatestTag.push(url);
+      if (scenario.latestError) throw scenario.latestError;
+      return latestLocation;
+    }),
+    fetchJson: jest.fn(async (url: string, options?: UpdateRequestOptions) => {
       calls.fetchJson.push(url);
-      if (url === FEED_URL) {
-        if (scenario.feedError) throw scenario.feedError;
-        return release;
+      calls.fetchJsonHeaders.push(options?.headers);
+      if (url === expectedManifestFetch) {
+        if (scenario.manifestError) throw scenario.manifestError;
+        return manifestRaw;
       }
-      if (url === manifestAssetUrl) return manifestRaw;
       throw new Error(`unexpected fetch ${url}`);
     }),
     download: jest.fn(async (url: string, dest: string, guard: (u: string) => boolean, options?: UpdateRequestOptions) => {
@@ -134,15 +145,16 @@ describe('pure helpers', () => {
     expect(normalizeFingerprint(PIN)).toBe(PIN);
   });
 
+  // Legacy form kept for backward compatibility while latest is an old-form release.
   test.each([
     [APK_ASSET_API, true],
-    [MANIFEST_ASSET_API, true],
-    [FEED_URL, false],
+    ['https://api.github.com/repos/xjq/qoder-bot/releases/assets/999', true],
+    [LEGACY_FEED_URL, false],
+    [APK_DOWNLOAD, false],
     [APK_REDIRECT, false],
     [APK_REDIRECT_OBJECTS, false],
     [EVIL_URL, false],
     ['http://api.github.com/repos/xjq/qoder-bot/releases/assets/12345', false],
-    ['https://github.com/xjq/qoder-bot/releases/download/v1/app.apk', false],
     ['https://api.github.com.evil.com/repos/xjq/qoder-bot/releases/assets/12345', false],
     ['https://evil.com/api.github.com', false],
     ['https://api.github.com@evil.example.com/apk', false],
@@ -161,18 +173,96 @@ describe('pure helpers', () => {
     expect(isPinnedAssetUrl(url)).toBe(expected);
   });
 
+  // New form: pinned github.com download direct link; the filename version must equal the tag version.
+  test.each([
+    [APK_DOWNLOAD, true],
+    [downloadUrlFor('v1.0.0'), true],
+    [downloadUrlFor('v10.20.30'), true],
+    [MANIFEST_FETCH, false],
+    [APK_ASSET_API, false],
+    [LATEST_URL, false],
+    [tagLocation(TAG), false],
+    [APK_REDIRECT, false],
+    [EVIL_URL, false],
+    ['https://github.com/xjq/qoder-bot/releases/download/v0.2.0/app.apk', false],
+    ['https://github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.3.0.apk', false],
+    ['https://github.com/xjq/qoder-bot/releases/download/0.2.0/QoderBot-Android-0.2.0.apk', false],
+    ['https://github.com/xjq/qoder-bot/releases/download/v0.2/QoderBot-Android-0.2.apk', false],
+    ['https://github.com/xjq/qoder-bot/releases/download/v0.2.0-rc.1/QoderBot-Android-0.2.0-rc.1.apk', false],
+    ['https://github.com/other/repo/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
+    ['https://github.com/xjq/other/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
+    ['http://github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
+    ['https://github.com.evil.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
+    ['https://evil.com/github.com', false],
+    ['https://github.com@evil.example.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
+    ['https://user:pass@github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
+    ['https://github.com:8443/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
+    [`${APK_DOWNLOAD}?x=1`, false],
+    [`${APK_DOWNLOAD}#frag`, false],
+    ['https://github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk/extra', false],
+    ['https://github.com/xjq/qoder-bot/releases/download/v0.2.0/../../QoderBot-Android-0.2.0.apk', false],
+    ['not a url', false],
+    ['', false],
+  ])('isPinnedDownloadUrl(%s) -> %s', (url, expected) => {
+    expect(isPinnedDownloadUrl(url)).toBe(expected);
+  });
+
+  test.each([
+    [APK_DOWNLOAD, TAG],
+    [downloadUrlFor('v10.20.30'), 'v10.20.30'],
+    [APK_ASSET_API, null],
+    [MANIFEST_FETCH, null],
+    [EVIL_URL, null],
+    ['https://github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.3.0.apk', null],
+    ['', null],
+  ])('pinnedDownloadTag(%s) -> %s', (url, expected) => {
+    expect(pinnedDownloadTag(url)).toBe(expected);
+  });
+
+  test.each([
+    [LATEST_URL, true],
+    [tagLocation(TAG), false],
+    [MANIFEST_FETCH, false],
+    [APK_DOWNLOAD, false],
+    [LEGACY_FEED_URL, false],
+    [EVIL_URL, false],
+    [`${LATEST_URL}?x=1`, false],
+    [`${LATEST_URL}#frag`, false],
+    ['http://github.com/xjq/qoder-bot/releases/latest', false],
+    ['https://github.com:8443/xjq/qoder-bot/releases/latest', false],
+    ['https://user@github.com/xjq/qoder-bot/releases/latest', false],
+    ['https://github.com/other/repo/releases/latest', false],
+    ['https://github.com.evil.com/xjq/qoder-bot/releases/latest', false],
+    ['not a url', false],
+    ['', false],
+  ])('isPinnedLatestUrl(%s) -> %s', (url, expected) => {
+    expect(isPinnedLatestUrl(url)).toBe(expected);
+  });
+
   test.each([
     [APK_REDIRECT, true],
     [APK_REDIRECT_OBJECTS, true],
-    [FEED_URL, true],
     [APK_ASSET_API, true],
+    [LEGACY_FEED_URL, true],
+    [APK_DOWNLOAD, true],
+    [MANIFEST_FETCH, true],
+    [tagLocation(TAG), true],
     [EVIL_URL, false],
+    // github.com hops are stricter than a pure host whitelist: pinned-repo releases path only.
+    [LATEST_URL, false],
+    ['https://github.com/xjq/qoder-bot', false],
+    ['https://github.com/other/repo/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
+    ['https://github.com/xjq/other/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
+    ['https://github.com/xjq/qoder-bot/releases/latest/download/android-update.json', false],
     ['http://release-assets.githubusercontent.com/x', false],
-    ['https://github.com/xjq/qoder-bot/releases/download/v1/app.apk', false],
+    ['http://github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk', false],
     ['https://release-assets.githubusercontent.com.evil.com/x', false],
+    ['https://github.com.evil.com/xjq/qoder-bot/releases/download/v0.2.0/x.apk', false],
     ['https://evil.com/release-assets.githubusercontent.com', false],
     ['https://user@release-assets.githubusercontent.com/x', false],
+    ['https://user@github.com/xjq/qoder-bot/releases/download/v0.2.0/x.apk', false],
     ['https://release-assets.githubusercontent.com:8443/x', false],
+    ['https://github.com:8443/xjq/qoder-bot/releases/download/v0.2.0/x.apk', false],
     ['https://objects.githubusercontent.com.evil.com/x', false],
     ['not a url', false],
     ['', false],
@@ -195,20 +285,25 @@ describe('pure helpers', () => {
     expect(codeOf(() => parseUpdateManifest({ versionCode: 3, url: EVIL_URL, sha256: APK_SHA256 }))).toBe('UPDATE_URL_FORBIDDEN');
   });
 
-  test('parseUpdateManifest accepts a valid manifest and lowercases sha256', () => {
+  test('parseUpdateManifest accepts a valid legacy manifest and lowercases sha256', () => {
     const manifest = parseUpdateManifest({ versionCode: 3, url: APK_ASSET_API, sha256: APK_SHA256.toUpperCase() });
     expect(manifest).toEqual({ versionCode: 3, url: APK_ASSET_API, sha256: APK_SHA256 });
   });
+
+  test('parseUpdateManifest accepts the new pinned github.com download form', () => {
+    const manifest = parseUpdateManifest({ versionCode: 3, url: APK_DOWNLOAD, sha256: APK_SHA256.toUpperCase() });
+    expect(manifest).toEqual({ versionCode: 3, url: APK_DOWNLOAD, sha256: APK_SHA256 });
+  });
 });
 
-describe('AC-1 happy path', () => {
+describe('AC-1 happy path (new github.com download form)', () => {
   test('traverses phases and hands off the verified APK, keeping it for the installer', async () => {
     const { controller, calls, files } = harness();
     const phases: string[] = [];
     controller.onState(state => phases.push(state.phase));
     expect(controller.getState().phase).toBe('idle');
     await controller.check();
-    expect(controller.getState().candidate).toMatchObject({ versionName: '0.2.0', versionCode: 3, sizeBytes: 80_000_000 });
+    expect(controller.getState().candidate).toMatchObject({ versionName: '0.2.0', versionCode: 3, sizeBytes: null });
     await controller.confirmDownload();
     expect(controller.getState().phase).toBe('ready');
     await controller.confirmInstall();
@@ -217,11 +312,28 @@ describe('AC-1 happy path', () => {
     expect(calls.installApk).toEqual([DEST]);
     expect(files.has(DEST)).toBe(true);
     expect(calls.deleteFile).toEqual([]);
-    expect(calls.guardHops).toEqual([{ url: APK_ASSET_API, allowed: true }, { url: APK_REDIRECT, allowed: true }]);
+    expect(calls.guardHops).toEqual([{ url: APK_DOWNLOAD, allowed: true }, { url: APK_REDIRECT, allowed: true }]);
   });
 
-  test('versionName keeps a tag without v prefix; sizeBytes null when asset size missing', async () => {
-    const { controller } = harness({ tagName: '0.3.0', apkSize: null });
+  test('check chain is two github.com hops and consumes zero api.github.com REST quota', async () => {
+    const { controller, calls } = harness();
+    await controller.check();
+    expect(calls.resolveLatestTag).toEqual([LATEST_URL]);
+    expect(calls.fetchJson).toEqual([MANIFEST_FETCH]);
+    for (const url of [...calls.resolveLatestTag, ...calls.fetchJson]) {
+      expect(new URL(url).hostname).toBe('github.com');
+    }
+  });
+
+  test('manifest hop carries Accept: application/octet-stream and no GitHub REST JSON header', async () => {
+    const { controller, calls } = harness();
+    await controller.check();
+    expect(calls.fetchJsonHeaders).toEqual([{ Accept: 'application/octet-stream' }]);
+    expect(JSON.stringify(calls.fetchJsonHeaders)).not.toContain('vnd.github');
+  });
+
+  test('versionName strips the v prefix; sizeBytes is always null (no REST assets[].size)', async () => {
+    const { controller } = harness({ tagName: 'v0.3.0' });
     const state = await controller.check();
     expect(state.candidate?.versionName).toBe('0.3.0');
     expect(state.candidate?.sizeBytes).toBeNull();
@@ -235,7 +347,28 @@ describe('AC-1 happy path', () => {
   });
 });
 
-describe('AC-2 version comparison offers no downgrade', () => {
+describe('AC-2 legacy manifest backward compatibility (latest still an old-form release)', () => {
+  test('legacy api asset manifest.url still checks and downloads without regression', async () => {
+    const { controller, calls, files } = harness({ manifestUrl: APK_ASSET_API });
+    const state = await controller.check();
+    expect(state.phase).toBe('available');
+    expect(state.candidate).toMatchObject({ versionName: '0.2.0', versionCode: 3, sizeBytes: null });
+    // The check itself stays on github.com even when the manifest points at a legacy api asset.
+    expect(calls.resolveLatestTag).toEqual([LATEST_URL]);
+    expect(calls.fetchJson).toEqual([MANIFEST_FETCH]);
+    expect((await controller.confirmDownload()).phase).toBe('ready');
+    expect(calls.download[0].url).toBe(APK_ASSET_API);
+    expect(calls.guardHops).toEqual([{ url: APK_ASSET_API, allowed: true }, { url: APK_REDIRECT, allowed: true }]);
+    expect(files.has(DEST)).toBe(true);
+  });
+
+  test('legacy manifest.url is exempt from the latest-tag cross-check (it carries no tag segment)', async () => {
+    const { controller } = harness({ tagName: 'v0.9.0', manifestUrl: APK_ASSET_API });
+    expect((await controller.check()).phase).toBe('available');
+  });
+});
+
+describe('AC-3 version comparison offers no downgrade', () => {
   test.each([['same', 2], ['older', 1]])('%s versionCode -> idle/upToDate, no download', async (_label, remote) => {
     const { controller, calls } = harness({ localVersionCode: 2, remoteVersionCode: remote });
     const state = await controller.check();
@@ -249,16 +382,16 @@ describe('AC-2 version comparison offers no downgrade', () => {
   });
 });
 
-describe('AC-3 manifest validation fails closed without downloading', () => {
+describe('AC-4 manifest validation fails closed without downloading', () => {
   test.each([
-    ['missing versionCode', { url: APK_ASSET_API, sha256: APK_SHA256 }],
-    ['zero versionCode', { versionCode: 0, url: APK_ASSET_API, sha256: APK_SHA256 }],
-    ['negative versionCode', { versionCode: -1, url: APK_ASSET_API, sha256: APK_SHA256 }],
-    ['non-integer versionCode', { versionCode: 3.5, url: APK_ASSET_API, sha256: APK_SHA256 }],
-    ['string versionCode', { versionCode: '3', url: APK_ASSET_API, sha256: APK_SHA256 }],
-    ['missing sha256', { versionCode: 3, url: APK_ASSET_API }],
-    ['short sha256', { versionCode: 3, url: APK_ASSET_API, sha256: 'abc' }],
-    ['non-hex sha256', { versionCode: 3, url: APK_ASSET_API, sha256: 'zz'.repeat(32) }],
+    ['missing versionCode', { url: APK_DOWNLOAD, sha256: APK_SHA256 }],
+    ['zero versionCode', { versionCode: 0, url: APK_DOWNLOAD, sha256: APK_SHA256 }],
+    ['negative versionCode', { versionCode: -1, url: APK_DOWNLOAD, sha256: APK_SHA256 }],
+    ['non-integer versionCode', { versionCode: 3.5, url: APK_DOWNLOAD, sha256: APK_SHA256 }],
+    ['string versionCode', { versionCode: '3', url: APK_DOWNLOAD, sha256: APK_SHA256 }],
+    ['missing sha256', { versionCode: 3, url: APK_DOWNLOAD }],
+    ['short sha256', { versionCode: 3, url: APK_DOWNLOAD, sha256: 'abc' }],
+    ['non-hex sha256', { versionCode: 3, url: APK_DOWNLOAD, sha256: 'zz'.repeat(32) }],
     ['missing url', { versionCode: 3, sha256: APK_SHA256 }],
     ['non-string url', { versionCode: 3, url: 123, sha256: APK_SHA256 }],
   ])('%s -> UPDATE_MANIFEST_INVALID', async (_label, manifest) => {
@@ -271,16 +404,22 @@ describe('AC-3 manifest validation fails closed without downloading', () => {
   });
 
   test.each([
-    ['http scheme', 'http://api.github.com/repos/xjq/qoder-bot/releases/assets/12345'],
+    ['http scheme', 'http://github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk'],
     ['foreign host', EVIL_URL],
-    ['userinfo trick', 'https://api.github.com@evil.example.com/apk'],
-    ['userinfo on whitelisted host', 'https://evil.example.com@api.github.com/repos/xjq/qoder-bot/releases/assets/12345'],
-    ['non-default port', 'https://api.github.com:8443/apk'],
-    ['api.github.com non-asset path', FEED_URL],
-    ['github.com browser_download_url', 'https://github.com/xjq/qoder-bot/releases/download/v1/app.apk'],
-    ['wrong repo', 'https://api.github.com/repos/other/repo/releases/assets/12345'],
-    ['non-numeric asset id', 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/abc'],
-    ['query on asset url', 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/12345?x=1'],
+    ['userinfo trick', 'https://github.com@evil.example.com/apk'],
+    ['userinfo on pinned host', 'https://evil.example.com@github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk'],
+    ['non-default port', 'https://github.com:8443/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk'],
+    ['subdomain spoof', 'https://github.com.evil.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk'],
+    ['wrong repo', 'https://github.com/other/repo/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk'],
+    ['wrong apk filename', 'https://github.com/xjq/qoder-bot/releases/download/v0.2.0/app.apk'],
+    ['filename version != tag version', 'https://github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.3.0.apk'],
+    ['manifest json as download url', MANIFEST_FETCH],
+    ['query on download url', `${APK_DOWNLOAD}?x=1`],
+    ['fragment on download url', `${APK_DOWNLOAD}#frag`],
+    ['legacy api non-asset path', LEGACY_FEED_URL],
+    ['legacy wrong repo', 'https://api.github.com/repos/other/repo/releases/assets/12345'],
+    ['legacy non-numeric asset id', 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/abc'],
+    ['legacy query', 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/12345?x=1'],
   ])('manifest url %s -> UPDATE_URL_FORBIDDEN', async (_label, url) => {
     const { controller, calls } = harness({ manifest: { versionCode: 3, url, sha256: APK_SHA256 } });
     const state = await controller.check();
@@ -289,24 +428,109 @@ describe('AC-3 manifest validation fails closed without downloading', () => {
     expect(calls.download).toEqual([]);
   });
 
-  test('manifest asset url on api.github.com but not the pinned asset path is rejected before fetching', async () => {
-    const { controller, calls } = harness({ manifestAssetUrl: FEED_URL });
+  test('new-form manifest.url pointing at a different tag than latest is rejected (no cross-release stitching)', async () => {
+    const { controller, calls } = harness({ tagName: 'v0.2.0', manifestUrl: downloadUrlFor('v0.3.0') });
     const state = await controller.check();
+    expect(state.phase).toBe('failed');
     expect(state.error?.code).toBe('UPDATE_URL_FORBIDDEN');
-    expect(calls.fetchJson).toEqual([FEED_URL]);
-  });
-
-  test('manifest asset url outside whitelist is rejected before fetching it', async () => {
-    const { controller, calls } = harness({ manifestAssetUrl: EVIL_URL });
-    const state = await controller.check();
-    expect(state.error?.code).toBe('UPDATE_URL_FORBIDDEN');
-    expect(calls.fetchJson).toEqual([FEED_URL]);
+    expect(calls.download).toEqual([]);
   });
 });
 
-describe('AC-4 redirect whitelist enforcement during download', () => {
+describe('AC-5 latest-tag resolution and graceful no-update paths', () => {
+  test('releases/latest 404 (no release at all) is a graceful no-update, zero manifest fetch', async () => {
+    const { controller, calls } = harness({ latestLocation: null });
+    const state = await controller.check();
+    expect(state.phase).toBe('idle');
+    expect(state.upToDate).toBe(true);
+    expect(state.candidate).toBeNull();
+    expect(calls.fetchJson).toEqual([]);
+    expect(calls.download).toEqual([]);
+  });
+
+  test('manifest 404 (desktop-only release without android-update.json) is a graceful no-update', async () => {
+    const { controller, calls } = harness({ manifestError: statusError(404) });
+    const state = await controller.check();
+    expect(state.phase).toBe('idle');
+    expect(state.upToDate).toBe(true);
+    expect(calls.fetchJson).toEqual([MANIFEST_FETCH]);
+    expect(calls.download).toEqual([]);
+  });
+
+  test.each([
+    ['foreign repo tag', 'https://github.com/other/repo/releases/tag/v0.2.0'],
+    ['prerelease tag', 'https://github.com/xjq/qoder-bot/releases/tag/v0.2.0-rc.1'],
+    ['tag without v prefix', 'https://github.com/xjq/qoder-bot/releases/tag/0.2.0'],
+    ['two-segment version', 'https://github.com/xjq/qoder-bot/releases/tag/v0.2'],
+    ['query on tag location', `${tagLocation(TAG)}?x=1`],
+    ['fragment on tag location', `${tagLocation(TAG)}#frag`],
+    ['http tag location', 'http://github.com/xjq/qoder-bot/releases/tag/v0.2.0'],
+    ['non-default port', 'https://github.com:8443/xjq/qoder-bot/releases/tag/v0.2.0'],
+    ['userinfo', 'https://user@github.com/xjq/qoder-bot/releases/tag/v0.2.0'],
+    ['subdomain spoof', 'https://github.com.evil.com/xjq/qoder-bot/releases/tag/v0.2.0'],
+    ['foreign host', 'https://evil.example.com/xjq/qoder-bot/releases/tag/v0.2.0'],
+    ['download path instead of tag', APK_DOWNLOAD],
+    ['empty location', ''],
+    ['not a url', 'not a url'],
+  ])('latest Location %s -> UPDATE_URL_FORBIDDEN, zero manifest fetch', async (_label, location) => {
+    const { controller, calls } = harness({ latestLocation: location });
+    const state = await controller.check();
+    expect(state.phase).toBe('failed');
+    expect(state.error?.code).toBe('UPDATE_URL_FORBIDDEN');
+    expect(calls.fetchJson).toEqual([]);
+    expect(calls.download).toEqual([]);
+  });
+
+  test('the manifest URL is constructed from the validated tag, never taken from the network payload', async () => {
+    const { controller, calls } = harness({ tagName: 'v1.2.3' });
+    await controller.check();
+    expect(calls.fetchJson).toEqual(['https://github.com/xjq/qoder-bot/releases/download/v1.2.3/android-update.json']);
+  });
+});
+
+describe('AC-6 rate-limit and network failures keep the sanitized wording', () => {
+  test('403 rate limit on the latest hop folds to UPDATE_CHECK_FAILED without leaking detail', async () => {
+    const { controller, calls } = harness({ latestError: statusError(403) });
+    const state = await controller.check();
+    expect(state.phase).toBe('failed');
+    expect(state.error?.code).toBe('UPDATE_CHECK_FAILED');
+    expect(state.error?.message).toBe('检查更新失败，请稍后重试');
+    expect(state.error?.message).not.toContain('403');
+    expect(calls.fetchJson).toEqual([]);
+  });
+
+  test('403 rate limit on the manifest hop is NOT treated as a graceful no-update', async () => {
+    const { controller } = harness({ manifestError: statusError(403) });
+    const state = await controller.check();
+    expect(state.phase).toBe('failed');
+    expect(state.error?.code).toBe('UPDATE_CHECK_FAILED');
+    expect(state.upToDate).toBe(false);
+  });
+
+  test.each([[500], [429], [401]])('status %i on the manifest hop folds to UPDATE_CHECK_FAILED', async (status) => {
+    const { controller } = harness({ manifestError: statusError(status) });
+    const state = await controller.check();
+    expect(state.phase).toBe('failed');
+    expect(state.error?.code).toBe('UPDATE_CHECK_FAILED');
+    expect(state.upToDate).toBe(false);
+  });
+
+  test('a plain network error (no status) still folds to UPDATE_CHECK_FAILED', async () => {
+    const { controller } = harness({ latestError: new Error('network down') });
+    const state = await controller.check();
+    expect(state.error?.code).toBe('UPDATE_CHECK_FAILED');
+    expect(state.error?.message).not.toContain('network down');
+  });
+
+  test('a non-404 status property must not be mistaken for a graceful no-update', async () => {
+    const { controller } = harness({ manifestError: Object.assign(new Error('boom'), { status: '404' }) });
+    expect((await controller.check()).error?.code).toBe('UPDATE_CHECK_FAILED');
+  });
+});
+
+describe('AC-7 redirect whitelist enforcement during download', () => {
   test('out-of-whitelist hop fails, deletes partial, preserves data, never installs', async () => {
-    const { controller, calls, files } = harness({ downloadHops: [APK_ASSET_API, EVIL_URL] });
+    const { controller, calls, files } = harness({ downloadHops: [APK_DOWNLOAD, EVIL_URL] });
     await controller.check();
     const state = await controller.confirmDownload();
     expect(state.phase).toBe('failed');
@@ -317,8 +541,28 @@ describe('AC-4 redirect whitelist enforcement during download', () => {
     expect(calls.installApk).toEqual([]);
   });
 
+  test('github.com same-host navigation hop inside the pinned-repo releases path is allowed', async () => {
+    const navHop = downloadUrlFor('v0.3.0');
+    const { controller, calls } = harness({ downloadHops: [APK_DOWNLOAD, navHop, APK_REDIRECT] });
+    await controller.check();
+    expect((await controller.confirmDownload()).phase).toBe('ready');
+    expect(calls.guardHops).toContainEqual({ url: navHop, allowed: true });
+  });
+
+  test('github.com hop outside the pinned-repo releases path is rejected', async () => {
+    const { controller, calls } = harness({ downloadHops: [APK_DOWNLOAD, 'https://github.com/other/repo/releases/download/v0.2.0/x.apk'] });
+    await controller.check();
+    const state = await controller.confirmDownload();
+    expect(state.error?.code).toBe('UPDATE_URL_FORBIDDEN');
+    expect(calls.guardHops).toEqual([
+      { url: APK_DOWNLOAD, allowed: true },
+      { url: 'https://github.com/other/repo/releases/download/v0.2.0/x.apk', allowed: false },
+    ]);
+    expect(calls.deleteFile).toEqual([DEST]);
+  });
+
   test('historical objects.githubusercontent.com redirect hop is still allowed (compat)', async () => {
-    const { controller, calls } = harness({ downloadHops: [APK_ASSET_API, APK_REDIRECT_OBJECTS] });
+    const { controller, calls } = harness({ downloadHops: [APK_DOWNLOAD, APK_REDIRECT_OBJECTS] });
     await controller.check();
     const state = await controller.confirmDownload();
     expect(state.phase).toBe('ready');
@@ -326,12 +570,12 @@ describe('AC-4 redirect whitelist enforcement during download', () => {
   });
 
   test('out-of-whitelist hop aborts the chain: later hops never followed, error code preserved', async () => {
-    const { controller, calls, files } = harness({ downloadHops: [APK_ASSET_API, EVIL_URL, APK_REDIRECT] });
+    const { controller, calls, files } = harness({ downloadHops: [APK_DOWNLOAD, EVIL_URL, APK_REDIRECT] });
     await controller.check();
     const state = await controller.confirmDownload();
     expect(state.phase).toBe('failed');
     expect(state.error?.code).toBe('UPDATE_URL_FORBIDDEN');
-    expect(calls.guardHops).toEqual([{ url: APK_ASSET_API, allowed: true }, { url: EVIL_URL, allowed: false }]);
+    expect(calls.guardHops).toEqual([{ url: APK_DOWNLOAD, allowed: true }, { url: EVIL_URL, allowed: false }]);
     expect(calls.guardHops.some(h => h.url === APK_REDIRECT)).toBe(false);
     expect(calls.deleteFile).toEqual([DEST]);
     expect(files.has(DEST)).toBe(false);
@@ -347,7 +591,7 @@ describe('AC-4 redirect whitelist enforcement during download', () => {
   });
 });
 
-describe('AC-5 verification failures delete partial and never install', () => {
+describe('AC-8 verification failures delete partial and never install', () => {
   test('sha256 mismatch short-circuits before reading the cert', async () => {
     const { controller, calls, files } = harness({ hashResult: 'ef'.repeat(32) });
     await controller.check();
@@ -395,7 +639,7 @@ describe('AC-5 verification failures delete partial and never install', () => {
   });
 });
 
-describe('AC-6 confirmation gates and failure preservation', () => {
+describe('AC-9 confirmation gates and failure preservation', () => {
   test('download starts only after confirmDownload from available', async () => {
     const { controller, calls } = harness();
     await controller.check();
@@ -452,12 +696,12 @@ describe('AC-6 confirmation gates and failure preservation', () => {
   });
 
   test('failed check allows manual re-check but never auto-retries', async () => {
-    const { controller, calls } = harness({ feedError: new Error('network down') });
+    const { controller, calls } = harness({ latestError: new Error('network down') });
     const first = await controller.check();
     expect(first.error?.code).toBe('UPDATE_CHECK_FAILED');
-    expect(calls.fetchJson).toHaveLength(1);
+    expect(calls.resolveLatestTag).toHaveLength(1);
     await controller.check();
-    expect(calls.fetchJson).toHaveLength(2);
+    expect(calls.resolveLatestTag).toHaveLength(2);
   });
 
   test('cleanup only ever targets the controller\'s own dest file', async () => {
@@ -468,39 +712,11 @@ describe('AC-6 confirmation gates and failure preservation', () => {
     expect(calls.deleteFile.every(path => path === DEST)).toBe(true);
   });
 
-  test('check during checking is serialized (no duplicate feed fetch)', async () => {
+  test('check during checking is serialized (no duplicate latest hop)', async () => {
     const { controller, calls } = harness();
     await Promise.all([controller.check(), controller.check()]);
-    expect(calls.fetchJson.filter(url => url === FEED_URL)).toHaveLength(1);
-  });
-});
-
-describe('release payload defenses', () => {
-  test.each([['draft', { draft: true }], ['prerelease', { prerelease: true }]])('%s release offers no update', async (_label, extra) => {
-    const { controller, calls } = harness(extra);
-    const state = await controller.check();
-    expect(state.phase).toBe('idle');
-    expect(state.upToDate).toBe(true);
-    expect(calls.download).toEqual([]);
-  });
-
-  test('release without an android-update.json asset is a graceful no-update', async () => {
-    const { controller } = harness({ includeManifestAsset: false });
-    const state = await controller.check();
-    expect(state.phase).toBe('idle');
-    expect(state.upToDate).toBe(true);
-  });
-
-  test.each([
-    ['null release', null],
-    ['missing tag_name', { assets: [] }],
-    ['blank tag_name', { tag_name: '   ', assets: [] }],
-    ['non-array assets', { tag_name: 'v1', assets: 'x' }],
-  ])('%s -> UPDATE_CHECK_FAILED', async (_label, release) => {
-    const { controller } = harness({ release });
-    const state = await controller.check();
-    expect(state.phase).toBe('failed');
-    expect(state.error?.code).toBe('UPDATE_CHECK_FAILED');
+    expect(calls.resolveLatestTag).toHaveLength(1);
+    expect(calls.fetchJson).toHaveLength(1);
   });
 });
 

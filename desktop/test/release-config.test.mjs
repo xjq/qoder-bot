@@ -114,12 +114,22 @@ test('release 工作流 publish 段：draft 原子公开、CHANGELOG 写入核�
   assert.match(publishSection, /must be strictly greater than previous full release/);
   assert.match(publishSection, /no earlier full release, baseline pass/);
   assert.match(publishSection, /has no android-update\.json, no Android baseline, pass/);
-  // 清单 url 逐字取自 APK 资产 Release API assets[].url（R1 决策 1），按当前 $GITHUB_REPOSITORY 断言 pinned 形态（不硬编码仓库名）。
-  assert.match(publishSection, /const prefix = 'https:\/\/api\.github\.com\/repos\/' \+ repo \+ '\/releases\/assets\/';/);
-  assert.match(publishSection, /"\$apk_url" "\$GITHUB_REPOSITORY"/);
+  // Issue #56（R1 决策 1 修订）：清单 url 为构造的 pinned github.com Releases 下载直链，
+  // 按当前 $GITHUB_REPOSITORY/$TAG/$apk 构造（不硬编码仓库名），不再读回 Release API assets[].url，
+  // 以消除 Android 客户端检查/下载更新时的 api.github.com 匿名 REST 限流面（60 次/小时/IP）。
+  assert.match(publishSection, /download_url="https:\/\/github\.com\/\$\{GITHUB_REPOSITORY\}\/releases\/download\/\$\{TAG\}\/\$\{apk\}"/);
+  assert.match(publishSection, /"\$download_url" "\$GITHUB_REPOSITORY" "\$TAG" "\$apk"/);
+  assert.match(publishSection, /writeFileSync\('android-update\.json', JSON\.stringify\(\{versionCode: Number\(process\.argv\[1\]\), url: process\.argv\[2\], sha256: process\.argv\[3\]\}\)\)" "\$meta_code" "\$download_url" "\$meta_sha"/);
   assert.ok(!publishSection.includes('repos/xjq/qoder-bot/'), 'publish job must not hardcode xjq/qoder-bot');
-  assert.ok(!publishSection.includes('browser_download_url'), 'manifest url must not use browser_download_url');
-  assert.match(publishSection, /resolveSize would miss/);
+  assert.ok(!publishSection.includes('browser_download_url'), 'manifest url must be constructed, not read back from browser_download_url');
+  assert.ok(!publishSection.includes('"$apk_url" "$GITHUB_REPOSITORY"'), 'manifest url must not be the api.github.com asset URL');
+  assert.ok(!publishSection.includes('resolveSize'), 'resolveSize is gone with the REST assets[].size source');
+  // 读回断言改为「清单 url == 构造的 github.com 下载直链」；APK 资产读回仅用于存在性与三方哈希。
+  assert.match(publishSection, /\[ "\$pub_url" = "\$download_url" \]/);
+  assert.match(publishSection, /published manifest url != pinned github\.com download URL/);
+  assert.match(publishSection, /APK asset url not found after upload/);
+  // 递增门禁仍走 CI 认证 gh api 读上一版清单 versionCode，对旧形态清单天然兼容，不弱化。
+  assert.match(publishSection, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/assets\/\$prev_id" -H 'Accept: application\/octet-stream' > prev-android-update\.json/);
   // Draft 阶段必须按 RELEASE_ID 读取资产（/releases/tags/$TAG 对 draft 返回 404）；上一正式版走 releases/tags/$prev_tag。
   assert.match(publishSection, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/\$RELEASE_ID" > assets\.json/);
   assert.match(publishSection, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/tags\/\$prev_tag" > prev-assets\.json/);
