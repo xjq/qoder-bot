@@ -2,6 +2,9 @@ export const MOCK_TIME = '2026-01-01T12:00:00.000Z';
 export const WELCOME_GUIDANCE = '请主动介绍自己并给出欢迎引导';
 export const WELCOME_REPLY = '你好，我是{{name}}，很高兴认识你！你可以问我：\n1. 把这段文字整理成三条要点。\n2. 为周末出行安排一个两天计划。\n3. 把这个概念讲给初学者。';
 export const MOVIE_WELCOME_REPLY = '你好，我是电影大师！你可以问我：\n1. 我想找一部爱情电影，有什么推荐？\n2. 推荐几部适合周末看的悬疑片。\n3. 介绍《星际穿越》的剧情和看点。';
+// C161: group scenarios seed an extra Coordinator + an archived member. The default `normal`
+// identity stays byte-identical so single-chat regressions keep their original fixture.
+export const GROUP_SCENARIOS = Object.freeze(['group-chat', 'group-no-reply', 'group-member-conflict', 'group-member-unknown', 'group-slow-reply']);
 
 export function createIdentity(identity, scenario = 'normal') {
   const suffix = identity.toUpperCase();
@@ -9,9 +12,11 @@ export function createIdentity(identity, scenario = 'normal') {
   const bunnyId = `agent_mock_${identity}_bunny`;
   const starSession = `sess_mock_${identity}_star`;
   const bunnySession = `sess_mock_${identity}_bunny`;
+  const starLook = { shape: 'star', color: 'blue' };
+  const bunnyLook = { shape: 'bunny', color: 'orange' };
   const bots = new Map([
-    [starId, { bot: { id: starId, name: `星星助手 ${suffix}`, avatar: { shape: 'star', color: 'blue' }, group: null }, archived: scenario === 'archived' }],
-    [bunnyId, { bot: { id: bunnyId, name: `灵感兔 ${suffix}`, avatar: { shape: 'bunny', color: 'orange' }, group: null }, archived: false }],
+    [starId, { bot: { id: starId, name: `星星助手 ${suffix}`, avatar: starLook, group: null, kind: 'chat' }, archived: scenario === 'archived' }],
+    [bunnyId, { bot: { id: bunnyId, name: `灵感兔 ${suffix}`, avatar: bunnyLook, group: null, kind: 'chat' }, archived: false }],
   ]);
   const sessions = new Map([
     [`sess_mock_${identity}_older`, {
@@ -21,7 +26,7 @@ export function createIdentity(identity, scenario = 'normal') {
     [starSession, { id: starSession, botId: starId, environmentId: `env_mock_${identity}_original`, status: 'idle', archived: false, createdAt: '2026-01-01T00:00:00.000Z' }],
     [bunnySession, { id: bunnySession, botId: bunnyId, environmentId: `env_mock_${identity}_original`, status: 'idle', archived: false, createdAt: '2026-01-01T00:00:00.000Z' }],
   ]);
-  const message = (id, sessionId, role, text, createdAt = MOCK_TIME) => ({ id, sessionId, role, text, images: [], createdAt });
+  const message = (id, sessionId, role, text, createdAt = MOCK_TIME, speaker = null) => ({ id, sessionId, role, text, images: [], createdAt, speaker });
   const history = new Map([
     [starSession, [
       message(`evt_mock_${identity}_old_user`, starSession, 'user', '你好'),
@@ -38,6 +43,50 @@ export function createIdentity(identity, scenario = 'normal') {
       message(`evt_mock_${identity}_ancient_answer`, `sess_mock_${identity}_older`, 'assistant', '更早的回答', '2025-12-31T00:00:01.000Z'),
     ]],
   ]);
+  if (GROUP_SCENARIOS.includes(scenario)) {
+    const groupId = `agent_mock_${identity}_group`;
+    const groupSession = `sess_mock_${identity}_group`;
+    const retiredId = `agent_mock_${identity}_retired`;
+    const extraId = `agent_mock_${identity}_extra`;
+    const retiredName = `退休猫 ${suffix}`;
+    const retiredLook = { shape: 'kitty', color: 'gray' };
+    const starName = `星星助手 ${suffix}`;
+    const bunnyName = `灵感兔 ${suffix}`;
+    const speaker = (botId, name, avatar, archived = false) => ({ botId, name, avatar, archived });
+    bots.set(retiredId, { bot: { id: retiredId, name: retiredName, avatar: retiredLook, group: null, kind: 'chat' }, archived: true });
+    // An ordinary Bot outside the roster exercises "add member" without nesting a group.
+    bots.set(extraId, { bot: { id: extraId, name: `备选鲸 ${suffix}`, avatar: { shape: 'whale', color: 'cyan' }, group: null, kind: 'chat' }, archived: false });
+    const groupRecord = {
+      bot: {
+        id: groupId, name: `研发群 ${suffix}`, avatar: { shape: 'gem', color: 'violet' }, group: null, kind: 'group',
+        members: [
+          { botId: starId, name: starName, avatar: starLook, state: 'active' },
+          { botId: bunnyId, name: bunnyName, avatar: bunnyLook, state: 'active' },
+          { botId: retiredId, name: null, avatar: null, state: 'archived' },
+        ],
+      },
+      archived: false,
+      roster: [starId, bunnyId, retiredId],
+    };
+    // The group leads the first list page so the UI can reach it without paging.
+    const existing = [...bots.entries()];
+    bots.clear();
+    bots.set(groupId, groupRecord);
+    for (const [id, record] of existing) bots.set(id, record);
+    sessions.set(groupSession, {
+      id: groupSession, botId: groupId, environmentId: `env_mock_${identity}_original`, status: 'idle', archived: false,
+      createdAt: '2026-01-01T00:00:00.000Z', roster: [starId, bunnyId, retiredId],
+    });
+    // Member replies arrive as complete events with authoritative speakers (v17: no member deltas),
+    // including an A→B→A relay and an archived member whose avatar is unavailable.
+    history.set(groupSession, [
+      message(`evt_mock_${identity}_g_user`, groupSession, 'user', '大家一起想想周末计划', '2026-01-01T11:00:00.000Z'),
+      message(`evt_mock_${identity}_g_star1`, groupSession, 'assistant', '我建议先去公园。', '2026-01-01T11:00:01.000Z', speaker(starId, starName, starLook)),
+      message(`evt_mock_${identity}_g_bunny`, groupSession, 'assistant', `@${starName} 我补充一个室内备选。`, '2026-01-01T11:00:02.000Z', speaker(bunnyId, bunnyName, bunnyLook)),
+      message(`evt_mock_${identity}_g_star2`, groupSession, 'assistant', '同意，那就公园加博物馆。', '2026-01-01T11:00:03.000Z', speaker(starId, starName, starLook)),
+      message(`evt_mock_${identity}_g_retired`, groupSession, 'assistant', '我也说一句：记得带水。', '2026-01-01T11:00:04.000Z', speaker(retiredId, retiredName, null, true)),
+    ]);
+  }
   if (scenario === 'empty') {
     bots.clear();
     sessions.clear();

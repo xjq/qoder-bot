@@ -43,11 +43,16 @@ function operationFor(url, method, body) {
   if (parts[0] === 'bots') {
     if (parts.length === 1 && method === 'GET') return ['listBots', page];
     if (parts.length === 1 && method === 'POST') return ['createBot', body ?? {}];
+    // C161: the fixed group-creation path must not be mistaken for a botId segment.
+    if (parts.length === 2 && parts[1] === 'group' && method === 'POST') return ['createGroupBot', body ?? {}];
     if (parts[1]) {
       if (body && Object.hasOwn(body, 'botId')) throw failure('INVALID_INPUT', 400);
       const input = { botId: parts[1], ...body };
       if (parts.length === 2 && method === 'GET') return ['getBot', input];
       if (parts.length === 2 && method === 'DELETE') return ['archiveBot', input];
+      if (parts.length === 3 && parts[2] === 'members' && method === 'GET') return ['getGroupMembers', input];
+      if (parts.length === 3 && parts[2] === 'members' && method === 'POST') return ['updateGroupMembers', input];
+      if (parts.length === 4 && parts[2] === 'members' && parts[3] === 'check' && method === 'POST') return ['checkGroupMembers', input];
       if (parts.length === 3 && parts[2] === 'session' && method === 'GET') return ['findSession', input];
       if (parts.length === 3 && parts[2] === 'session' && method === 'POST') return ['startSession', input];
       if (parts.length === 3 && parts[2] === 'messages' && method === 'GET') return ['getTimeline', { ...input, ...page }];
@@ -77,7 +82,16 @@ export async function requestDesktop(url, { method, body, signal, revision }) {
     if (images.length || files.length) {
       attachmentParts = [...images.map(blob => ({ kind: 'image', blob })), ...files.map(blob => ({ kind: 'file', blob }))];
     }
-    body = { text: String(body.get('text') ?? '') };
+    // C161/v17: optional group mentions cross IPC as a botId array, never as raw form text.
+    const rawMentions = body.get('mentions');
+    const text = String(body.get('text') ?? '');
+    body = { text };
+    if (rawMentions !== null && rawMentions !== undefined && String(rawMentions).length) {
+      let mentions;
+      try { mentions = JSON.parse(String(rawMentions)); } catch { throw failure('INVALID_INPUT', 400); }
+      if (!Array.isArray(mentions) || mentions.some(entry => typeof entry !== 'string')) throw failure('INVALID_INPUT', 400);
+      if (mentions.length) body.mentions = mentions;
+    }
   }
   const [operation, input] = operationFor(url, method.toUpperCase(), body);
   const bridge = globalThis.qoderbot;

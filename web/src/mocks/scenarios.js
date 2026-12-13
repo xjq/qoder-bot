@@ -6,6 +6,7 @@ export const SCENARIOS = Object.freeze([
   'context-window-unsupported', 'create-unknown', 'delete-unknown',
   'send-unknown', 'cancel-unknown', 'session-unavailable',
   'welcome-pending', 'welcome-no-session', 'welcome-unknown', 'welcome-rejected',
+  'group-chat', 'group-no-reply', 'group-member-conflict', 'group-member-unknown', 'group-slow-reply',
 ]);
 
 let currentScenario = 'normal';

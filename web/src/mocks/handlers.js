@@ -20,6 +20,10 @@ const faults = {
   MODEL_UNAVAILABLE: [409, '默认模型不可用', false],
   CONTEXT_WINDOW_UNSUPPORTED: [409, '默认上下文窗口不受支持', false],
   BOT_ARCHIVED: [410, 'Bot 已归档', false],
+  GROUP_MEMBER_INVALID: [400, '群成员无效：须为当前账号下存在且未归档的普通 Bot，不能重复或嵌套群聊', false],
+  BOT_UPDATE_CONFLICT: [409, 'Bot 已被其他客户端更新，请核对 Bot 信息', false],
+  GROUP_NO_MEMBER_REPLY: [409, '本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试', false],
+  UPDATE_OUTCOME_UNKNOWN: [502, 'Bot 信息更新结果待确认，请先核对云端信息', false],
   CLOUD_RATE_LIMIT: [429, '请求过于频繁', true],
   CLOUD_ERROR: [502, '服务暂时不可用', true],
   SYNC_FAILED: [502, '首次同步失败', true],
@@ -198,6 +202,42 @@ function parameterRoute(method, expression, resolver) {
 function isArchived(record) {
   return record.archived || (getScenario() === 'archived' && record.bot.id.endsWith('_star'));
 }
+// C161/v16: group roster helpers. The mock keeps an authoritative id list per group Bot and
+// per group Session snapshot; names/avatars are joined from the current identity's Bots.
+const isGroup = record => record?.bot?.kind === 'group';
+const sameSet = (left, right) => left.length === right.length && left.every(id => right.includes(id));
+function memberIds(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 10) reject('INVALID_INPUT');
+  if (value.some(id => typeof id !== 'string' || !id)) reject('INVALID_INPUT');
+  const ids = [...new Set(value)];
+  if (ids.length !== value.length) reject('INVALID_INPUT');
+  return ids;
+}
+function assertMembers(store, ids) {
+  for (const id of ids) {
+    const record = store.bots.get(id);
+    if (!record || isGroup(record) || isArchived(record)) reject('GROUP_MEMBER_INVALID');
+  }
+}
+function rosterOf(store, record) {
+  return (record.roster ?? []).map(botId => {
+    const member = store.bots.get(botId);
+    return { botId, name: member?.bot?.name ?? null, avatar: member?.bot?.avatar ?? null, archived: Boolean(member && isArchived(member)) };
+  });
+}
+function summaryOf(store, ids) {
+  return ids.map(botId => {
+    const member = store.bots.get(botId);
+    if (!member) return { botId, name: null, avatar: null, state: 'unknown' };
+    const archived = isArchived(member);
+    return { botId, name: archived ? null : member.bot.name, avatar: archived ? null : member.bot.avatar, state: archived ? 'archived' : 'active' };
+  });
+}
+const AVATAR_SHAPES = ['whale', 'star', 'moon', 'wave', 'squircle', 'zed', 'hex', 'gumdrop', 'peanut', 'saucer', 'bunny', 'kitty', 'beacon', 'plus', 'magnet', 'acorn', 'pebbles', 'cushion', 'ring', 'gem'];
+const AVATAR_COLORS = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'violet', 'magenta', 'gray', 'aurora'];
+const validAvatar = value => value && typeof value === 'object' && !Array.isArray(value)
+  && Object.keys(value).every(key => ['shape', 'color'].includes(key))
+  && AVATAR_SHAPES.includes(value.shape) && AVATAR_COLORS.includes(value.color);
 // v12: connection reuse is oldest-created-first; null createdAt sorts after known times.
 function oldestAvailable(store, botId) {
   return [...store.sessions.values()]
@@ -259,8 +299,40 @@ function complete(store, session, message) {
     type: 'error', sessionId: session.id, error: { code: 'CACHE_ERROR', message: '本地缓存异常', retryable: false },
   });
 }
-function startRun(store, session, text, welcome = false, images = []) {
-  const userMessage = { id: opaque('evt'), sessionId: session.id, role: 'user', text, images, createdAt: MOCK_TIME };
+function startGroupRun(store, session, run, mentions) {
+  const factor = ['slow-reply', 'group-slow-reply'].includes(getScenario()) ? 10 : 1;
+  const roster = session.roster ?? store.bots.get(session.botId)?.roster ?? [];
+  const speakers = roster.map(botId => {
+    const member = store.bots.get(botId);
+    return member
+      ? { botId, name: member.bot.name, avatar: member.bot.avatar, archived: isArchived(member) }
+      : { botId, name: '', avatar: null, archived: false };
+  });
+  const active = speakers.filter(speaker => !speaker.archived);
+  const picked = mentions?.length ? speakers.filter(speaker => mentions.includes(speaker.botId)) : active;
+  const replies = getScenario() === 'group-no-reply' ? [] : (picked.length ? picked : active);
+  run.group = true;
+  // v17: member replies are complete events with authoritative speakers, never start/delta.
+  replies.forEach((speaker, index) => {
+    schedule((60 + index * 40) * factor, () => {
+      const text = `${speaker.name} 的合成群聊回复${index > 0 ? '（接力）' : ''}。`;
+      run.text = text;
+      complete(store, session, { id: opaque('evt'), sessionId: session.id, role: 'assistant', text, images: [], createdAt: MOCK_TIME, speaker });
+    }, run.timers);
+  });
+  schedule((80 + replies.length * 40) * factor, () => {
+    run.complete = true;
+    store.runs.delete(session.id);
+    session.status = 'idle';
+    emitStatus(store, session);
+    if (!replies.length) {
+      emit(store, session.id, { type: 'error', sessionId: session.id,
+        error: { code: 'GROUP_NO_MEMBER_REPLY', message: faults.GROUP_NO_MEMBER_REPLY[1], retryable: false } });
+    }
+  }, run.timers);
+}
+function startRun(store, session, text, welcome = false, images = [], mentions = null) {
+  const userMessage = { id: opaque('evt'), sessionId: session.id, role: 'user', text, images, createdAt: MOCK_TIME, speaker: null };
   if (welcome) {
     store.hiddenMessageIds.add(userMessage.id);
     session.welcome = { status: 'sent', messageId: userMessage.id };
@@ -270,7 +342,8 @@ function startRun(store, session, text, welcome = false, images = []) {
   session.status = 'running';
   complete(store, session, userMessage);
   emitStatus(store, session);
-  const factor = getScenario() === 'slow-reply' ? 10 : 1;
+  if (isGroup(store.bots.get(session.botId))) { startGroupRun(store, session, run, mentions); return userMessage; }
+  const factor = ['slow-reply', 'group-slow-reply'].includes(getScenario()) ? 10 : 1;
   schedule(30 * factor, () => emit(store, session.id, { type: 'message.start', sessionId: session.id, messageId: run.messageId }), run.timers);
   const name = store.bots.get(session.botId).bot.name;
   const chunks = welcome ? [name === '电影大师' ? MOVIE_WELCOME_REPLY : WELCOME_REPLY.replaceAll('{{name}}', () => name)]
@@ -284,7 +357,7 @@ function startRun(store, session, text, welcome = false, images = []) {
   schedule(160 * factor, () => {
     run.complete = true;
     complete(store, session, {
-      id: run.messageId, sessionId: session.id, role: 'assistant', text: run.text, images: [], createdAt: MOCK_TIME,
+      id: run.messageId, sessionId: session.id, role: 'assistant', text: run.text, images: [], createdAt: MOCK_TIME, speaker: null,
     });
   }, run.timers);
   schedule(180 * factor, () => { store.runs.delete(session.id); session.status = 'idle'; emitStatus(store, session); }, run.timers);
@@ -300,14 +373,18 @@ function reconcileWelcome(store, session) {
 }
 function initializeBot(store, botId) {
   const record = findBot(store, botId, true);
+  const group = isGroup(record);
   let session = oldestAvailable(store, botId)[0] || null;
   try {
     if (!session) {
       if (getScenario() === 'welcome-no-session') reject('CLOUD_ERROR');
       const environment = ensureEnvironment(store);
-      session = { id: opaque('sess'), botId, environmentId: environment.id, status: 'idle', archived: false, createdAt: MOCK_TIME, welcome: { status: 'pending', messageId: null } };
+      session = { id: opaque('sess'), botId, environmentId: environment.id, status: 'idle', archived: false, createdAt: MOCK_TIME,
+        ...(group ? { roster: [...(record.roster ?? [])] } : { welcome: { status: 'pending', messageId: null } }) };
       store.sessions.set(session.id, session); store.history.set(session.id, []);
     }
+    // C023: group Bots are routers, never speakers — no welcome prompt is seeded for them.
+    if (group) { record.initializationError = null; return { session }; }
     if (session.welcome?.status === 'pending') {
       if (getScenario() === 'welcome-pending') reject('CLOUD_ERROR');
       if (getScenario() === 'welcome-rejected') reject('MODEL_UNAVAILABLE');
@@ -332,9 +409,11 @@ function cancelRun(store, session) {
   if (run) clearTimers(run.timers);
   else { run = { timers: new Set(), text: '', messageId: opaque('evt') }; store.runs.set(session.id, run); }
   run.canceling = true;
+  const group = isGroup(store.bots.get(session.botId));
   schedule(80, () => {
-    if (run.text) complete(store, session, {
-      id: run.messageId, sessionId: session.id, role: 'assistant', text: run.text, images: [], createdAt: MOCK_TIME,
+    // Group members already delivered complete events; a cancel never invents a speaker-less reply.
+    if (run.text && !group) complete(store, session, {
+      id: run.messageId, sessionId: session.id, role: 'assistant', text: run.text, images: [], createdAt: MOCK_TIME, speaker: null,
     });
     store.runs.delete(session.id);
     session.status = 'idle';
@@ -382,7 +461,7 @@ function streamResponse(request, store, session, revision) {
       subscriber.push({ type: 'ready', sessionId: session.id });
       subscriber.push({ type: 'session.status', sessionId: session.id, status: session.status, archived: session.archived });
       const run = store.runs.get(session.id);
-      if (run && !run.complete && run.text) {
+      if (run && !run.complete && !run.group && run.text) {
         subscriber.push({ type: 'message.start', sessionId: session.id, messageId: run.messageId });
         subscriber.push({ type: 'message.delta', sessionId: session.id, messageId: run.messageId, text: run.text });
       }
@@ -466,11 +545,74 @@ export const handlers = [
       const initializationError = store.bots.get(existing.bot.id).initializationError;
       return reply({ bot: existing.bot, session, ...(initializationError ? { initializationError } : {}) }, 201, revision, true);
     }
-    const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: body.avatar.shape, color: body.avatar.color }, group: null, welcomeEnabled: true };
+    const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: body.avatar.shape, color: body.avatar.color }, group: null, kind: 'chat', welcomeEnabled: true };
     store.bots.set(bot.id, { bot, archived: false });
     store.operations.set(body.operationId, { input: JSON.stringify(body), bot });
     if (getScenario() === 'create-unknown') reject('CREATE_OUTCOME_UNKNOWN');
     return reply({ bot, ...initializeBot(store, bot.id) }, 201, revision, true);
+  }),
+  route('post', '/api/bots/group', async ({ request, store, revision }) => {
+    const body = await jsonBody(request, ['name', 'avatar', 'operationId', 'members']);
+    requireCurrent(revision);
+    if (typeof body.name !== 'string' || !body.name.trim() || [...body.name.trim()].length > 100
+      || !body.name.isWellFormed() || /\p{Cc}/u.test(body.name)) reject('INVALID_INPUT');
+    if (body.avatar !== undefined && !validAvatar(body.avatar)) reject('INVALID_INPUT');
+    if (typeof body.operationId !== 'string'
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.operationId)) reject('INVALID_INPUT');
+    const members = memberIds(body.members);
+    assertMembers(store, members);
+    const existing = store.operations.get(body.operationId);
+    if (existing) {
+      if (existing.input !== JSON.stringify(body)) reject('INVALID_INPUT');
+      return reply({ bot: existing.bot }, 201, revision, true);
+    }
+    const bot = { id: opaque('agent'), name: body.name.trim(), avatar: body.avatar ?? { shape: 'star', color: 'blue' },
+      group: null, kind: 'group', members: summaryOf(store, members) };
+    store.bots.set(bot.id, { bot, archived: false, roster: members, version: 1 });
+    store.operations.set(body.operationId, { input: JSON.stringify(body), bot });
+    if (getScenario() === 'create-unknown') reject('CREATE_OUTCOME_UNKNOWN');
+    // No Session and no welcome are initialized here (v16); the client starts one explicitly.
+    return reply({ bot }, 201, revision, true);
+  }),
+  parameterRoute('get', '/api/bots/[^/?]+/members', ({ id, store, revision }) => {
+    const record = findBot(store, id);
+    if (!isGroup(record)) reject('INVALID_INPUT');
+    return reply({ members: rosterOf(store, record) }, 200, revision);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/members', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['members']);
+    requireCurrent(revision);
+    const record = findBot(store, id, true);
+    if (!isGroup(record)) reject('INVALID_INPUT');
+    const members = memberIds(body.members);
+    if (getScenario() === 'group-member-conflict') reject('BOT_UPDATE_CONFLICT');
+    const current = record.roster ?? [];
+    // The noWrite decision precedes per-member cloud validation, so an unchanged roster that
+    // still contains archived members is accepted without a write (C022/C001 snapshot rule).
+    const noWrite = sameSet(current, members);
+    const baseVersion = record.version ?? 1;
+    if (!noWrite) assertMembers(store, members);
+    record.membersObservation = { members, noWrite, baseVersion };
+    if (!noWrite) {
+      record.roster = members;
+      record.version = baseVersion + 1;
+      record.bot = { ...record.bot, members: summaryOf(store, members) };
+    }
+    if (getScenario() === 'group-member-unknown') reject('UPDATE_OUTCOME_UNKNOWN');
+    return reply({ bot: record.bot }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/members/check', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['members']);
+    requireCurrent(revision);
+    const record = findBot(store, id);
+    if (!isGroup(record)) reject('INVALID_INPUT');
+    const members = memberIds(body.members);
+    const archived = isArchived(record);
+    const observation = record.membersObservation;
+    const confirmed = !archived && observation !== undefined && sameSet(observation.members, members)
+      && sameSet(record.roster ?? [], members)
+      && (observation.noWrite || (record.version ?? 1) > observation.baseVersion);
+    return reply({ bot: record.bot, archived, confirmed }, 200, revision);
   }),
   parameterRoute('post', '/api/bots/[^/?]+/name', async ({ request, id, store, revision }) => {
     const body = await jsonBody(request, ['name']);
@@ -595,9 +737,25 @@ export const handlers = [
     if ((!text && !imageParts.length && !fileParts.length) || text.length > 100000 || imageParts.length > 4 || fileParts.length > 5) reject('INVALID_INPUT');
     const session = findSession(store, id, true);
     if (session.status !== 'idle' || store.runs.has(id) || ['pending', 'unknown'].includes(session.welcome?.status)) reject('SESSION_BUSY');
+    // v17 mentions: JSON-encoded botId array, validated against the Session's creation-time
+    // roster snapshot (not the Bot's current roster), then disambiguated in the body.
+    const mentionPart = parts.find(part => part.name === 'mentions');
+    let mentions = null;
+    if (mentionPart) {
+      try { mentions = JSON.parse(new TextDecoder().decode(mentionPart.body)); } catch { reject('INVALID_INPUT'); }
+      mentions = memberIds(mentions);
+      const record = store.bots.get(session.botId);
+      if (!isGroup(record)) reject('INVALID_INPUT');
+      const allowed = session.roster ?? record.roster ?? [];
+      if (mentions.some(botId => !allowed.includes(botId))) reject('GROUP_MEMBER_INVALID');
+    }
     const images = imageParts.map(part => ({ mediaType: part.type, sizeBytes: part.body.length, data: bytesToBase64(part.body) }));
     const notes = fileParts.map(part => `\n\n[附件] ${part.filename} 已挂载到 /mnt/session/uploads/${part.filename}`);
-    const userMessage = startRun(store, session, (text + notes.join('')).trim(), false, images);
+    for (const botId of mentions ?? []) {
+      const member = store.bots.get(botId);
+      notes.push(`\n\n[群聊点名] ${member ? `@${member.bot.name}（botId: ${botId}）` : `botId: ${botId}`}`);
+    }
+    const userMessage = startRun(store, session, (text + notes.join('')).trim(), false, images, mentions);
     if (getScenario() === 'send-unknown') reject('SEND_OUTCOME_UNKNOWN');
     return reply({ sessionId: id, userMessage }, 202, revision, true);
   }),

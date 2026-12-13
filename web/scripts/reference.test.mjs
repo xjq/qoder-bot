@@ -234,7 +234,7 @@ test('separate Vite source and target builds have isolated complete visual modul
     'visual/target/index.html', 'visual/target/main.jsx', 'visual/reference/frame.css',
     'src/components/AvatarPicker.jsx', 'src/components/BotAvatar.jsx', 'src/components/ShapeRing.jsx',
     'src/components/MessageList.jsx', 'src/components/Composer.jsx', 'src/dsbot-ui/icons.jsx',
-    'src/components/MarkdownView.jsx', 'src/markdown.js',
+    'src/components/MarkdownView.jsx', 'src/markdown.js', 'src/group-chat.js',
     'src/avatar.js', 'src/dsbot-ui/characters.js', 'src/dsbot-ui/inks.js', 'src/styles.css',
   ].sort())
   for (const bundle of [sourceBuild, targetBuild]) {
