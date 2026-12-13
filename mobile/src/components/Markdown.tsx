@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { PixelRatio, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { parseMarkdown } from '../../../server/markdown.mjs';
 import { radius, type, useTheme, type Palette } from '../ui/tokens';
 
@@ -65,13 +65,25 @@ function BlockView({ block }: { block: Block }) {
     case 'hr':
       return <View testID="md-hr" style={[styles.hr, { backgroundColor: p.line }]} />;
     case 'code':
-      return <View testID="md-code-card" style={[styles.block, styles.codeCard, { backgroundColor: p.card }]}>
-        {block.lang ? <Text style={[type.caption, { color: p.ink3 }]}>{block.lang}</Text> : null}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="md-code-scroll">
-          <Text selectable style={[styles.codeText, { color: p.ink }]}>{block.text}</Text>
-        </ScrollView>
-      </View>;
+      return <CodeBlock lang={block.lang} text={block.text} />;
   }
+}
+
+const CODE_LINE_HEIGHT = 20;
+
+// Explicit deterministic height: long Text inside a horizontal ScrollView measures unstably on Android Fabric and inflates ancestor heights (Issue #46 D1).
+// Native content-size feedback is deliberately not used: with an explicit height the content
+// is cross-axis constrained, so early callbacks report truncated heights and collapse the card.
+function CodeBlock({ lang, text }: { lang: string; text: string }) {
+  const { p } = useTheme();
+  const height = text.split('\n').length * CODE_LINE_HEIGHT * PixelRatio.getFontScale();
+  return <View testID="md-code-card" style={[styles.block, styles.codeCard, { backgroundColor: p.card }]}>
+    {lang ? <Text style={[type.caption, { color: p.ink3 }]}>{lang}</Text> : null}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="md-code-scroll"
+      style={[styles.codeScroll, { height }]}>
+      <Text selectable style={[styles.codeText, { color: p.ink }]}>{text}</Text>
+    </ScrollView>
+  </View>;
 }
 
 const styles = StyleSheet.create({
@@ -83,5 +95,6 @@ const styles = StyleSheet.create({
   quoteBody: { flex: 1, paddingLeft: 8 },
   hr: { height: StyleSheet.hairlineWidth, marginVertical: 8 },
   codeCard: { borderRadius: radius.item, paddingHorizontal: 10, paddingVertical: 8 },
-  codeText: { fontFamily: MONO, fontSize: 14, lineHeight: 20 },
+  codeScroll: { flexGrow: 0, flexShrink: 0 },
+  codeText: { fontFamily: MONO, fontSize: 14, lineHeight: CODE_LINE_HEIGHT },
 });

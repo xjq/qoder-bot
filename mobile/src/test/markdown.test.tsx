@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, ScrollView } from 'react-native';
+import { Image, PixelRatio, ScrollView } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 import { MessageList } from '../components/MessageList';
 import { Markdown } from '../components/Markdown';
@@ -79,5 +79,44 @@ describe('assistant 安全基础 Markdown 原生渲染', () => {
     expect(screen.getByText('正文')).toHaveStyle({ color: dark.ink });
     expect(screen.getByText('const a = 1;')).toHaveStyle({ color: dark.ink });
     expect(screen.getByTestId('md-code-card')).toHaveStyle({ backgroundColor: dark.card });
+  });
+});
+
+describe('围栏代码块高度确定性（Issue #46 D1 回归）', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  test('单行代码：横向 ScrollView 显式高度 = 行数 × 20dp，且不参与 flex 拉伸', () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1);
+    render(<Markdown text={'```js\nconst a = 1;\n```'} />);
+    expect(screen.getByTestId('md-code-scroll')).toHaveStyle({ height: 20, flexGrow: 0, flexShrink: 0 });
+  });
+
+  test('多行代码：高度随行数线性增长，长行不改变高度', () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1);
+    const longLine = 'x'.repeat(300);
+    render(<Markdown text={`\`\`\`js\nconst a = 1;\n${longLine}\nconst b = 2;\n\`\`\``} />);
+    expect(screen.getByTestId('md-code-scroll')).toHaveStyle({ height: 60 });
+  });
+
+  test('系统字体缩放 1.3：估计高度随 fontScale 缩放', () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1.3);
+    render(<Markdown text={'```js\nconst a = 1;\nconst b = 2;\n```'} />);
+    expect(screen.getByTestId('md-code-scroll')).toHaveStyle({ height: 52 });
+  });
+
+  test('无语言标签代码块同样获得确定高度，不注册原生内容尺寸反馈', () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1);
+    render(<Markdown text={'```\nconst a = 1;\n```'} />);
+    const scroll = screen.getByTestId('md-code-scroll');
+    expect(scroll).toHaveStyle({ height: 20 });
+    expect(scroll.props.onContentSizeChange).toBeUndefined();
+  });
+
+  test('流式增量到最终覆盖：高度随内容行数更新', () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(1);
+    const view = render(<Markdown text={'```js\nconst a'} />);
+    expect(screen.getByTestId('md-code-scroll')).toHaveStyle({ height: 20 });
+    view.rerender(<Markdown text={'```js\nconst a = 1;\nconst b = 2;\n```'} />);
+    expect(screen.getByTestId('md-code-scroll')).toHaveStyle({ height: 40 });
   });
 });
