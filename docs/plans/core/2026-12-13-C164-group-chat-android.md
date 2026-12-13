@@ -25,7 +25,7 @@ Issue：[#64](https://github.com/xjq/qoder-bot/issues/64)
     - 群聊详情/成员管理页支持查看成员、添加或移除成员，清晰展示冲突、只读核对与 Session 生效提示。
   - **独立 fixture 与自动化验证**：补充移动组件测试、业务层独立 fixture 测试与 TypeScript 类型检查。
 - **本次不做**：
-  - 不在 `mobile/` 中复制 `server/` 共享纯核心逻辑（归 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)、[C023](2026-12-13-C023-group-chat-stream-core.md)）。
+  - 不在 `mobile/` 中复制 `server/` 共享纯核心逻辑（归 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)、[C023](../../features/2026-12-13-C023-group-chat-stream-core.md)）。
   - 不替代 iOS 原生构建与验收（归 [C165](2026-12-13-C165-group-chat-ios.md)）；不涉及 Android 发布签名流水线改造。
 
 ## 现状交叉核验
@@ -35,7 +35,7 @@ Issue：[#64](https://github.com/xjq/qoder-bot/issues/64)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C022 群聊 Bot 与成员核心](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73） 与 [C023 群聊多成员对话流核心](2026-12-13-C023-group-chat-stream-core.md) 合入。
+- **强依赖**：依赖 [C022 群聊 Bot 与成员核心](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73） 与 [C023 群聊多成员对话流核心](../../features/2026-12-13-C023-group-chat-stream-core.md)（已合入，#60/PR #74） 合入。
 - **单聊兼容与触控布局**：普通单聊页面与现有列表交互零退化；须适配移动端窄屏、软键盘弹起时 `@成员` 选择浮层不被遮挡以及长消息滚动稳定性。
 
 ## 独立验证

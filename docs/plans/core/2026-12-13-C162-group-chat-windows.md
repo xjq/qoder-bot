@@ -20,7 +20,7 @@ Issue：[#62](https://github.com/xjq/qoder-bot/issues/62)
   - **桌面打包与运行时回归**：确保 `desktop` 构建将群聊核心模块与 Web 产物正确打入独立运行时，不依赖外部服务器版 BFF。
   - **Windows 桌面单测与真实窗口验收**：在 Windows 真实 Electron 窗口中操作群聊创建、侧栏切换、多成员实时流与 `@成员` 补全、成员管理与打断取消，检查主进程/渲染进程日志无异常，截图本地留证。
 - **本次不做**：
-  - 不重复实现共享核心逻辑（归 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)、[C023](2026-12-13-C023-group-chat-stream-core.md)）或另起一套桌面专用 UI（复用 [C161](2026-12-13-C161-group-chat-web.md)）。
+  - 不重复实现共享核心逻辑（归 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)、[C023](../../features/2026-12-13-C023-group-chat-stream-core.md)）或另起一套桌面专用 UI（复用 [C161](2026-12-13-C161-group-chat-web.md)）。
   - 不替代 macOS 桌面验收（归 [C163](2026-12-13-C163-group-chat-macos.md)）或移动端验收（归 [C164](2026-12-13-C164-group-chat-android.md)、[C165](2026-12-13-C165-group-chat-ios.md)）；不涉及 Windows 安装包签名或自动更新改造。
 
 ## 现状交叉核验
@@ -30,7 +30,7 @@ Issue：[#62](https://github.com/xjq/qoder-bot/issues/62)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73）、[C023](2026-12-13-C023-group-chat-stream-core.md) 与 [C161 Web 群聊交互](2026-12-13-C161-group-chat-web.md) 合入。
+- **强依赖**：依赖 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73）、[C023](../../features/2026-12-13-C023-group-chat-stream-core.md)（已合入，#60/PR #74） 与 [C161 Web 群聊交互](2026-12-13-C161-group-chat-web.md) 合入。
 - **安全边界**：群聊 IPC 通道严禁透传原始上游 `rawResponse`/`description`/PAT 等敏感键；跨 PAT 切换与窗口关闭时必须正确清理群聊流订阅与 abort 信号。
 
 ## 独立验证

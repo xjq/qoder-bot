@@ -59,7 +59,7 @@ Issue：[#59](https://github.com/xjq/qoder-bot/issues/59)（原生状态 Done，
 ## 未验证面与剩余范围
 
 - **真实云未实跑**：C022 的 Multiagent 创建/成员更新/委派与固定提示词在真实 auto 模型下的实际委派/禁言效果未执行（需另行授权；上游能力以 [C001 取证](2026-12-13-qca-multiagent-group-capability.md) 为依据，合成上游通过不代表真实云验收）。
-- 群聊对话流（C023/#60）与五端 UI（C161–C165）不在本片范围，仍为候选；Windows/macOS 真实窗口与 Android/iOS 真机验收归后续切片。
+- 群聊对话流（C023/#60）已于 2026-12-13 随 PR #74 合入（见 [C023 归档](2026-12-13-C023-group-chat-stream-core.md)）；五端 UI（C161–C165）不在本片范围，仍为候选；Windows/macOS 真实窗口与 Android/iOS 真机验收归后续切片。
 - stale 缓存页、旧缓存行兼容、迟到回调时序、互斥不阻断聊天等依赖 CI 单测证据（最终 head 全绿），QA 未重复执行。
 - F2 类窄竞态窗口（校验-写入间隙成员被归档/删除）已由 stub 注入 404 稳定复现并验证映射。
 - **重复 PR #72 残留（待人工处置）**：[PR #72](https://github.com/xjq/qoder-bot/pull/72)（分支 `core/c022-group-chat-bot-core`，head `8476ab6`，按原设计实现并在原分支修复 F1/F2）在 #73 合入后仍为 OPEN。测试报告已建议人工择一处置；本归档阶段仅改文档，不代为关闭，留待人工决定（建议关闭以免误合入旧实现）。
@@ -69,5 +69,5 @@ Issue：[#59](https://github.com/xjq/qoder-bot/issues/59)（原生状态 Done，
 
 - [Issue #59](https://github.com/xjq/qoder-bot/issues/59) · [PR #73](https://github.com/xjq/qoder-bot/pull/73) · [架构重新设计评论](https://github.com/xjq/qoder-bot/issues/59#issuecomment-7673664220) · [接口契约 v16](../api-contract.md)
 - 上游：[C001 QCA Multiagent 委派与群聊事件流能力取证](2026-12-13-qca-multiagent-group-capability.md)（#58/PR #69，真实云证据与五个决策点）。
-- 下游：[C023 群聊多成员对话流核心](../plans/core/2026-12-13-C023-group-chat-stream-core.md)（#60）依赖本片 kind/members 投影与名录；五端 UI [C161](../plans/core/2026-12-13-C161-group-chat-web.md)–[C165](../plans/core/2026-12-13-C165-group-chat-ios.md)（#61–#65）依赖本片与 C023。
+- 下游：[C023 群聊多成员对话流核心](2026-12-13-C023-group-chat-stream-core.md)（#60/PR #74，已交付合入）依赖本片 kind/members 投影与名录；五端 UI [C161](../plans/core/2026-12-13-C161-group-chat-web.md)–[C165](../plans/core/2026-12-13-C165-group-chat-ios.md)（#61–#65）依赖本片与 C023。
 - 正交规则：[Bot 分组](2026-11-29-bot-groups.md)（侧栏分组）与[固定提示词](2026-11-29-system-prompt.md)（单聊政策不变）。
