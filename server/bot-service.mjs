@@ -422,9 +422,16 @@ export function createBotService() {
     }
     const model = validateDefaultModel(await context.client.listModels());
     assertCurrent(context);
-    const raw = await context.client.createAgent(
-      { ...buildGroupAgentBody(validated, members, model), metadata: { qoderbot_group_v1: 'enabled' } },
-      { operationId: validated.operationId });
+    let raw;
+    try {
+      raw = await context.client.createAgent(
+        { ...buildGroupAgentBody(validated, members, model), metadata: { qoderbot_group_v1: 'enabled' } },
+        { operationId: validated.operationId });
+    } catch (error) {
+      // C001: a member archived/deleted between verification and the write makes the create itself answer 404.
+      if (error.code === 'BOT_NOT_FOUND') throw new AppError('GROUP_MEMBER_INVALID');
+      throw error;
+    }
     assertCurrent(context);
     let bot;
     try {
@@ -509,6 +516,8 @@ export function createBotService() {
         if (!confirmedUpdate(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
       } catch (error) {
         assertCurrent(context);
+        // C001: the update write itself answers 404 when a referenced member was archived/deleted mid-race.
+        if (error.code === 'BOT_NOT_FOUND') throw new AppError('GROUP_MEMBER_INVALID');
         if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
         try {
           updated = context.withFreshClient

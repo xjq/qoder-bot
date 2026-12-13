@@ -73,6 +73,21 @@ test('group agent body carries the coordinator roster, toolset-only tools and th
   assert.throws(() => buildGroupPrompt([{ botId: 'agent_a', name: '' }]), { code: 'INVALID_INPUT' });
 });
 
+test('the coordinator prompt enforces the hard silence rules: router-only identity, no self answers and no member-reply summaries', () => {
+  const system = buildGroupPrompt(memberNames(['agent_alice', 'agent_bob']));
+  assert.match(system, /后台路由器/);
+  assert.match(system, /不是群聊发言成员/);
+  assert.match(system, /严禁以自己身份直接回答用户问题/);
+  assert.match(system, /严禁复述、补充、点评或总结成员发言/);
+  assert.match(system, /直接结束本回合/);
+  assert.match(system, /严禁只输出“@成员”文本而不调用工具/);
+  assert.match(system, new RegExp(`接力最多 ${GROUP_MAX_RELAY_ROUNDS} 轮`));
+  assert.match(system, /达到上限后停止委派并直接结束本轮/);
+  assert.equal(system.includes('由你汇总'), false);
+  assert.match(system, /同一轮次.*重复发送相同任务/);
+  assert.equal(system.includes('测试群'), false);
+});
+
 test('normalization distinguishes group bots by metadata marker or coordinator config without confusing sidebar groups', () => {
   const marker = normalizeAgent(cloudAgent('agent_g', { metadata: { qoderbot_group_v1: 'enabled' } }));
   assert.equal(marker.kind, 'group');
@@ -191,6 +206,41 @@ test('a damaged group success body is an unknown creation outcome, never a chat 
     const revision = await connect(origin);
     expectError(await createGroup(origin, revision), 502, 'CREATE_OUTCOME_UNKNOWN');
     assert.equal(creates(cloud).length, 1);
+  });
+});
+
+// C001 real-cloud semantics: a member archived/deleted between verification and the create write
+// makes POST /agents answer 404 not_found_error; that is a member input error, not a missing group bot.
+const memberNotFound = cloud => cloud.json({ error: { type: 'not_found_error', message: 'TEST ONLY referenced member missing' } }, 404);
+
+test('an upstream 404 on the create write is GROUP_MEMBER_INVALID, never BOT_NOT_FOUND, and writes no cache', async () => {
+  const cloud = mockCloud();
+  seedMembers(cloud);
+  cloud.hooks.set('POST /agents', () => memberNotFound(cloud));
+  await withApp(cloud, async origin => {
+    const revision = await connect(origin);
+    expectError(await createGroup(origin, revision), 400, 'GROUP_MEMBER_INVALID');
+    assert.equal(creates(cloud).length, 1);
+    const listed = await api(origin, '/api/bots', { revision });
+    assert.ok(listed.data.items.every(item => item.kind === 'chat'));
+  });
+});
+
+test('an upstream 404 on the member update write is GROUP_MEMBER_INVALID with zero retries while read 404s stay BOT_NOT_FOUND', async () => {
+  const cloud = mockCloud();
+  seedMembers(cloud);
+  cloud.agents.push(groupAgent());
+  await withApp(cloud, async (origin, app) => {
+    const revision = await connect(origin);
+    const cache = app.locals.configStore.snapshot().cache;
+    const before = cache.readBot('agent_group');
+    cloud.hooks.set('POST /agents/agent_group', () => memberNotFound(cloud));
+    expectError(await api(origin, '/api/bots/agent_group/members', { method: 'POST', body: { members: ['agent_alice', 'agent_carol'] }, revision }), 400, 'GROUP_MEMBER_INVALID');
+    assert.equal(updates(cloud).length, 1);
+    assert.deepEqual(cache.readBot('agent_group'), before);
+    assert.equal((await api(origin, '/api/sessions/sess_demo/messages', { method: 'POST', ...textBody('member 404 does not block chat'), revision })).status, 202);
+    expectError(await api(origin, '/api/bots/agent_missing', { revision }), 404, 'BOT_NOT_FOUND');
+    expectError(await api(origin, '/api/bots/agent_missing/members', { method: 'POST', body: { members: ['agent_alice'] }, revision }), 404, 'BOT_NOT_FOUND');
   });
 });
 
