@@ -30,7 +30,7 @@ test('rename publishes prefixed name and updates only an exact default system pr
     const revision = await connect(origin);
     const result = await rename(origin, revision, '  中文 $& $$  ');
     assert.equal(result.status, 200);
-    assert.deepEqual(result.data, { bot: { id: 'agent_demo', name: '中文 $& $$', avatar, group } });
+    assert.deepEqual(result.data, { bot: { id: 'agent_demo', name: '中文 $& $$', avatar, group, kind: 'chat' } });
     assert.deepEqual(writes(cloud)[0].body, {
       name: 'qoderbot_中文 $& $$', system: '你是中文 $& $$，可以完成各种各样的任务。', version: 1,
     });
@@ -405,7 +405,7 @@ for (const missing of ['description', 'metadata', 'archived_at']) {
       const revision = await connect(origin);
       const result = await rename(origin, revision);
       assert.equal(result.status, 200);
-      assert.deepEqual(result.data.bot, { id: 'agent_demo', name: '新名字', avatar, group, welcomeEnabled: true });
+      assert.deepEqual(result.data.bot, { id: 'agent_demo', name: '新名字', avatar, group, kind: 'chat', welcomeEnabled: true });
       assert.deepEqual(app.locals.configStore.snapshot().cache.readBot('agent_demo'), result.data.bot);
       assert.equal(cloud.calls.filter(call => call.path === '/agents/agent_demo' && call.method === 'GET').length, 2);
       assert.equal(writes(cloud).length, 1);

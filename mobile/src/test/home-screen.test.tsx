@@ -6,7 +6,7 @@ import { HomeScreen } from '../screens/HomeScreen';
 import { ThemeContext, palette } from '../ui/tokens';
 
 const avatar = { shape: 'star', color: 'blue' };
-const bot = { id: 'bot-1', name: '小星', avatar, group: null };
+const bot = { id: 'bot-1', name: '小星', avatar, group: null, kind: 'chat' as const };
 const cache = { source: 'cloud' as const, syncedAt: null, stale: false };
 
 function fakeOwner() {
@@ -142,7 +142,7 @@ describe('HomeScreen bot preview subtitle (U174)', () => {
   });
 
   test('pagination append merges previews instead of replacing them', async () => {
-    const bot2 = { id: 'bot-2', name: '小月', avatar, group: null };
+    const bot2 = { id: 'bot-2', name: '小月', avatar, group: null, kind: 'chat' as const };
     const owner = fakeOwner();
     owner.listBots
       .mockResolvedValueOnce({ data: { items: [bot], nextPage: 'p2', cache, previews: { 'bot-1': '第一页预览' } }, revision: 'r1' })

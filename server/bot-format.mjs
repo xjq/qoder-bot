@@ -1,5 +1,7 @@
 import { AppError } from './errors.mjs';
 import { DEFAULT_AGENT_MODEL } from './bot-defaults.mjs';
+import { validateId } from './validation.mjs';
+import { buildGroupSystemPrompt } from './group-prompt.mjs';
 
 export const SHAPES = Object.freeze(['whale', 'star', 'moon', 'wave', 'squircle', 'zed', 'hex',
   'gumdrop', 'peanut', 'saucer', 'bunny', 'kitty', 'beacon', 'plus', 'magnet', 'acorn',
@@ -140,13 +142,87 @@ export function normalizeAgent(agent) {
   if (!object(agent) || typeof agent.id !== 'string' || !agent.id || typeof agent.name !== 'string') {
     throw new AppError('CLOUD_ERROR');
   }
+  const kind = isGroupAgent(agent) ? 'group' : 'chat';
   return { id: agent.id, name: agent.name.startsWith(PREFIX) ? agent.name.slice(PREFIX.length) : agent.name,
-    avatar: parseAvatarDescription(agent.description), group: parseGroupDescription(agent.description),
+    avatar: parseAvatarDescription(agent.description), group: parseGroupDescription(agent.description), kind,
+    ...(kind === 'group' ? { members: groupRosterIds(agent).map(botId => ({ botId, name: null, avatar: null, state: 'unknown' })) } : {}),
     ...(agent.metadata?.qoderbot_welcome_v1 === 'enabled' ? { welcomeEnabled: true } : {}) };
 }
 
 export function isManagedAgent(agent) {
   return object(agent) && typeof agent.name === 'string' && agent.name.startsWith(PREFIX);
+}
+
+export const GROUP_MEMBERS_MAX = 10;
+
+export function isGroupAgent(agent) {
+  return object(agent) && (agent.metadata?.qoderbot_group_v1 === 'enabled' || agent.multiagent?.type === 'coordinator');
+}
+
+export function groupRosterIds(agent) {
+  const entries = agent?.multiagent?.agents;
+  if (!Array.isArray(entries)) return [];
+  return entries.filter(entry => object(entry) && entry.type === 'agent' && typeof entry.id === 'string' && entry.id)
+    .map(entry => entry.id);
+}
+
+export function assertGroupMemberEligible(agent) {
+  if (!isManagedAgent(agent) || agent.archived_at || isGroupAgent(agent)) throw new AppError('GROUP_MEMBER_INVALID');
+}
+
+function normalizeMemberIds(members) {
+  if (!Array.isArray(members) || members.length < 1 || members.length > GROUP_MEMBERS_MAX) {
+    throw new AppError('GROUP_MEMBER_INVALID');
+  }
+  const ids = [];
+  for (const entry of members) {
+    try { validateId(entry); } catch { throw new AppError('GROUP_MEMBER_INVALID'); }
+    if (ids.includes(entry)) throw new AppError('GROUP_MEMBER_INVALID');
+    ids.push(entry);
+  }
+  return ids;
+}
+
+export function validateGroupMembersInput(input) {
+  if (!object(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'members')) {
+    throw new AppError('INVALID_INPUT');
+  }
+  return normalizeMemberIds(input.members);
+}
+
+const GROUP_INPUT_FIELDS = new Set(['name', 'avatar', 'operationId', 'members']);
+
+export function validateGroupBotInput(input) {
+  if (!object(input) || Object.keys(input).some(key => !GROUP_INPUT_FIELDS.has(key))
+    || !Object.hasOwn(input, 'name') || !Object.hasOwn(input, 'operationId') || !Object.hasOwn(input, 'members')) {
+    throw new AppError('INVALID_INPUT');
+  }
+  if (typeof input.name !== 'string' || !input.name.isWellFormed() || /\p{Cc}/u.test(input.name)) throw new AppError('INVALID_INPUT');
+  const name = input.name.trim();
+  if (!name || characterCount(name) > 100) throw new AppError('INVALID_INPUT');
+  const avatar = input.avatar === undefined ? defaultAvatar() : input.avatar;
+  if (!validAvatar(avatar) || Object.keys(avatar).some(key => key !== 'shape' && key !== 'color')) {
+    throw new AppError('INVALID_INPUT');
+  }
+  if (typeof input.operationId !== 'string' || !UUID.test(input.operationId)) throw new AppError('INVALID_INPUT');
+  return { name, avatar: { shape: avatar.shape, color: avatar.color }, operationId: input.operationId,
+    members: normalizeMemberIds(input.members) };
+}
+
+export function buildGroupAgentBody(input, modelConfig, roster) {
+  if (!object(modelConfig) || typeof modelConfig.id !== 'string' || !modelConfig.id
+    || !Number.isSafeInteger(modelConfig.context_window) || modelConfig.context_window <= 0) {
+    throw new AppError('MODEL_UNAVAILABLE');
+  }
+  if (!Array.isArray(roster) || roster.length !== input.members.length
+    || roster.some((entry, index) => !object(entry) || entry.botId !== input.members[index]
+      || typeof entry.name !== 'string' || !entry.name)) throw new AppError('INVALID_INPUT');
+  return { name: PREFIX + input.name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
+    system: buildGroupSystemPrompt(roster),
+    description: JSON.stringify({ ...input.avatar, group: null }),
+    tools: [{ type: 'agent_toolset_20260401' }],
+    multiagent: { type: 'coordinator', agents: input.members.map(id => ({ type: 'agent', id })) },
+    metadata: { qoderbot_group_v1: 'enabled' } };
 }
 
 function normalizeInput(input, requireOperationId) {

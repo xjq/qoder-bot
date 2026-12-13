@@ -11,6 +11,7 @@ const unknownCode = (operation) => ({
   createDeployment: 'CREATE_OUTCOME_UNKNOWN', updateDeployment: 'UPDATE_OUTCOME_UNKNOWN',
   pauseDeployment: 'UPDATE_OUTCOME_UNKNOWN', unpauseDeployment: 'UPDATE_OUTCOME_UNKNOWN',
   archiveDeployment: 'DELETE_OUTCOME_UNKNOWN', createSkill: 'SKILL_CREATE_OUTCOME_UNKNOWN',
+  createGroupAgent: 'CREATE_OUTCOME_UNKNOWN', updateAgentMultiagent: 'UPDATE_OUTCOME_UNKNOWN',
   createMemoryStore: 'MEMORY_STORE_CREATE_UNKNOWN',
 })[operation];
 
@@ -32,6 +33,11 @@ function httpError(response, operation, resource) {
   const status = response.status;
   if (status === 401) return new AppError('PAT_INVALID');
   if (status === 403) return new AppError('CLOUD_FORBIDDEN');
+  // C001 real-cloud evidence: referencing a missing/archived member in a multiagent
+  // create/update returns 404 not_found_error (official docs wrongly say 400).
+  if (status === 404 && (operation === 'createGroupAgent' || operation === 'updateAgentMultiagent')) {
+    return new AppError('GROUP_MEMBER_INVALID');
+  }
   if (status === 404) return new AppError(resource === 'agent' ? 'BOT_NOT_FOUND'
     : resource === 'session' ? 'SESSION_NOT_FOUND' : resource === 'deployment' ? 'ROUTINE_NOT_FOUND'
       : resource === 'file' || resource === 'skill' || resource === 'memory_store' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
@@ -40,7 +46,7 @@ function httpError(response, operation, resource) {
   // A skill package over the upstream size limit is a definite rejection, not an unknown outcome.
   if (status === 413 && operation === 'createSkill') return new AppError('INVALID_INPUT');
   if (status === 409) return new AppError(operation === 'sendMessage' ? 'SESSION_BUSY'
-    : operation === 'updateAgent' ? 'BOT_UPDATE_CONFLICT'
+    : operation === 'updateAgent' || operation === 'updateAgentMultiagent' ? 'BOT_UPDATE_CONFLICT'
       : operation === 'archiveAgent' ? 'BOT_BUSY'
         : ['updateDeployment', 'pauseDeployment', 'unpauseDeployment'].includes(operation) ? 'UPDATE_OUTCOME_UNKNOWN'
           : operation === 'archiveDeployment' ? 'DELETE_OUTCOME_UNKNOWN'
@@ -126,11 +132,15 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     createEnvironment: (input) => request('/environments', { operation: 'createEnvironment', resource: 'environment', method: 'POST', input }),
     listAgents: async (page) => request('/agents' + pagination(page), { resource: 'agent' }),
     createAgent: (input, { operationId } = {}) => request('/agents', { operation: 'createAgent', resource: 'agent', method: 'POST', input, operationId }),
+    createGroupAgent: (input, { operationId } = {}) => request('/agents', { operation: 'createGroupAgent', resource: 'agent', method: 'POST', input, operationId }),
     getAgent: async (id) => request('/agents/' + segment(id), { resource: 'agent' }),
     updateAgentDescription: async (id, description, version) => request('/agents/' + segment(id),
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { description, version } }),
     updateAgentName: async (id, fields, version) => request('/agents/' + segment(id),
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { ...fields, version } }),
+    // Partial update: only {multiagent, system, version}; description/tools/skills/metadata stay untouched.
+    updateAgentMultiagent: async (id, fields, version) => request('/agents/' + segment(id),
+      { operation: 'updateAgentMultiagent', resource: 'agent', method: 'POST', input: { ...fields, version } }),
     archiveAgent: async (id) => request('/agents/' + segment(id) + '/archive', { operation: 'archiveAgent', resource: 'agent', method: 'POST' }),
     listSessions: async (agentId, page, { includeArchived = false } = {}) => {
       if (typeof agentId !== 'string' || !agentId) throw new AppError('INVALID_INPUT');

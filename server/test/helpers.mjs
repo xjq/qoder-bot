@@ -153,6 +153,19 @@ export function mockCloud() {
   };
   const frameId = event => event.type === 'event_start' ? event.event.id
     : event.type === 'event_delta' ? event.event_id : event.id;
+  // C001 real-cloud semantics: coordinator roster requires the toolset (400) and
+  // references to missing/archived agents fail with 404 not_found_error.
+  const multiagentError = (multiagent, tools) => {
+    if (!multiagent || typeof multiagent !== 'object' || multiagent.type !== 'coordinator'
+      || !Array.isArray(multiagent.agents) || !multiagent.agents.length
+      || multiagent.agents.some(entry => !entry || entry.type !== 'agent' || typeof entry.id !== 'string' || !entry.id)) return error(400);
+    if (!Array.isArray(tools) || !tools.some(tool => tool?.type === 'agent_toolset_20260401')) return error(400);
+    for (const entry of multiagent.agents) {
+      const member = state.agents.find(item => item.id === entry.id);
+      if (!member || member.archived_at) return error(404);
+    }
+    return null;
+  };
   const encodeFrame = event => new TextEncoder().encode(`${frameId(event) ? `id: ${frameId(event)}\n` : ''}event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
   function emit(sessionId, event, { persist = true } = {}) {
     const incremental = ['event_start', 'event_delta'].includes(event.type);
@@ -198,6 +211,10 @@ export function mockCloud() {
     if (path === '/agents' && method === 'GET') return page(state.agents.filter(agent => !agent.archived_at), url);
     if (path === '/agents' && method === 'POST') {
       if (Object.values(body.metadata ?? {}).some(value => typeof value !== 'string' || [...value].length > 512)) return error(400);
+      if (Object.hasOwn(body, 'multiagent')) {
+        const problem = multiagentError(body.multiagent, body.tools);
+        if (problem) return problem;
+      }
       const key = `${headers.get('authorization')}:${headers.get('idempotency-key')}`;
       if (state.idempotency.has(key)) return json(state.idempotency.get(key));
       const agent = cloudAgent(`agent_${state.agents.length + 1}`, body);
@@ -210,17 +227,21 @@ export function mockCloud() {
       if (method === 'GET' && !agentMatch[2]) return json(agent);
       if (method === 'POST' && !agentMatch[2]) {
         if (agent.archived_at || body?.version !== agent.version) return error(409);
-        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'metadata', 'version'].includes(key))
+        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'metadata', 'version'].includes(key))
           || Object.hasOwn(body, 'description') && (typeof body.description !== 'string' || [...body.description].length > 2048)
           || Object.hasOwn(body, 'name') && (typeof body.name !== 'string' || !body.name || [...body.name].length > 256)
           || Object.hasOwn(body, 'system') && (typeof body.system !== 'string' || [...body.system].length > 100000)
           || Object.hasOwn(body, 'tools') && !Array.isArray(body.tools)
           || Object.hasOwn(body, 'metadata') && (!body.metadata || typeof body.metadata !== 'object' || Array.isArray(body.metadata)
             || Object.values(body.metadata).some(value => typeof value !== 'string' || [...value].length > 512))) return error(400);
+        if (Object.hasOwn(body, 'multiagent')) {
+          const problem = multiagentError(body.multiagent, body.tools ?? agent.tools);
+          if (problem) return problem;
+        }
         if (Object.hasOwn(body, 'skills') && (!Array.isArray(body.skills)
           || body.skills.some(entry => !entry || entry.type !== 'custom' || typeof entry.skill_id !== 'string'
             || !state.skills.some(skill => skill.id === entry.skill_id)))) return error(400);
-        for (const key of ['description', 'name', 'system', 'tools', 'skills']) if (Object.hasOwn(body, key)) agent[key] = body[key];
+        for (const key of ['description', 'name', 'system', 'tools', 'skills', 'multiagent']) if (Object.hasOwn(body, key)) agent[key] = body[key];
         // Probe 2026-12-13 (Issue #66): upstream merges metadata per key and keeps existing keys.
         if (Object.hasOwn(body, 'metadata')) agent.metadata = { ...agent.metadata, ...body.metadata };
         agent.version++;
