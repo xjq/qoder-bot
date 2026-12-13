@@ -6,7 +6,7 @@
 - 跨平台边界见[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)。移动客户端以 Expo 应用入口和 App 内业务层直连 QCA，不依赖服务器版或电脑。
 - 业务核心见[共享业务核心](./core.md)；移动不走 HTTP/SSE 契约，HTTP 契约只覆盖服务器版，见[接口契约](./api-contract.md)。
 - [mobile/package.json](../mobile/package.json) 标明 Expo/React Native 受控视觉组件。参考资产使用约束与生成产物纪律见 [AGENTS.md](../AGENTS.md#开发规范)。
-- Android 客户端已接入业务层（合成测试、类型检查与 Release APK 构建通过，Android 16 真机安装及启动闪退修复已核对，完整交互和真实云未验）；iOS 共享移动表现层与业务层但尚未单独实施或验收。
+- Android 客户端已接入业务层（合成测试、类型检查与 Release APK 构建通过，Android 16 真机安装及启动闪退修复已核对，完整交互和真实云未验）；iOS 共享移动表现层与业务层，工程链路配置切片已合入（Issue #24/PR #47：`app.json` iOS 段与 `ios`/`prebuild:ios`/`export:ios` 脚本，Linux prebuild/export 预检通过，见[切片交付记录](./features/2026-12-13-issue24-ios-app-link-slice.md)），原生构建、签名与真机验收未执行（待 D501–D503）。
 
 ## 2. 应用入口与原生适配
 
@@ -33,6 +33,7 @@
 
 - 业务层：[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[credentials.test.ts](../mobile/src/test/credentials.test.ts)、[sha256.test.ts](../mobile/src/test/sha256.test.ts)。
 - 聊天与界面：[chat-reducer.test.ts](../mobile/src/test/chat-reducer.test.ts)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[ui.test.tsx](../mobile/src/test/ui.test.tsx)、[app-startup.test.tsx](../mobile/src/test/app-startup.test.tsx)。
+- 工程配置契约：[ios-app-config.test.ts](../mobile/src/test/ios-app-config.test.ts)（iOS 身份/iPhone-only/portrait、iOS 脚本与 Android 脚本不变、无额外 iOS 权限面）。
 
 验证命令见 [AGENTS.md：命令与运行边界](../AGENTS.md#命令与运行边界)；移动依赖不支持 Node 25。合成测试、类型检查与 APK 构建不能替代原生平台验收。
 
@@ -44,6 +45,7 @@
 |---|---|---|
 | V3 移动客户端 | 2026-12-01 Android 功能分支新增 Expo 入口、App 内业务层、原生适配与完整首版界面；127 项移动测试、类型检查与 Release APK 构建通过（debug keystore 签名，未安装），入口见 [App.tsx](../mobile/App.tsx)、[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx) | 本机已安装 JDK 17/Android SDK 并构建 Release APK（`mobile/build/android/QoderBot-0.1.0-release.apk`，SHA-256 `a310988e…`），但未安装到设备、未访问真实云；前台增量/取消、网络切换、后台与杀进程恢复、SecureStore/SQLite 真机生命周期、iOS 全部链路未验。APK 构建成功不替代原生验收 |
 | Android 16 真机 | 2026-12-02 已在 Android 16 手机覆盖安装并核对启动闪退修复 | 可见界面交互和真实云未验；启动通过不等于完整交互验收 |
+| iOS 配置切片 | 2026-12-13 Issue #24/PR #47（merge `5b7672d`）合入工程链路配置切片：`app.json` iOS 段（`com.qoderbot.mobile`、iPhone-only）、三个 iOS 脚本与配置契约单测；Linux `prebuild:ios` 工程生成核对 + `export:ios` JS 打包预检 + 移动全量 295/295 与 typecheck 通过，见[切片交付记录](./features/2026-12-13-issue24-ios-app-link-slice.md) | iOS 原生编译、模拟器取证（D501）、真机签名安装（D502）、真机完整业务验收（D503 及超出其范围的 Issue #24 清单项）、Keychain/SQLite 真机生命周期与独立可用性未验；prebuild/export 预检不替代原生验收，产物路径/哈希/验收记录回填待原生验收产出后执行 |
 
 ### 待补证据的定位
 

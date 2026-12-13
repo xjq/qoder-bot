@@ -27,7 +27,7 @@
 | Windows | 功能分支使用 Electron 内可信业务、固定 IPC 和只提供静态资源的服务；已构建目录包，普通目录同字节包的可见 GUI 启动通过 | Electron 界面经受限 IPC 访问 App 内受信任业务层，由其访问 QCA | 应用 `userData/client-v1/cache/pats` 下的 SQLite |
 | macOS | 共用桌面源码已改为 IPC；未构建或运行 macOS，不能使用 Windows 证据替代 | 与 Windows 共用逻辑，独立适配运行时、凭据与签名 | 目标为应用私有数据目录；平台行为未验收 |
 | Android | 已有 Expo 入口、App 内业务层与原生适配；130 项测试、类型检查和 Release APK 构建通过，Android 16 真机覆盖安装与启动闪退修复已核对；完整界面与云聊天未验 | 原生界面调用 App 内业务层，经原生网络访问 QCA | App 私有数据目录中的 SQLite（`expo-sqlite`，PAT 命名空间） |
-| iOS | 与 Android 共用移动表现层和业务层源码，尚无独立应用链路或验收 | 同一移动业务层，独立适配 iOS 生命周期、凭据、签名 | App 私有数据目录中的 SQLite |
+| iOS | 与 Android 共用移动表现层和业务层源码；工程链路配置切片已合入（Issue #24/PR #47，见[切片交付记录](./2026-12-13-issue24-ios-app-link-slice.md)），原生构建与真机验收未执行 | 同一移动业务层，独立适配 iOS 生命周期、凭据、签名 | App 私有数据目录中的 SQLite |
 
 服务器版依赖与装配见[server/package.json](../../server/package.json)、[app.mjs](../../server/app.mjs)和[共用 runtime](../../server/runtime.mjs)；桌面启动见[main.mjs](../../desktop/src/main.mjs)、[桌面 runtime](../../desktop/src/runtime.mjs)及[IPC](../../desktop/src/ipc.mjs)；移动现状见[mobile/package.json](../../mobile/package.json)。源码接入不等于各平台完成验收。
 
