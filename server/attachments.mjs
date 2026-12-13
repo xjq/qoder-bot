@@ -1,4 +1,6 @@
 import { AppError } from './errors.mjs';
+import { validateId } from './validation.mjs';
+import { GROUP_MEMBERS_MAX } from './bot-format.mjs';
 
 export const IMAGE_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 export const IMAGE_MAX = 7.5 * 1024 * 1024;
@@ -41,7 +43,19 @@ export function validateAndBuild(parsed) {
     if (!EXTENSIONS.has(ext) && !EXTENSIONLESS.has(base)) throw new AppError('FILE_TYPE_UNSUPPORTED');
     return { buffer: file.buffer, filename: cleanName(file.filename), mimeType: file.mimeType };
   });
-  return { text, images, files };
+  // C023: optional group mention botIds, deduped preserving order; roster/kind checks live in
+  // session-service where the authoritative session snapshot is available.
+  let mentions = null;
+  if (parsed.mentions !== undefined && parsed.mentions !== null) {
+    if (!Array.isArray(parsed.mentions) || parsed.mentions.length > GROUP_MEMBERS_MAX) throw new AppError('INVALID_INPUT');
+    const ids = [];
+    for (const entry of parsed.mentions) {
+      try { validateId(entry); } catch { throw new AppError('INVALID_INPUT'); }
+      if (!ids.includes(entry)) ids.push(entry);
+    }
+    mentions = ids;
+  }
+  return { text, images, files, mentions };
 }
 
 export const fileNote = (filename, mountPath) => `\n\n[附件] ${cleanName(filename)} 已挂载到 ${mountPath}`;

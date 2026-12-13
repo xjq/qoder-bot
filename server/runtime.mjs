@@ -214,8 +214,8 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
       const result = await sessionService.getTimeline(ctx, botId, validatePage(page));
       return { ...result, items: result.items.map(message => ({ ...message, images: message.images.map(image => ({ ...image, data: null })) })) };
     },
-    sendMessage: async (ctx, { sessionId, text, images, files }) => {
-      const result = await sessionService.sendMessage(ctx, sessionId, { text, ...attachmentParts(images, files) });
+    sendMessage: async (ctx, { sessionId, text, images, files, mentions }) => {
+      const result = await sessionService.sendMessage(ctx, sessionId, { text, mentions, ...attachmentParts(images, files) });
       return { ...result, userMessage: { ...result.userMessage, images: result.userMessage.images.map(image => ({ ...image, data: null })) } };
     },
     cancelSession: async (ctx, { sessionId }) => (await sessionService.cancelSession(ctx, sessionId)).data,
@@ -236,7 +236,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     createGroupBot: ['name', 'avatar', 'operationId', 'members'],
     getGroupMembers: ['botId'], updateGroupMembers: ['botId', 'members'], checkGroupMembers: ['botId', 'members'],
     moveBot: ['botId', 'group'], checkBotGroup: ['botId', 'group'], archiveBot: ['botId'], findSession: ['botId'], startSession: ['botId'],
-    getSession: ['sessionId'], getHistory: ['sessionId', 'page'], getTimeline: ['botId', 'page'], sendMessage: ['sessionId', 'text', 'images', 'files'], cancelSession: ['sessionId'], ensureEnvironment: [],
+    getSession: ['sessionId'], getHistory: ['sessionId', 'page'], getTimeline: ['botId', 'page'], sendMessage: ['sessionId', 'text', 'images', 'files', 'mentions'], cancelSession: ['sessionId'], ensureEnvironment: [],
     listRoutines: ['botId', 'page'], getRoutine: ['botId', 'routineId'],
     updateRoutine: ['botId', 'routineId', 'content', 'cron', 'timezone'],
     pauseRoutine: ['botId', 'routineId'], resumeRoutine: ['botId', 'routineId'], archiveRoutine: ['botId', 'routineId'],

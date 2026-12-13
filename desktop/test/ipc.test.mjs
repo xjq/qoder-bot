@@ -308,7 +308,7 @@ test('normalized terminated status and opaque full message IDs remain intact', a
   await f.subscribe(undefined, { subscriptionId }); await pause(); const s = f.subscriptions[0];
   const frames = [
     { event: { type: 'session.status', sessionId: 'session-one', status: 'unavailable', archived: false }, frameId: 'full/event?cursor=1' },
-    { event: { type: 'message.complete', sessionId: 'session-one', message: { id: 'full/event?cursor=2', sessionId: 'session-one', role: 'assistant', text: 'answer', images: [], createdAt: null } }, frameId: 'full/event?cursor=2' },
+    { event: { type: 'message.complete', sessionId: 'session-one', message: { id: 'full/event?cursor=2', sessionId: 'session-one', role: 'assistant', text: 'answer', images: [], createdAt: null, speaker: null } }, frameId: 'full/event?cursor=2' },
   ];
   for (const frame of frames) {
     const pending = s.onEvent(frame); await pause();

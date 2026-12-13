@@ -154,6 +154,9 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     getSession: async (id) => request('/sessions/' + segment(id), { resource: 'session' }),
     listEvents: async (sessionId, page) => request('/sessions/' + segment(sessionId) + '/events' + pagination(page, { order: 'desc' }),
       { resource: 'session' }),
+    // C023: read-only thread roster for authoritative speaker attribution (C001 superset tolerated).
+    listSessionThreads: async (sessionId, page) => request('/sessions/' + segment(sessionId) + '/threads' + pagination(page),
+      { resource: 'session' }),
     uploadFile: async (buffer, filename, mimeType) => {
       const form = new FormData();
       form.append('file', new Blob([buffer], { type: mimeType }), filename);

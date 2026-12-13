@@ -87,8 +87,8 @@ test('history keeps url-source image messages as placeholders, filters unknown e
     const result = await api(origin, '/api/sessions/sess_demo/messages', { revision });
     assert.equal(result.status, 200);
     assert.deepEqual(result.data.items, [
-      { id: 'evt_visible', sessionId: 'sess_demo', role: 'user', text: 'visible', images: [], createdAt: null },
-      { id: 'evt_image', sessionId: 'sess_demo', role: 'user', text: '', images: [{ mediaType: null, sizeBytes: null, data: null }], createdAt: null },
+      { id: 'evt_visible', sessionId: 'sess_demo', role: 'user', text: 'visible', images: [], createdAt: null, speaker: null },
+      { id: 'evt_image', sessionId: 'sess_demo', role: 'user', text: '', images: [{ mediaType: null, sizeBytes: null, data: null }], createdAt: null, speaker: null },
     ]);
     assert.equal(result.data.latestEventId, 'evt_unknown_latest');
     assert.equal(JSON.stringify(result.data).includes('TEST ONLY'), false);
@@ -122,7 +122,7 @@ test('history transient fallback stays scoped and permission failures never use 
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
     const fresh = await api(origin, '/api/sessions/sess_demo/messages', { revision });
-    assert.deepEqual(fresh.data.items, [{ id: 'evt_safe', sessionId: 'sess_demo', role: 'assistant', text: 'visible', images: [], createdAt: null }]);
+    assert.deepEqual(fresh.data.items, [{ id: 'evt_safe', sessionId: 'sess_demo', role: 'assistant', text: 'visible', images: [], createdAt: null, speaker: null }]);
     cloud.hooks.set('GET /sessions/sess_demo/events', () => cloud.error(503));
     const cached = await api(origin, '/api/sessions/sess_demo/messages', { revision });
     assert.equal(cached.status, 200); assert.equal(cached.data.cache.source, 'cache'); assert.equal(cached.data.cache.stale, true);

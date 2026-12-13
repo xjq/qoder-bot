@@ -84,6 +84,9 @@ export function openPatCache({ pat }: { cacheDir?: string; pat?: string } = {}) 
     if (Array.isArray(value)) return value.map(filterPage).filter((item) => item !== HIDDEN);
     if (!object(value)) return value;
     const record = value as Record<string, unknown>;
+    // C023: speaker attribution is opaque metadata; archived members' messages stay visible.
+    const keys = Object.keys(record);
+    if (keys.length === 4 && keys.every(key => ['botId', 'name', 'avatar', 'archived'].includes(key))) return value;
     if ((typeof record.botId === 'string' && archived(record.botId))
       || (typeof record.id === 'string' && object(record.avatar) && archived(record.id))
       || (typeof record.id === 'string' && typeof record.botId === 'string'

@@ -228,7 +228,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
             recoveryAnchor: Object.values(anchors)[0] ?? null,
             messages: upsert(state.messages, {
               id: messageId, sessionId: event.sessionId, role: 'assistant', text,
-              images: [], createdAt: null, streaming: true,
+              images: [], createdAt: null, speaker: null, streaming: true,
             }),
             turnPending: true,
           };

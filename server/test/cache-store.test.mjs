@@ -10,7 +10,7 @@ import { AppError } from '../errors.mjs';
 
 const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null, kind: 'chat' };
 const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false, createdAt: null };
-const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null };
+const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null, speaker: null };
 const syncedAt = '2026-05-18T15:27:11.187Z';
 const secret = 'TEST-ONLY-PAT-MUST-NEVER-REACH-SQLITE';
 async function withCache(fn) {
@@ -380,5 +380,27 @@ test('session createdAt keeps valid ISO strings and repairs missing or malformed
     }
     cache.savePage('session-created', { session: { ...session, createdAt } });
     assert.equal(cache.readPage('session-created').session.createdAt, createdAt);
+  });
+});
+
+test('C023 message speaker projects, reads legacy rows as null and archived speakers never hide pages', async () => {
+  await withCache(async (cache) => {
+    const groupBot = { id: 'agent_group', name: '研发群', avatar: { shape: 'star', color: 'blue' }, group: null, kind: 'group', members: [] };
+    const groupSession = { id: 'sess_g', botId: 'agent_group', environmentId: 'env_demo', status: 'idle', archived: false, createdAt: null };
+    cache.applyMetadata([groupBot], [groupSession], syncedAt);
+    const speaker = { botId: 'agent_alice', name: 'alice', avatar: { shape: 'star', color: 'blue' }, archived: true };
+    cache.upsertMessages('sess_g', [
+      { id: 'evt_a', sessionId: 'sess_g', role: 'assistant', text: '归档成员发言', images: [], createdAt: null, speaker },
+      { id: 'evt_legacy', sessionId: 'sess_g', role: 'user', text: '旧行', images: [], createdAt: null },
+    ]);
+    const messages = cache.listMessages('sess_g');
+    assert.deepEqual(messages.find(m => m.id === 'evt_a').speaker, speaker);
+    assert.equal(messages.find(m => m.id === 'evt_legacy').speaker, null);
+    cache.markBotArchived('agent_alice', '2026-02-01T00:00:00Z');
+    cache.savePage('group-page', { items: [{ ...messages.find(m => m.id === 'evt_a') }], nextPage: null });
+    const page = cache.readPage('group-page');
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0].speaker.archived, true);
+    assert.throws(() => cache.upsertMessages('sess_g', [{ id: 'bad', sessionId: 'sess_g', role: 'assistant', text: 'x', speaker: { botId: 'a', name: 'n', avatar: null, archived: 'no' } }]), { code: 'CACHE_ERROR' });
   });
 });

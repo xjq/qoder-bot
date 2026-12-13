@@ -14,8 +14,8 @@ function fixture({ frames = [], pages = [[]], cursor = null, warning = false } =
     cache: { upsertMessages() { if (warning) throw new AppError('CACHE_ERROR'); } }, cacheWarning() {} };
   const client = { async openStream() { calls.push('stream'); return { status: 200, headers: new Headers({ 'content-type': 'text/event-stream' }), body: { getReader: () => reader } }; },
     async listEvents() { calls.push('history'); const data = pages[pageIndex++]; return { data, has_more: pageIndex < pages.length, next_page: pageIndex < pages.length ? `page${pageIndex}` : null }; } };
-  const botService = { async assertLive() {}, registerBotStream() { return () => calls.push('release'); } };
-  const sessionService = { async getSessionState() { calls.push('session'); return { session: { ...session } }; } };
+  const botService = { async assertLive() { return { id: 'bot', kind: 'chat' }; }, registerBotStream() { return () => calls.push('release'); } };
+  const sessionService = { async getSessionState() { calls.push('session'); return { session: { ...session } }; }, isCanceling() { return false; } };
   const run = (options = {}) => runSessionStream(client, 'session', cursor, { context, botService, sessionService,
     onEvent: frame => { output.push(frame); }, onHeartbeat() {}, ...options });
   return { run, controller, context, session, client, calls, output, reader, stats: () => ({ canceled, unlocked, reads }) };

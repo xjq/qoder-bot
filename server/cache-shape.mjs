@@ -48,6 +48,19 @@ export function projectSession(value) {
     createdAt: typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt)) ? value.createdAt : null,
     ...(welcome ? { welcome: { status: welcome.status, messageId: welcome.messageId } } : {}) };
 }
+// C023: nullable authoritative speaker; legacy rows without it read null (no forced rebuild).
+function projectSpeaker(value) {
+  if (value === null || value === undefined) return null;
+  if (!object(value) || Object.keys(value).some(key => !['botId', 'name', 'avatar', 'archived'].includes(key))
+    || (value.botId !== null && (typeof value.botId !== 'string' || !value.botId))
+    || typeof value.name !== 'string' || typeof value.archived !== 'boolean') throw new AppError('CACHE_ERROR');
+  const avatar = value.avatar;
+  if (avatar !== null && (!object(avatar) || !SHAPES.includes(avatar.shape) || !COLORS.includes(avatar.color))) {
+    throw new AppError('CACHE_ERROR');
+  }
+  return { botId: value.botId, name: value.name,
+    avatar: avatar === null ? null : { shape: avatar.shape, color: avatar.color }, archived: value.archived };
+}
 export function projectMessage(value) {
   if (!object(value) || !['user', 'assistant'].includes(value.role) || typeof value.text !== 'string') {
     throw new AppError('CACHE_ERROR');
@@ -58,7 +71,8 @@ export function projectMessage(value) {
       sizeBytes: Number.isSafeInteger(image?.sizeBytes) ? image.sizeBytes : null,
       data: null,
     })) : [],
-    createdAt: typeof value.createdAt === 'string' ? value.createdAt : null };
+    createdAt: typeof value.createdAt === 'string' ? value.createdAt : null,
+    speaker: projectSpeaker(value.speaker) };
 }
 function nullableString(value) {
   if (value !== null && typeof value !== 'string') throw new AppError('CACHE_ERROR');

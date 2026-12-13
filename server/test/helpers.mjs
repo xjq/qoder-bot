@@ -70,8 +70,8 @@ export function buildMultipart(parts) {
   const chunks = [];
   for (const part of parts) {
     chunks.push(Buffer.from(`--${boundary}\r\n`));
-    if (part.field === 'text') {
-      chunks.push(Buffer.from(`Content-Disposition: form-data; name="text"\r\n\r\n${part.value}\r\n`));
+    if (part.value !== undefined) {
+      chunks.push(Buffer.from(`Content-Disposition: form-data; name="${part.field}"\r\n\r\n${part.value}\r\n`));
     } else {
       chunks.push(Buffer.from(`Content-Disposition: form-data; name="${part.field}"; filename="${part.filename}"\r\nContent-Type: ${part.type}\r\n\r\n`));
       chunks.push(part.buffer, Buffer.from('\r\n'));
@@ -118,6 +118,14 @@ export function cloudSession(id = 'sess_demo', botId = 'agent_demo', overrides =
   };
 }
 
+// C023: QCA session thread object (C001 superset: role/agent_name/stats/usage + agent snapshot).
+export function cloudThread(id, agentId, name, overrides = {}) {
+  return { id, type: 'session_thread', role: 'child', parent_thread_id: null,
+    agent: { id: agentId, type: 'agent', name, version: 1 }, agent_name: name,
+    status: 'idle', archived_at: null, created_at: '2026-01-02T00:00:00Z',
+    stats: { active_seconds: 0, duration_seconds: 0, startup_seconds: 0 }, usage: { total_credits: 0 }, ...overrides };
+}
+
 export function cloudDeployment(id = 'dep_demo', botId = 'agent_demo', overrides = {}) {
   const { text = 'TEST ONLY routine content', ...rest } = overrides;
   return {
@@ -134,7 +142,7 @@ export function cloudDeployment(id = 'dep_demo', botId = 'agent_demo', overrides
 
 export function mockCloud() {
   const state = {
-    agents: [cloudAgent()], sessions: [cloudSession()], events: new Map([['sess_demo', []]]),
+    agents: [cloudAgent()], sessions: [cloudSession()], events: new Map([['sess_demo', []]]), threads: new Map(),
     environments: [{ id: 'env_default', type: 'environment', name: 'qoder-bot-env', config: { type: 'cloud' }, archived_at: null, created_at: '2026-01-01T00:00:00Z' }],
     models: [{ id: 'auto', type: 'model', display_name: 'Auto', is_enabled: true, max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] }],
     calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0, metadataSequence: 0,
@@ -267,6 +275,12 @@ export function mockCloud() {
       }));
       const session = cloudSession(`sess_${state.sessions.length + 1}`, body.agent, { agent: structuredClone(agent), environment_id: body.environment_id, metadata: structuredClone(body.metadata ?? {}), resources });
       state.sessions.push(session); state.events.set(session.id, []); return json(session);
+    }
+    const threadsMatch = path.match(/^\/sessions\/([^/]+)\/threads$/);
+    if (threadsMatch && method === 'GET') {
+      const id = decodeURIComponent(threadsMatch[1]);
+      if (!state.sessions.some(item => item.id === id)) return error(404);
+      return page(state.threads.get(id) ?? [], url);
     }
     const sessionMatch = path.match(/^\/sessions\/([^/]+)(\/events\/stream|\/events|\/cancel)?$/);
     if (sessionMatch) {
