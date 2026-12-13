@@ -249,6 +249,7 @@ qoder-bot/
 | macOS 桌面端平台无关切片 | Issue #25 切片已交付并合入 master（PR #44）：mac 原生菜单、更新通道放开、universal zip 发布资产段（未签名）；mac 真机构建/GUI/签名公证待 D301–D303 | [2026-12-12-issue25-macos-platform-independent-slice.md](docs/features/2026-12-12-issue25-macos-platform-independent-slice.md) |
 | Release 流水线 Android 资产段 | D002 已交付并合入 master（#28/PR #32）：正式签名 APK + android-update.json 冻结清单 + 验签/指纹/递增门禁；v0.1.2 真实 CI 运行取证通过并归档，D407 真机全链路验收待补 | [2026-12-12-D002-release-android-assets.md](docs/features/2026-12-12-D002-release-android-assets.md) |
 | Windows 自动更新实施切片 | D204 里程碑 B 代码与本地/dev 矩阵已合入并随 v0.1.1/v0.1.2 发布（#10/PR #16）：electron-updater@6.8.10、受控 IPC、重定向白名单与双重确认；真实源升级与隔离安装验收待 Windows 真机执行（D204 plan 保留跟踪） | [2026-12-12-D204-windows-auto-update-slice.md](docs/features/2026-12-12-D204-windows-auto-update-slice.md) |
+| Web 安全基础 Markdown 呈现 | U121 已交付并合入 master（#45/PR #50）：assistant 受控基础 Markdown（零依赖白名单 AST，超预算/异常降级纯文本）、user 保持纯文本，政策三处同步修订、契约 v13 不变；Web 真实浏览器 QA 22/22 通过，桌面/移动原生验收待 U122–U125，test:reference 与真实云联调未验 | [2026-12-13-U121-markdown-basic-web.md](docs/features/2026-12-13-U121-markdown-basic-web.md) |
 
 ## 参考依据
 

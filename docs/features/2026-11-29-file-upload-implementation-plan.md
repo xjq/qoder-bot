@@ -19,7 +19,7 @@
 - 只在 worktree `C:/Users/xjq/src/qoder-bot-file-upload`（分支 `feat/file-upload`）内工作；不碰 master 工作区。
 - Node 命令前置：`eval "$(fnm env --shell bash)" && fnm use 24.22.3`，确认 `node --version` 为 v24.22.3（≥24.15）。
 - 各模块独立安装依赖：本计划只给 server 新增 busboy；不假定根级 workspace。
-- UI 只访问本地 BFF；不直接调 QCA、不导入后端模块。消息纯文本安全渲染 + 受控 `<img>`（白名单 mediaType 的 data: URL）；绝不渲染 SVG/HTML/CSS/URL 内容。
+- UI 只访问本地 BFF；不直接调 QCA、不导入后端模块。消息纯文本安全渲染 + 受控 `<img>`（白名单 mediaType 的 data: URL）；绝不渲染 SVG/HTML/CSS/URL 内容。（2026-12-13 注：此为本计划交付时点的历史约束；assistant 呈现已由 U121 修订为受控基础 Markdown，见 [U121 归档](2026-12-13-U121-markdown-basic-web.md)，不执行 HTML/SVG/外链的边界不变。）
 - 不记录 PAT、Authorization、文件内容、请求正文或原始云异常。
 - **仅在用户明确要求时提交**；每次提交前同步根 CHANGELOG.md（实际日期、主题、变更、验证结果，倒序）。计划中的「检查点」= 运行验证并向用户汇报，不是自动 commit。
 - 视觉冻结：idle 空草稿 composer 卡片（`[data-composer-card]`）与首条助手气泡（`.bt-bubble`）像素零变化；`web/visual/` 基线不可更新；`dsbot-ui/*.css` 冻结不改；新样式只进 `web/src/styles.css` qb-* 区段。附件按钮与 chip 行放在卡片**之外**（上方新行）。
