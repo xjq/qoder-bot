@@ -60,6 +60,8 @@ export interface RoutinePage { items: Routine[]; nextPage: string | null; cache?
 export interface RoutineState { routine: Routine }
 export interface RoutineArchive { routineId: string; archived: true }
 export interface RoutineCheck { status: 'confirmed' | 'unknown'; routine: Routine | null }
+export interface Skill { id: string; name: string }
+export interface SkillCheck { status: 'confirmed' | 'created_unbound' | 'unknown'; skill: Skill | null }
 export interface StreamFrame {
   event: {
     type: string;
@@ -71,6 +73,7 @@ export interface StreamFrame {
     archived?: boolean;
     eventId?: string;
     routine?: Routine | null;
+    skill?: Skill | null;
     error?: ErrorPayload;
   };
   frameId: string | null;

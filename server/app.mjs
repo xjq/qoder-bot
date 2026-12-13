@@ -12,6 +12,7 @@ import { createConfigRouter } from './routes/config.mjs';
 import { createEnvironmentRouter } from './routes/environment.mjs';
 import { createBotsRouter } from './routes/bots.mjs';
 import { createRoutinesRouter } from './routes/routines.mjs';
+import { createSkillsRouter } from './routes/skills.mjs';
 import { createSessionsRouter } from './routes/sessions.mjs';
 
 export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins,
@@ -26,7 +27,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins,
     clientFor: (pat, signal, timeoutMs = 30000) => createQcaClient({ fetchImpl, baseUrl, pat, signal, timeoutMs }),
     randomUUID, hashPrompt: text => createHash('sha256').update(text).digest('hex'),
   });
-  const { configStore, botService, sessionService, routineService } = runtime;
+  const { configStore, botService, sessionService, routineService, skillService } = runtime;
   app.use((req, res, next) => {
     if (['POST', 'DELETE'].includes(req.method) && req.path.toLowerCase().replace(/\/$/, '') === '/api/config') {
       const candidate = runtime.beginConfiguration(req.method);
@@ -53,7 +54,8 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins,
   app.use('/api/environment', createEnvironmentRouter({ business }));
   app.use('/api/bots', createBotsRouter({ business, botService, sessionService, runtime }));
   app.use('/api/bots', createRoutinesRouter({ business, runtime }));
-  app.use('/api/sessions', createSessionsRouter({ business, botService, sessionService, routineService }));
+  app.use('/api/bots', createSkillsRouter({ business, runtime }));
+  app.use('/api/sessions', createSessionsRouter({ business, botService, sessionService, routineService, skillService }));
   app.use((req, res) => res.status(404).json(errorEnvelope(new AppError('INVALID_INPUT'))));
   app.use(async (error, req, res, next) => {
     if (res.headersSent) { res.end(); return; }
@@ -72,6 +74,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins,
   app.locals.botService = botService;
   app.locals.sessionService = sessionService;
   app.locals.routineService = routineService;
+  app.locals.skillService = skillService;
   app.locals.shutdown = runtime.shutdown;
   return app;
 }

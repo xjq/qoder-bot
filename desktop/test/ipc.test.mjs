@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 
 const origin = 'http://127.0.0.1:8088';
 const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage', 'cancelSession', 'ensureEnvironment',
-  'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate',
+  'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
   'getUpdateState', 'checkForUpdates', 'installUpdate'];
 const pause = () => new Promise(resolve => setImmediate(resolve));
 function windowFixture() {
@@ -577,6 +577,44 @@ test('routine.result stream frames pass through only normalized routine fields',
   const sent = f.window.webContents.sent.length;
   await assert.rejects(s.onEvent({ event: { type: 'routine.result', sessionId: 'session-one', eventId: 'evt_tool',
     status: 'created', routine: { ...routine, pat: 'private' }, error: null }, frameId: 'evt_tool' }));
+  assert.equal(f.window.webContents.sent.slice(sent).some(entry => entry.payload.kind === 'frame'), false);
+});
+
+test('checkSkillCreate passes through the shared runtime with an opaque custom-tool operation id', async t => {
+  const f = await setup(t);
+  assert.equal((await f.business('checkSkillCreate', { botId: 'agent_demo', operationId: 'evt_skill_1' })).ok, true);
+  assert.equal(f.calls.at(-1).method, 'checkSkillCreate');
+  assert.deepEqual(f.calls.at(-1).input, { botId: 'agent_demo', operationId: 'evt_skill_1' });
+  assert.equal((await f.business('checkSkillCreate', { botId: 'agent_demo', operationId: 'evt_skill_1', name: 'my-skill' })).ok, true);
+  rejected(await f.business('checkSkillCreate', { botId: 'agent_demo', operationId: 'evt_skill_1', extra: 'x' }));
+  rejected(await f.business('checkSkillCreate', { botId: 'bad id', operationId: 'evt_skill_1' }));
+  rejected(await f.business('checkSkillCreate', { botId: 'agent_demo', operationId: 42 }));
+  rejected(await f.business('checkSkillCreate', { botId: 'agent_demo', operationId: 'evt_skill_1', name: 42 }));
+});
+
+test('skill.result stream frames pass through only normalized skill fields', async t => {
+  const f = await setup(t); const subscriptionId = randomUUID();
+  await f.subscribe(undefined, { subscriptionId }); await pause();
+  const s = f.subscriptions[0];
+  const skill = { id: 'skill_demo', name: 'my-skill' };
+  for (const [status, error] of [['created', null], ['created_unbound', { code: 'BOT_UPDATE_CONFLICT', message: 'Bot 信息已变更或正在更新，请刷新后核对', retryable: false }],
+    ['failed', { code: 'INVALID_INPUT', message: '输入参数无效', retryable: false }], ['unknown', { code: 'SKILL_CREATE_OUTCOME_UNKNOWN', message: 'Skill 创建结果未知，请先核对云端状态', retryable: false }]]) {
+    const pending = s.onEvent({ event: { type: 'skill.result', sessionId: 'session-one', eventId: 'evt_skill',
+      status, skill: status === 'failed' ? null : skill, error }, frameId: 'evt_skill' });
+    await pause();
+    const payload = f.window.webContents.sent.at(-1).payload;
+    assert.equal(payload.kind, 'frame');
+    assert.deepEqual(payload.frame.event, { type: 'skill.result', sessionId: 'session-one', eventId: 'evt_skill',
+      status, skill: status === 'failed' ? null : skill, error });
+    assert.equal(payload.frame.frameId, 'evt_skill');
+    assert.equal((await f.invoke('acknowledge', { subscriptionId, sequence: payload.sequence })).ok, true);
+    await pending;
+  }
+  const sent = f.window.webContents.sent.length;
+  await assert.rejects(s.onEvent({ event: { type: 'skill.result', sessionId: 'session-one', eventId: 'evt_skill',
+    status: 'created', skill: { ...skill, pat: 'private' }, error: null }, frameId: 'evt_skill' }));
+  await assert.rejects(s.onEvent({ event: { type: 'skill.result', sessionId: 'session-one', eventId: 'evt_skill',
+    status: 'bound', skill, error: null }, frameId: 'evt_skill' }));
   assert.equal(f.window.webContents.sent.slice(sent).some(entry => entry.payload.kind === 'frame'), false);
 });
 

@@ -139,6 +139,7 @@ export function mockCloud() {
     models: [{ id: 'auto', type: 'model', display_name: 'Auto', is_enabled: true, max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] }],
     calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0, metadataSequence: 0,
     deployments: [], deploymentSequence: 0,
+    skills: [], skillSequence: 0,
     files: new Map(), fileSeq: 0, resourceSeq: 0,
   };
   const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
@@ -177,7 +178,7 @@ export function mockCloud() {
     const headers = new Headers(init.headers);
     const path = url.pathname.replace('/api/v1/cloud', '');
     const body = init.body instanceof FormData ? undefined : init.body ? JSON.parse(init.body) : undefined;
-    const call = { url: url.toString(), path, method, headers, body, signal: init.signal };
+    const call = { url: url.toString(), path, method, headers, body, form: init.body instanceof FormData ? init.body : undefined, signal: init.signal };
     state.calls.push(call);
     if (!headers.get('authorization')?.startsWith('Bearer ')) return error(401);
     if (headers.get('authorization') === 'Bearer invalid-test-pat') return error(401);
@@ -208,12 +209,15 @@ export function mockCloud() {
       if (method === 'GET' && !agentMatch[2]) return json(agent);
       if (method === 'POST' && !agentMatch[2]) {
         if (agent.archived_at || body?.version !== agent.version) return error(409);
-        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'version'].includes(key))
+        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'version'].includes(key))
           || Object.hasOwn(body, 'description') && (typeof body.description !== 'string' || [...body.description].length > 2048)
           || Object.hasOwn(body, 'name') && (typeof body.name !== 'string' || !body.name || [...body.name].length > 256)
           || Object.hasOwn(body, 'system') && (typeof body.system !== 'string' || [...body.system].length > 100000)
           || Object.hasOwn(body, 'tools') && !Array.isArray(body.tools)) return error(400);
-        for (const key of ['description', 'name', 'system', 'tools']) if (Object.hasOwn(body, key)) agent[key] = body[key];
+        if (Object.hasOwn(body, 'skills') && (!Array.isArray(body.skills)
+          || body.skills.some(entry => !entry || entry.type !== 'custom' || typeof entry.skill_id !== 'string'
+            || !state.skills.some(skill => skill.id === entry.skill_id)))) return error(400);
+        for (const key of ['description', 'name', 'system', 'tools', 'skills']) if (Object.hasOwn(body, key)) agent[key] = body[key];
         agent.version++;
         return json(agent);
       }
@@ -367,6 +371,46 @@ export function mockCloud() {
         return json(deployment);
       }
       return error(404);
+    }
+    if (path === '/skills' && method === 'GET') return page(state.skills, url);
+    if (path === '/skills' && method === 'POST') {
+      const form = init.body;
+      if (!(form instanceof FormData)) return error(400);
+      const files = form.getAll('files');
+      if (!files.length || files.some(file => typeof file === 'string')) return error(400);
+      const parts = [];
+      for (const file of files) {
+        const segments = file.name.split('/');
+        if (segments.length < 2 || !segments[0] || segments.some(segment => !segment || segment === '.' || segment === '..')) return error(400);
+        parts.push({ dir: segments[0], path: file.name, text: await file.text() });
+      }
+      const dirs = new Set(parts.map(part => part.dir));
+      if (dirs.size !== 1) return error(400);
+      const dir = parts[0].dir;
+      const main = parts.find(part => part.path === `${dir}/SKILL.md`);
+      if (!main) return error(400);
+      const frontmatter = main.text.match(/^---\nname: ([^\n]+)\n/);
+      if (!frontmatter || frontmatter[1] !== dir) return error(400);
+      let metadata = {};
+      const rawMetadata = form.get('metadata');
+      if (rawMetadata !== null) {
+        if (typeof rawMetadata !== 'string') return error(400);
+        try { metadata = JSON.parse(rawMetadata); } catch { return error(400); }
+        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)
+          || Object.values(metadata).some(value => typeof value !== 'string' || [...value].length > 512)) return error(400);
+      }
+      const displayTitle = form.get('display_title');
+      const sequence = ++state.skillSequence;
+      const skill = { id: `skill_${sequence}`, type: 'skill', display_title: typeof displayTitle === 'string' && displayTitle ? displayTitle : dir,
+        source: 'custom', latest_version: String(1700000000000000 + sequence), metadata, content: main.text,
+        created_at: '2026-12-13T00:00:00Z', updated_at: '2026-12-13T00:00:00Z' };
+      state.skills.push(skill);
+      return json(skill);
+    }
+    const skillMatch = path.match(/^\/skills\/([^/]+)$/);
+    if (skillMatch && method === 'GET') {
+      const skill = state.skills.find(item => item.id === decodeURIComponent(skillMatch[1]));
+      return skill ? json(skill) : error(404);
     }
     if (path === '/files' && method === 'POST') {
       const form = init.body;

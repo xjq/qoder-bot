@@ -6,7 +6,7 @@ const methods = [
   'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage',
   'cancelSession', 'ensureEnvironment', 'stageAttachment',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine',
-  'archiveRoutine', 'checkRoutine', 'checkRoutineCreate',
+  'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
   'getUpdateState', 'checkForUpdates', 'installUpdate',
 ];
 const bridge = {};

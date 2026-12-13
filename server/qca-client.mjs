@@ -10,7 +10,7 @@ const unknownCode = (operation) => ({
   updateAgent: 'UPDATE_OUTCOME_UNKNOWN', updateSession: 'UPDATE_OUTCOME_UNKNOWN',
   createDeployment: 'CREATE_OUTCOME_UNKNOWN', updateDeployment: 'UPDATE_OUTCOME_UNKNOWN',
   pauseDeployment: 'UPDATE_OUTCOME_UNKNOWN', unpauseDeployment: 'UPDATE_OUTCOME_UNKNOWN',
-  archiveDeployment: 'DELETE_OUTCOME_UNKNOWN',
+  archiveDeployment: 'DELETE_OUTCOME_UNKNOWN', createSkill: 'SKILL_CREATE_OUTCOME_UNKNOWN',
 })[operation];
 
 function segment(value) {
@@ -33,9 +33,11 @@ function httpError(response, operation, resource) {
   if (status === 403) return new AppError('CLOUD_FORBIDDEN');
   if (status === 404) return new AppError(resource === 'agent' ? 'BOT_NOT_FOUND'
     : resource === 'session' ? 'SESSION_NOT_FOUND' : resource === 'deployment' ? 'ROUTINE_NOT_FOUND'
-      : resource === 'file' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
+      : resource === 'file' || resource === 'skill' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
   if (status === 429) return new AppError('CLOUD_RATE_LIMIT', { retryAfter: response.headers?.get('retry-after') });
   if (status === 400) return new AppError('INVALID_INPUT');
+  // A skill package over the upstream size limit is a definite rejection, not an unknown outcome.
+  if (status === 413 && operation === 'createSkill') return new AppError('INVALID_INPUT');
   if (status === 409) return new AppError(operation === 'sendMessage' ? 'SESSION_BUSY'
     : operation === 'updateAgent' ? 'BOT_UPDATE_CONFLICT'
       : operation === 'archiveAgent' ? 'BOT_BUSY'
@@ -172,6 +174,12 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       { operation: 'unpauseDeployment', resource: 'deployment', method: 'POST' }),
     archiveDeployment: (id) => request('/deployments/' + segment(id) + '/archive',
       { operation: 'archiveDeployment', resource: 'deployment', method: 'POST' }),
+    // QCA does not promise create idempotency for skills: no idempotency-key is sent.
+    createSkill: (formData) => request('/skills', { operation: 'createSkill', resource: 'skill', method: 'POST', formData, timeoutMs: 120000 }),
+    listSkills: async (page) => request('/skills' + pagination(page), { resource: 'skill' }),
+    getSkill: async (id) => request('/skills/' + segment(id), { resource: 'skill' }),
+    updateAgentSkills: async (id, skills, version) => request('/agents/' + segment(id),
+      { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { skills, version } }),
     openStream: async (sessionId, cursor) => request('/sessions/' + segment(sessionId) + '/events/stream?'
       + new URLSearchParams({ 'event_deltas[]': 'agent.message' }),
       { resource: 'session', stream: true, cursor }),
