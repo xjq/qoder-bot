@@ -1,6 +1,7 @@
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Id, Message } from '../types';
 import { radius, type, useTheme } from '../ui/tokens';
+import { Markdown } from './Markdown';
 
 export interface MessageListProps {
   messages: readonly Message[];
@@ -15,7 +16,8 @@ export function MessageList({ messages, nextPage, onLoadOlder }: MessageListProp
     ListHeaderComponent={nextPage !== null ? <Pressable accessibilityRole="button" accessibilityLabel="加载更早消息" onPress={() => onLoadOlder(nextPage)} style={styles.older}>
       <Text style={[type.small, { color: p.accent }]}>加载更早消息</Text></Pressable> : undefined}
     renderItem={({ item }) => <View testID={`bubble-${item.id}`} style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant, { backgroundColor: item.role === 'user' ? p.user : p.bubble }]}>
-      <Text selectable style={[type.bubble, { color: item.role === 'user' ? p.userInk : p.ink }]}>{item.text}</Text>
+      {item.role === 'assistant' ? <Markdown text={item.text} />
+        : <Text selectable style={[type.bubble, { color: p.userInk }]}>{item.text}</Text>}
       {item.streaming ? <Text style={[type.caption, { color: item.role === 'user' ? p.userInk : p.ink2 }]}>生成中</Text> : null}
     </View>} />;
 }
