@@ -24,7 +24,7 @@ Issue：[#67](https://github.com/xjq/qoder-bot/issues/67)
     - 触达水位阈值后，在云端异步发起一次 Dream 任务：`inputs` 携带当前快满的 `session_id`（`type: 'sessions'`）及该 Bot 当前绑定的 `memory_store_id`（如有，`type: 'memory_store'`），并按需附带受控整理 `instructions`；
     - 同 Bot / 同 Session 严格防重（同一 Session 在途或已完成 Dream 时不重复发起），后台轮询任务状态直至终态（`completed` / `failed` / `canceled`）；不向用户当前聊天的 Session 发送任何隐藏提示词，不占用快满的上下文窗口，也不打断用户对话。
   - **Copy-on-Write 记忆指针更新与无感会话轮换**：
-    - Dream 成功后读取其 copy-on-write 产出的新 `memory_store_id`，调用 [C024](2026-12-13-C024-bot-memory-store-core.md) 提供的受控指针切换能力更新 Bot 的 Agent `metadata`（可选归档旧 `Memory Store`）；
+    - Dream 成功后读取其 copy-on-write 产出的新 `memory_store_id`，调用 [C024](../../features/2026-12-13-C024-bot-memory-store-core.md) 提供的受控指针切换能力更新 Bot 的 Agent `metadata`（可选归档旧 `Memory Store`）；
     - 在当前 Session 处于 `idle` 且无在途发送/取消/归档锁时，执行会话轮换：调用 QCA Session 归档/终止接口使旧 Session 退出 `findFresh` 可用集合，自动创建挂载新 `memory_store_id` 的新 Session（不发送重复自动欢迎引导，避免打断既有对话），并通过规范化流/状态事件通知客户端无感切至新 Session；
     - 结合 [C019 合并时间线](../../features/2026-12-08-C019-oldest-session-merged-timeline.md)，旧 Session 已缓存历史继续保留在同一聊天时间线中，用户后续消息无缝发往新 Session。
   - **传输适配（无感切会话）**：服务器版 BFF（同步 [docs/api-contract.md](../../api-contract.md)）、桌面受限 IPC 与移动 App 内业务层接入“会话已轮换”信号并自动重连新 Session 的流，三端各自独立 fixture，零新增用户可见上下文 UI。
@@ -48,7 +48,7 @@ Issue：[#67](https://github.com/xjq/qoder-bot/issues/67)
 
 ## 前置依赖与冲突
 
-- **强依赖 [C024](2026-12-13-C024-bot-memory-store-core.md)（Issue [#66](https://github.com/xjq/qoder-bot/issues/66)）**：依赖 Bot 专属 `Memory Store` 绑定指针、指针切换与 Session 创建自动挂载能力。
+- **强依赖 [C024](../../features/2026-12-13-C024-bot-memory-store-core.md)（Issue [#66](https://github.com/xjq/qoder-bot/issues/66)，已交付合入 master：PR #70，merge `80e3c5a`，2026-12-13）**：依赖 Bot 专属 `Memory Store` 绑定指针、指针切换（`switchBinding`）与 Session 创建自动挂载能力，均已就绪；C024 归档记录中的 O1 观察项（核对列表读失败叠加半成功残留可能产生孤儿 Store）可在本片一并裁定孤儿回收。
 - **上游精确字段取证（架构设计阶段须明确或设门禁）**：
   1. `span.model_request_end.usage` 的精确 token 字段名及计算口径（是否区分 `input_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens`）。
   2. `POST /api/v1/cloud/dreams` 中 `inputs` 传入 `sessions` 的精确字段名，以及 `GET /api/v1/cloud/dreams/{id}` 完成态返回新 `memory_store_id` 的精确路径。
