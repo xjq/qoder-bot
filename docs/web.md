@@ -83,6 +83,17 @@
 
 回归入口：[bot-groups.test.jsx](../web/src/test/bot-groups.test.jsx)、[bot-groups-http.test.js](../web/src/test/bot-groups-http.test.js)，包括无空组、拖动、名称边界、运行中移动、消息/草稿/流保持及旧配置响应隔离。Web 自动回归不代表 Electron 或 Android/iOS 原生分组验收。
 
+### Bot 列表最近消息预览（U173）
+
+**功能规则与验收：**[U173 切片交付记录](./features/2026-12-13-U173-bot-list-preview-web.md)（已合入，仅待 Windows/macOS 真实桌面窗口验收）；数据字段来自 [C020](./features/2026-12-12-C020-bot-last-message-preview-core.md) 契约 v13 列表级 `previews` 映射。
+
+**前端实施要点：**
+
+- [preview.js](../web/src/preview.js) 为表现层首句规则独立实现（与 `server/bot-preview.mjs` 逐字对齐，不 import 后端代码）；[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 兜底分支按「选中 Bot 内存态预览 → 列表 `previews`（`Object.hasOwn` 守卫）→ 云端对话」取值，状态文案分支优先级不变，零新增 CSS。
+- [App.jsx](../web/src/App.jsx) 消费列表级 `previews` 映射：初始/刷新替换、loadMore 合并、配置切换清空；不为列表新增云端拉取。选中 Bot 预览在消息完成确认后更新，SSE delta 期间不逐字刷新。
+
+回归入口：[preview.test.js](../web/src/test/preview.test.js)、[bot-preview-ui.test.jsx](../web/src/test/bot-preview-ui.test.jsx)，覆盖首句规则矩阵、渲染回退、状态优先级、确认更新、delta 不更新与切换清空。Web 验收不代表桌面真机验收。
+
 ## 6. 删除确认与目标视图清理（A4）
 
 **功能规则与验收：**[Bot 归档](./features/2026-11-29-bot-archive.md)、[Bot 列表与切换](./features/2026-11-29-bot-list.md)、[打断当前轮](./features/2026-11-29-cancel-turn.md)、[异常隔离](./features/2026-11-29-error-isolation.md)。
