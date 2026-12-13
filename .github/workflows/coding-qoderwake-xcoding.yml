@@ -172,11 +172,11 @@ jobs:
             event='manual.dispatch'
             number="${INPUT_ISSUE_NUMBER:-}"
             if [ -z "$number" ]; then
-              # 未指定编号时取最新进入 Todo 且不带 needs-confirmation 门禁标签的开放 Issue（按更新时间倒序）
+              # 未指定编号时取最新进入 Todo、不带 needs-confirmation/blocked 标签且无未关闭 blockedBy 的开放 Issue（按更新时间倒序）
               number=$(graphql_with_retry \
-                -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){ nodes { number status { category { key } } labels(first:20) { nodes { name } } } } } }' \
+                -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){ nodes { number status { category { key } } labels(first:20) { nodes { name } } blockedBy(first:50) { nodes { state } } } } } }' \
                 -f owner="$owner" -f name="$name" \
-                --jq '[.data.repository.issues.nodes[] | select(.status.category.key == "planned" and (([.labels.nodes[].name] | index("needs-confirmation")) == null))][0].number // "none"')
+                --jq '[.data.repository.issues.nodes[] | select(.status.category.key == "planned" and (([.labels.nodes[].name] | index("needs-confirmation")) == null) and (([.labels.nodes[].name] | index("blocked")) == null) and (([.blockedBy.nodes[] | select(.state != "CLOSED")] | length) == 0))][0].number // "none"')
             fi
           else
             event='issues.status_changed'
@@ -189,10 +189,10 @@ jobs:
             exit 1
           fi
 
-          # 复核用：Issue 存在性、开放状态、当前规划状态、门禁标签与标题（标题只进日志，不进载荷）
-          graphql_with_retry -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state status { name category { key } } labels(first:20) { nodes { name } } } } }' \
+          # 复核用：Issue 存在性、开放状态、当前规划状态、门禁/阻塞标签、未关闭 blockedBy 与标题（标题只进日志，不进载荷）
+          graphql_with_retry -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ issue(number:$number){ number title state status { name category { key } } labels(first:20) { nodes { name } } blockedBy(first:50) { nodes { number state } } } } }' \
             -f owner="$owner" -f name="$name" -F number="$number" \
-            --jq '.data.repository.issue | if . == null then null else {number, title, state, status: (.status.name // ""), category: (.status.category.key // ""), has_needs_confirmation: (([.labels.nodes[].name] | index("needs-confirmation")) != null)} end' \
+            --jq '.data.repository.issue | if . == null then null else {number, title, state, status: (.status.name // ""), category: (.status.category.key // ""), has_needs_confirmation: (([.labels.nodes[].name] | index("needs-confirmation")) != null), has_blocked: (([.labels.nodes[].name] | index("blocked")) != null), open_blockers: [.blockedBy.nodes[] | select(.state != "CLOSED") | .number]} end' \
             > /tmp/coding-issue.json
           if [ "$(jq -r '. == null' /tmp/coding-issue.json)" = 'true' ]; then
             echo "::error::Issue #$number not found in $REPOSITORY"
@@ -202,7 +202,9 @@ jobs:
           current_status=$(jq -r '.status' /tmp/coding-issue.json)
           current_category=$(jq -r '.category' /tmp/coding-issue.json)
           has_needs_confirmation=$(jq -r '.has_needs_confirmation' /tmp/coding-issue.json)
-          echo "issue #${number} $(jq -r '.title' /tmp/coding-issue.json) — state: ${current_state:-<none>}, status: ${current_status:-<none>} (${current_category:-<none>}), needs-confirmation: ${has_needs_confirmation}"
+          has_blocked=$(jq -r '.has_blocked' /tmp/coding-issue.json)
+          open_blockers=$(jq -r '[.open_blockers[] | "#" + tostring] | join(", ")' /tmp/coding-issue.json)
+          echo "issue #${number} $(jq -r '.title' /tmp/coding-issue.json) — state: ${current_state:-<none>}, status: ${current_status:-<none>} (${current_category:-<none>}), needs-confirmation: ${has_needs_confirmation}, blocked: ${has_blocked}, open_blockers: ${open_blockers:-<none>}"
 
           if [ "$current_state" != 'OPEN' ]; then
             echo "::notice::Issue #$number is not OPEN (state=$current_state), skipping invocation"
@@ -215,6 +217,13 @@ jobs:
             echo "::warning::Issue #$number still has label 'needs-confirmation'; remove the label after human confirmation before coding"
             echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
             echo "skipped: issue #$number label=needs-confirmation" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ "$has_blocked" = 'true' ] || [ -n "$open_blockers" ]; then
+            echo "::warning::Issue #$number is blocked by upstream dependencies (blocked=$has_blocked, open_blockers=${open_blockers:-<none>}); wait until upstream issues close before coding"
+            echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
+            echo "skipped: issue #$number blocked (${open_blockers:-label=blocked})" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 

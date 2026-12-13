@@ -18,12 +18,13 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 ### Issue 状态机（全阶段共用）
 
-Issue 原生状态按状态机流转，不是线性流水线，存在小修改、重设计、门禁三类循环。各阶段下文的具体步骤与本节一致；遇到本节转移表未列出的“当前状态 + 触发事件”组合时，不自行改状态，先在 Issue 回报并由人工决定。`needs-confirmation` 只是 `Backlog` 上的人工确认门禁标签，不是独立原生状态。
+Issue 原生状态按状态机流转，不是线性流水线，存在小修改、重设计、人工确认门禁与前置依赖阻塞四类循环。各阶段下文的具体步骤与本节一致；遇到本节转移表未列出的“当前状态 + 触发事件”组合时，不自行改状态，先在 Issue 回报并由人工决定。`needs-confirmation`（人工确认门禁）与 `blocked`（前置 Issue 依赖阻塞，配套 GitHub 原生 `blockedBy` 关系）是 `Backlog` 上的两类正交标签，不是独立原生状态，可独立存在也可同时并存。
 
 ```mermaid
 stateDiagram-v2
     state "Backlog" as Backlog
     state "Backlog + needs-confirmation" as Gate
+    state "Backlog + blocked" as Blocked
     state "Todo" as Todo
     state "In progress" as InProgress
     state "In review" as InReview
@@ -35,13 +36,16 @@ stateDiagram-v2
 
     Backlog --> Dup: arch 核对已实现
     Backlog --> NotPlanned: 人工决定不做
-    Backlog --> Todo: arch 设计完成且无阻塞项
-    Backlog --> Gate: arch 设计完成但有阻塞项
+    Backlog --> Todo: arch 设计完成且无人工确认与前置阻塞
+    Backlog --> Gate: arch 存在人工阻塞项
+    Backlog --> Blocked: arch 存在未完成前置 Issue（挂 blockedBy）
 
-    Gate --> Todo: 人工拍板并移除标签
+    Gate --> Todo: 人工拍板并移除 needs-confirmation（且无 blocked）
     Gate --> Backlog: 人工打回, arch 移除标签并重设计
+    Blocked --> Backlog: 前置全部 completed 关闭, 自动移除 blocked 并触发 arch 复核
 
-    Todo --> Gate: coding 发现未裁定阻塞项
+    Todo --> Gate: coding 发现未裁定人工阻塞项
+    Todo --> Blocked: coding 发现未完成前置 Issue
     Todo --> InProgress: coding 领取
 
     InProgress --> InReview: coding 推送分支并创建 PR
@@ -57,16 +61,18 @@ stateDiagram-v2
 
 | 当前状态 | 触发事件 | 前提条件 | 执行者 | 动作 | 目标状态 |
 |---|---|---|---|---|---|
-| （新建） | 候选 plan 人工评审通过并授权发布 | 已打分类标签 | product | `gh issue create --label <分类>`，plan 记录 Issue 编号 | `Backlog` |
+| （新建） | 候选 plan 人工评审通过并授权发布 | 已打分类标签（已知未完成前置 Issue 可同步挂 `blockedBy` 与 `blocked`） | product | `gh issue create --label <分类>`，plan 记录 Issue 编号 | `Backlog` |
 | `Backlog` | 架构核对 | 已有实现证据且有可指向的被重复 Issue | arch | 评论证据，`gh issue close --reason duplicate --duplicate-of …` | `Duplicate`（关闭） |
 | `Backlog` | 人工决定不做 | — | 人工 | 以 `Not planned` 关闭 | `Not planned`（关闭） |
-| `Backlog` | 架构设计完成 | 阻塞性待确认项为“无” | arch | 发设计评论，`setIssueStatus` 设 `Todo` 并读回 | `Todo` |
-| `Backlog` | 架构设计完成 | 存在阻塞性待确认项 | arch | 发设计评论并列待拍板清单，打 `needs-confirmation` | `Backlog` + 门禁 |
-| `Backlog` / `Todo`（含门禁） | 架构阶段再次扫描 | 已有设计评论，之后无人工本人评论，无开放 PR 与活动分支 | arch | 跳过，不评论、不改标签与状态，仅在阶段汇总列出 | 不变 |
-| `Backlog` + 门禁 | 人工确认 | 人工已拍板 | 人工 | 移除 `needs-confirmation`，状态改 `Todo` | `Todo` |
-| `Backlog`（含门禁） | 人工打回重设计 | 存在晚于最后设计评论的人工本人评论 | arch | 关闭关联开放 PR 并删旧分支（PR 评论记 `head` SHA），移除门禁标签，发取代原设计的新设计评论 | 按新设计的阻塞项判定：`Todo` 或 `Backlog` + 门禁 |
-| `Todo` | 编码阶段领取 | 无门禁标签，已有设计评论与分类标签 | coding | `setIssueStatus` 设 `In progress` 并读回，建 worktree 与规范分支 | `In progress` |
-| `Todo` | 编码阶段核对 | 缺设计评论，或有未裁定阻塞项、互斥设计 | coding | 在 Issue 回报，打 `needs-confirmation` | `Backlog` + 门禁 |
+| `Backlog` | 架构设计完成 | 人工阻塞性待确认项为“无”，且无未完成前置 `blockedBy` | arch | 发设计评论，`setIssueStatus` 设 `Todo` 并读回 | `Todo` |
+| `Backlog` | 架构设计完成 | 存在人工阻塞性待确认项和/或未完成前置 Issue | arch | 发设计评论；有人工待拍板项打 `needs-confirmation`，有未完成前置挂原生 `blockedBy` 并打 `blocked`（两者正交，仅等前置时不打 `needs-confirmation`） | `Backlog` + 对应标签 |
+| `Backlog` / `Todo`（含门禁/阻塞） | 架构阶段再次扫描 | 已有设计评论，之后无人工本人评论、无前置解锁唤醒，且无开放 PR 与活动分支 | arch | 跳过，不评论、不改标签与状态，仅在阶段汇总列出 | 不变 |
+| `Backlog` + `blocked` | 上游前置 Issue 全部 `completed` 关闭 | [unblock-dependents.yml](.github/workflows/unblock-dependents.yml) 核验全部 `blockedBy` 均为 `CLOSED` + `COMPLETED` | 自动化 → arch | 移除 `blocked` 标签；若仍带 `needs-confirmation` 仅评论提醒人工，否则以 `issues.unblocked` 触发 `arch` 基于最新 `master` 复核 | 无 `needs-confirmation` 时 `arch` 复核后按结果流转 `Todo` 或 `Backlog` + 标签 |
+| `Backlog` + `blocked` | 任一前置 Issue 以 `not_planned` / `duplicate` 关闭 | — | 自动化 → 人工 | 保留 `blocked` 不自动放行，在下游评论提醒人工决定调整依赖或同步关闭 | `Backlog` + `blocked`（不变） |
+| `Backlog` + `needs-confirmation` | 人工确认 | 人工已拍板且无未关闭 `blockedBy`/`blocked` | 人工 | 移除 `needs-confirmation`，状态改 `Todo`（若仍有 `blocked` 则仅移除 `needs-confirmation`，待前置解锁后自动触发 `arch`） | `Todo`（或 `Backlog` + `blocked`） |
+| `Backlog`（含门禁/阻塞） | 人工打回重设计 | 存在晚于最后设计评论的人工本人评论 | arch | 关闭关联开放 PR 并删旧分支（PR 评论记 `head` SHA），移除 `needs-confirmation` 标签，发取代原设计的新设计评论并重核 `blockedBy` | 按新设计的阻塞项判定：`Todo` 或 `Backlog` + 对应标签 |
+| `Todo` | 编码阶段领取 | 无 `needs-confirmation`/`blocked` 标签且无未关闭 `blockedBy`，已有设计评论与分类标签 | coding | `setIssueStatus` 设 `In progress` 并读回，建 worktree 与规范分支 | `In progress` |
+| `Todo` | 编码阶段核对 | 缺设计评论，或有未裁定人工阻塞项、互斥设计、未完成前置 `blockedBy` | coding | 在 Issue 回报，退回 `Backlog` 并按阻塞类型补打 `needs-confirmation` 或挂 `blockedBy` + `blocked` | `Backlog` + 对应标签 |
 | `In progress` | 实现与自测完成 | 受影响模块测试通过 | coding | 提交、推送，`gh pr create` 正文写 `Closes #<编号>`，设 `In review` 并读回 | `In review` |
 | `In review` | PR 人工评论或非 `approved` Review | PR 仍为 `OPEN`，修改不违背现行设计 | coding → CI → test | 原分支最小修改并推送，`CI gate` 通过后测试阶段重验 | `In review`（不变） |
 | `In review` | `CI gate` 失败或未完成 | — | test | 回报失败日志，停止验收 | `In review`（不变） |
@@ -96,23 +102,26 @@ stateDiagram-v2
 1. **读取开放 Issue**：用 `gh issue list --state open` 取当前仓库的开放 Issue，逐条处理；不凭记忆、计划或历史记录代替 Issue 原文。
 2. **核对是否已实现**：按 Issue 描述逐项对照正式文档（`docs/features/`、唯一接口契约和各端开发说明）与对应源码、测试，记录可复核的路径和行号证据。证据不足以判定时按未实现处理并写明缺口，不凭印象标记重复。
 3. **已实现则标记重复**：把该 Issue 置为原生 `Duplicate` 状态并关联被重复的 Issue（`gh issue close <编号> --reason duplicate --duplicate-of <被重复 Issue 编号或 URL>`，等价于 `setIssueStatus` 传 `duplicateIssueId`），在评论中写明已实现的证据。重复状态必须指向被重复的 Issue；没有可指向对象或结论有争议时先回报，不擅自关闭，也不用标签代替原生状态。
-4. **已设计未实施则跳过（人工打回重设计例外）**：未实现时先查该 Issue 评论时间线中最后一份本阶段设计评论（覆盖单一目标、范围与不做、现状证据、跨端与契约影响、待确认项与独立验证方式）的时间 $T_{\text{design}}$，以及是否存在**晚于 $T_{\text{design}}$ 的人工本人评论**（不含 `Co-authored-by: qoder-bot-agent` 尾注的评论）：
-   - **已设计未实施（跳过）**：不存在晚于 $T_{\text{design}}$ 的人工本人评论，且经 `gh issue develop --list <编号>` 与关联开放 PR（PR 正文 `Closes #<编号>`）确认尚无开放 PR 与活动分支，原生状态仍为 `Todo` 或 `Backlog`（含处于 `Backlog` 且带有 `needs-confirmation` 门禁标签的“已设计待人工确认”项）时，直接跳过该 Issue：不追加第二份设计评论、不重写或修订已有设计、不改动门禁标签与原生状态，也不改用 `Duplicate` 等状态代替跳过；跳过项在本阶段汇总中列出编号与已有设计评论链接，交回人工决定是确认放行进入代码编写还是明确要求重新设计。
-   - **人工打回重新设计（例外，必须重设计）**：存在晚于 $T_{\text{design}}$ 的人工本人评论且当前原生状态为 `Backlog` 时，不跳过，按顺序执行收尾后进入第 5 条重新设计：① 查找该 Issue 关联的开放 PR（PR 正文 `Closes #<编号>` / timeline 交叉引用）及 `gh issue develop --list <编号>` 关联分支；若有开放 PR，先在 PR 评论关闭说明（注明因 Issue `#<编号>` 人工打回重新设计而关闭，记录 `head <commit_sha>` 与分支名，末尾附 `Co-authored-by: qoder-bot-agent (arch)`），再执行 `gh pr close <PR编号> --delete-branch` 关闭旧 PR 并删除旧远端分支（若无开放 PR 但远端残留同名未合入旧分支，确认后一并删除以释放规范分支名）；② 若 Issue 带有 `needs-confirmation` 标签，一并移除；③ 进入第 5 条，基于最新人工评论发布新的修订/重新设计评论（标题显式标明取代原设计评论，逐条回应人工意见），再按第 6 条流转状态。
+4. **已设计未实施则跳过（人工打回重设计与前置解锁复核两类例外）**：未实现时先查该 Issue 评论时间线中最后一份本阶段设计评论（覆盖单一目标、范围与不做、现状证据、跨端与契约影响、待确认项与独立验证方式）的时间 $T_{\text{design}}$、是否存在**晚于 $T_{\text{design}}$ 的人工本人评论**（不含 `Co-authored-by: qoder-bot-agent` 尾注的评论），以及是否由前置依赖解锁唤醒（`event: issues.unblocked`）：
+   - **已设计未实施（跳过）**：不存在晚于 $T_{\text{design}}$ 的人工本人评论、并非前置依赖解锁唤醒，且经 `gh issue develop --list <编号>` 与关联开放 PR（PR 正文 `Closes #<编号>`）确认尚无开放 PR 与活动分支，原生状态仍为 `Todo` 或 `Backlog`（含处于 `Backlog` 且带有 `needs-confirmation` 或 `blocked` 标签的项）时，直接跳过该 Issue：不追加第二份设计评论、不重写或修订已有设计、不改动标签与原生状态，也不改用 `Duplicate` 等状态代替跳过；跳过项在本阶段汇总中列出编号与已有设计评论链接，交回人工决定或等待前置解锁。
+   - **人工打回重新设计（例外 1，必须重设计）**：存在晚于 $T_{\text{design}}$ 的人工本人评论且当前原生状态为 `Backlog` 时，不跳过，按顺序执行收尾后进入第 5 条重新设计：① 查找该 Issue 关联的开放 PR（PR 正文 `Closes #<编号>` / timeline 交叉引用）及 `gh issue develop --list <编号>` 关联分支；若有开放 PR，先在 PR 评论关闭说明（注明因 Issue `#<编号>` 人工打回重新设计而关闭，记录 `head <commit_sha>` 与分支名，末尾附 `Co-authored-by: qoder-bot-agent (arch)`），再执行 `gh pr close <PR编号> --delete-branch` 关闭旧 PR 并删除旧远端分支（若无开放 PR 但远端残留同名未合入旧分支，确认后一并删除以释放规范分支名）；② 若 Issue 带有 `needs-confirmation` 标签，一并移除；③ 进入第 5 条，基于最新人工评论发布新的修订/重新设计评论（标题显式标明取代原设计评论，逐条回应人工意见），再按第 6 条流转状态。
+   - **前置依赖解锁复核（例外 2，必须复核）**：当所有前置 `blockedBy` Issue 均以 `completed` 关闭且由 [unblock-dependents.yml](.github/workflows/unblock-dependents.yml) 触发 `issues.unblocked`（或人工手动派发且当前已无 `OPEN` 的 `blockedBy`、`blocked` 与 `needs-confirmation` 标签）时，不跳过；直接进入第 5 条基于最新 `origin/master` 核对上游实际交付代码、契约与行号证据，发布复核/修订设计评论（显式标明基于已合入前置 `#<编号>` 复核并取代原设计中的待定项），再按第 6 条流转状态。
    - 仅当设计评论缺失，或已有评论明确不覆盖上述要点（如缺独立验证方式、缺契约影响）时，才按下一条补全设计，并在评论写明是对既有设计的补全而非重做。
-5. **未实现则完成设计**：按项目现行约束（共享核心与各端分层、唯一接口契约、既有功能规则）给出设计方案，写在该 Issue 的评论里，至少包含单一目标、范围与不做、现状证据、跨端与契约影响、待确认项和独立验证方式。其中“待确认项”必须明确拆分为两栏：
-   - **阻塞性待确认项**（须人工拍板/授权后方可编码，如互斥架构或接口方案取舍、变更既有契约或验收口径、引入新依赖/敏感权限/签名包名/资源授权、上游接口未定稿等；无则显式写“无”）；
+5. **未实现则完成设计**：按项目现行约束（共享核心与各端分层、唯一接口契约、既有功能规则）给出设计方案，写在该 Issue 的评论里，至少包含单一目标、范围与不做、现状证据、跨端与契约影响、待确认项和独立验证方式。其中“待确认项”必须明确拆分为三栏（把“等人工拍板”与“等前置 Issue 合入”严格解耦）：
+   - **阻塞性待确认项（须人工拍板/授权）**（如互斥架构或接口方案取舍、变更既有契约或验收口径、引入新依赖/敏感权限/签名包名/资源授权、上游外部能力未定稿等；无则显式写“无”）；
+   - **前置依赖阻塞（上游 Issue）**（列出尚未合入 `master` 的前置开放 Issue 编号，如 `#59`、`#66`；无则显式写“无”）；
    - **非阻塞默认项**（给出明确推荐默认、随 PR 披露定案，不阻塞进入 `Todo`）。
-6. **按门禁流转状态**：
-   - **无阻塞性待确认项**（阻塞性待确认项明确为“无”）时，把该 Issue 的 GitHub 原生状态设为 `Todo`：先读 `repository.planningStatuses` 取得当次 `Todo` 的 `id`，再用 `setIssueStatus(input:{issueId,statusId})` 设置，并读回 `issue.status.name` 确认。
-   - **存在阻塞性待确认项**时，原生状态**保持 `Backlog`**（严禁设为 `Todo`），给该 Issue 打上门禁标签 `needs-confirmation`（`gh issue edit <编号> --add-label needs-confirmation`），并在设计评论末尾列出待人工拍板的清单；待人工回复确认、手动移除 `needs-confirmation` 并将状态改为 `Todo` 后再进入编码。
-   - 状态只用原生状态流转，不使用 Project，也不用标签代替状态（`needs-confirmation` 仅作人工确认门禁标记）；状态 ID 不写死。
-7. 本阶段只产出 Issue 评论（末尾须附 `Co-authored-by: qoder-bot-agent (arch)`）、门禁标签（`needs-confirmation`）与原生状态（`Duplicate`、`Todo` 或保持 `Backlog`），以及在“人工打回重新设计”例外下关闭关联旧 PR 并删除旧功能分支；按第 4 条跳过的 Issue 不留评论、不动标签与状态。不改仓库代码与正式文档，也不授权实施、提交、合并、推送或发布。
+6. **按门禁流转状态（两类阻塞正交处理）**：
+   - **无人工阻塞项且无未完成前置 Issue**（前两栏均明确为“无”，且 GraphQL `blockedBy` 中无 `OPEN` Issue）时，移除已失效的 `blocked` 标签（如有），把该 Issue 的 GitHub 原生状态设为 `Todo`：先读 `repository.planningStatuses` 取得当次 `Todo` 的 `id`，再用 `setIssueStatus(input:{issueId,statusId})` 设置，并读回 `issue.status.name` 确认。
+   - **存在人工阻塞性待确认项**时，原生状态**保持 `Backlog`**（严禁设为 `Todo`），打上 `needs-confirmation` 标签（`gh issue edit <编号> --add-label needs-confirmation`），并在设计评论末尾列出待人工拍板清单。
+   - **存在未完成前置 Issue**时，原生状态**保持 `Backlog`**（严禁设为 `Todo`），通过 GraphQL `addBlockedBy(input:{issueId:<当前Issue节点ID>, blockingIssueId:<前置Issue节点ID>})` 绑定每个未完成前置 Issue，并打上 `blocked` 标签（`gh issue edit <编号> --add-label blocked`）。**仅存在前置依赖、无人工阻塞项时，不得打 `needs-confirmation`**；当所有前置 Issue 以 `completed` 关闭后，[unblock-dependents.yml](.github/workflows/unblock-dependents.yml) 会自动移除 `blocked` 并以 `issues.unblocked` 唤醒本阶段复核。若同时存在人工阻塞项与前置依赖，则 `needs-confirmation` 与 `blockedBy`/`blocked` 并存，互不覆盖。
+   - 状态只用原生状态流转，不使用 Project，也不用标签代替状态（`needs-confirmation` 仅作人工确认门禁标记，`blocked` 仅作原生 `blockedBy` 依赖的筛选辅助标签）；状态 ID 不写死。
+7. 本阶段只产出 Issue 评论（末尾须附 `Co-authored-by: qoder-bot-agent (arch)`）、门禁/阻塞标签（`needs-confirmation` / `blocked`）、原生 `blockedBy` 依赖关系与原生状态（`Duplicate`、`Todo` 或保持 `Backlog`），以及在“人工打回重新设计”例外下关闭关联旧 PR 并删除旧功能分支；按第 4 条跳过的 Issue 不留评论、不动标签与状态。不改仓库代码与正式文档，也不授权实施、提交、合并、推送或发布。
 
 ### 代码编写
 
 1. **拉取待办任务（两类入口）**：
-   - **新待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name` 与 `labels`，筛选原生状态为 `Todo` 且**不含 `needs-confirmation` 标签**的 Issue，逐条处理；不凭记忆判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回架构设计阶段，不直接实现。若核对发现设计评论仍存在未裁定的阻塞性待确认项或互斥多份设计评论，先在 Issue 回报，将原生状态退回 `Backlog` 并补打 `needs-confirmation` 标签，不留在 `Todo` 空跑。
+   - **新待办 Issue**：用 `gh api graphql` 读取开放 Issue 的 `status.name`、`labels` 与 `blockedBy`，筛选原生状态为 `Todo`、**不含 `needs-confirmation` 与 `blocked` 标签且无未关闭 `blockedBy` 前置 Issue** 的 Issue，逐条处理；不凭记忆判断。确认该 Issue 已有设计评论和分类标签；缺设计评论时退回架构设计阶段，不直接实现。若核对发现设计评论仍存在未裁定的人工阻塞项或互斥多份设计评论，先在 Issue 回报，将原生状态退回 `Backlog` 并补打 `needs-confirmation` 标签；若核对发现仍有未完成的前置开放 Issue，则退回 `Backlog`、通过 `addBlockedBy` 绑定前置并补打 `blocked` 标签，不留在 `Todo` 空跑。
    - **开放 PR 人工评论小修改**：当由开放 PR 上的人工本人评论或非 `approved` Review 触发（不含 `Co-authored-by: qoder-bot-agent` 尾注）时，先确认 PR 仍为 `OPEN` 且修改范围不违背关联 Issue 的现行架构设计；在独立 git worktree 检出该 PR 原分支，按人工意见完成最小修改、跑通受影响模块自测，直接提交并 `push` 到原 PR 分支（触发测试自动化重测），并在 PR 回复修改摘要与验证结果（末尾须附 `Co-authored-by: qoder-bot-agent (coding)`）；不新建重复 PR、不改 Issue 状态。若人工意见实质要求调整架构设计，不强行修改，在 PR/Issue 回报并建议用户改在 Issue 评论后将状态退回 `Backlog` 重新设计。
 2. **状态改为 In progress**：读当次 `planningStatuses` 取得 `In progress` 的 `id`，用 `setIssueStatus` 设置并读回 `status.name` 确认；不写死状态 ID，也不沿用旧值。
 3. **拉代码建分支**：在独立 git worktree 中基于最新默认分支创建专属功能分支（`git fetch` 后 `git worktree add <路径> -b <分支> origin/master`），或用 `gh issue develop <编号> --base master --name <分支> --checkout` 创建并原生关联分支；不在 `master` 或其他功能工作区直接开发。分支名必须与规划分类对应：前缀取该 Issue 分类标签对应的规划目录名（`core/`、`auxiliary/`、`ui/`、`deployment/`），其后依次为规划编号（小写，如 `u161`、`d001`）与简短描述，即 `<分类>/<规划编号>-<简短描述>`（例：`ui/u161-mint-theme-web`、`deployment/d001-github-release-feed`）；没有对应 plan 编号时用 Issue 编号（例：`auxiliary/issue17-hide-menubar`）。分类标签缺失或与规划目录不一致时先回报，不自行选前缀。
