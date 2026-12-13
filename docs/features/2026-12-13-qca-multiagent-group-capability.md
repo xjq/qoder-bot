@@ -1,6 +1,6 @@
 # 2026-12-13 QCA Multiagent 委派与群聊事件流能力取证
 
-规划编号：C001（`docs/plans/core/2026-12-05-C001-group-capability.md`，2026-12-13 修订版）。Issue #58。本文保存真实云证据与边界结论，为 C022（群聊 Bot 与成员核心，#59）与 C023（群聊多成员对话流核心，#60）提供唯一上游依据；不代表 QoderBot 已实现群聊功能。
+规划编号：C001（原 plan `docs/plans/core/2026-12-05-C001-group-capability.md`，2026-12-13 修订版，已随整片完结归档删除；评审快照见 Issue #58 正文）。Issue #58 / PR #69（merge `4a22d8ba16c767193f42d40ed989d29ad26c7d00`）。本文保存真实云证据与边界结论，为 C022（群聊 Bot 与成员核心，#59）与 C023（群聊多成员对话流核心，#60）提供唯一上游依据；不代表 QoderBot 已实现群聊功能。
 
 ## 结论
 
@@ -128,3 +128,12 @@ QCA Managed Mode 原生 `multiagent`（coordinator）+ Session Threads 可支撑
 - 未验证面：见「限制与未验证项」（Advisor/self、上限、并行、单线程打断、thread SSE 增量与续传、thread archive、latest 解析等）。
 - 剩余范围：无（本片为能力取证，不含群聊业务代码）；下游 C022/C023 以本文结论为上游依据。
 - 完成判定：满足原 plan「产出可复核能力证据文档 + 清理临时资源」；不以群聊核心代码或五端 UI 为完成条件。
+
+## 归档记录（2026-12-13，整片完结）
+
+- **交付与合入**：Issue [#58](https://github.com/xjq/qoder-bot/issues/58)（原生状态 Done，closed/completed）；PR [#69](https://github.com/xjq/qoder-bot/pull/69)（分支 `core/c001-multiagent-capability-probe`，commit `768bd3b`）由仓库所有者本人（xjq）于 2026-12-13T13:40:03Z 合入 master，merge commit `4a22d8ba16c767193f42d40ed989d29ad26c7d00`。
+- **实际交付范围**：① 本取证记录（P0 文档核对 + P1–P4 真实云证据、五个决策点回填、文档 vs 实测差异、限制与未验证项、清理验证、复现步骤）；② 独立探针脚本 `scripts/probes/2026-12-13-c001-multiagent/`（lib + p1–p4 + README，不 import 业务层）；③ `docs/qca-ref.md` 补齐 Multiagent 编排、Agent schemas/update、Session Threads 五接口官方参考入口。零 `server/` 运行时改动、零契约变更（api-contract 仍 v14）、零五端 UI。
+- **授权与人工结论**：真实云探针经 Issue #58 人工评论（2026-12-13T13:14:24Z）批准（secret PAT_TEST、coordinator 模型 auto、脚本独立目录）；编码阶段实施记录（2026-12-13T13:38:14Z）披露 P0–P4 全部完成与自测结果；人工合入 PR #69 即验收批准。PR #69 与 Issue #58 上无独立测试阶段报告评论，验收证据以取证记录内 P1–P4 实测、清理回读与 CI 为准，如实注明。
+- **测试与验收记录**：真实云探针 P1–P4 全部执行（错误路径 400×3、404×2、409×1 原文留档；13 回合约 4.54 credits）；清理回读残留 0（4 Agent + 4 Session 全部归档，复用既有 qoder-bot-env）；`npm --prefix server test` 523 pass / 0 fail（零运行时改动回归基线）；`node --check` 探针脚本 ×5 通过；PR head `CI gate` 通过（[run 49116329552](https://github.com/xjq/qoder-bot/actions/runs/49116329552)，docs-only 路径四端常规测试按影响检测跳过）。原始证据 `evidence.jsonl` 留本机证据目录（不入库）。
+- **plan 处置**：原 plan `docs/plans/core/2026-12-05-C001-group-capability.md` 已删除（整片完结）；`AGENTS.md` 功能点索引新增本记录行；C022/C023/C002 plan 中指向原 plan 的链接已改指本文。
+- **剩余范围**：无（本片为能力取证）。未验证面见「限制与未验证项」，由下游 C022/C023 设计时按需补充取证；群聊业务代码与五端 UI（C022/C023、C161–C165）仍为候选，归档不等于产品发布。

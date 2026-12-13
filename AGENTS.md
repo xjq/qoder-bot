@@ -254,6 +254,7 @@ qoder-bot/
 | Bot 列表最近消息预览（Android） | U174 已交付并合入 master（#39/PR #51）：列表副标题显示最近消息首句、pending 优先、兜底「云端对话」、remount 重读更新；Android 云手机真机验收通过（A01–A14），iOS 独立验收待 U175 | [2026-12-13-U174-bot-list-preview-android.md](docs/features/2026-12-13-U174-bot-list-preview-android.md) |
 | Android 安全基础 Markdown 呈现 | U124 已交付并合入 master（#46/PR #49）：assistant 原生组件树受控基础 Markdown（共享零依赖解析器 server/markdown.mjs，超预算/异常降级纯文本）、user 保持纯文本，D1 代码卡高度修复；Android 云手机真机复测通过（A01–A16，双主题/字体放大），契约 v13 不变；iOS 独立验收待 U125，Web 双解析器分叉（O2）独立跟踪 | [2026-12-13-U124-markdown-basic-android.md](docs/features/2026-12-13-U124-markdown-basic-android.md) |
 | 对话创建 Skill 并绑定当前 Bot 共享核心 | C021 已交付并合入 master（#57/PR #68）：`create_skill` Custom Tool 两步云写（裸文件树 multipart 创建 + OCC 追加绑定）、四态结果、本地防重与只读核对、契约 v14 与三端传输适配；合成上游 QA 10/10 通过，真实云创建/绑定与费用未验；五端 UI、Skill CRUD、显式调用（C006/C131–C135）与存量迁移另立候选 | [2026-12-13-C021-create-skill-core.md](docs/features/2026-12-13-C021-create-skill-core.md) |
+| QCA Multiagent 委派与群聊事件流能力取证 | C001 已交付并合入 master（#58/PR #69）：真实云探针确认 multiagent 创建/更新无需 beta 头、OCC 必带 version、主/子线程事件归属（thread_message_sent/received）、成员增删快照语义、cancel 联动停止子线程、归档成员快照内仍可委派；auto 模型须显式指示 send_to_agent；零运行时改动，群聊业务代码与五端 UI 未实现，下游 C022/C023（#59/#60）与 C161–C165 仍为候选 | [2026-12-13-qca-multiagent-group-capability.md](docs/features/2026-12-13-qca-multiagent-group-capability.md) |
 
 ## 参考依据
 

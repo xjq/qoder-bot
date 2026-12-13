@@ -37,7 +37,7 @@ Issue：[#59](https://github.com/xjq/qoder-bot/issues/59)
 
 ## 前置依赖与冲突
 
-- **上游取证前置**：依赖 [C001 QCA Multiagent 委派与群聊事件流能力取证](2026-12-05-C001-group-capability.md) 确认 `multiagent` 创建/更新 schema、是否需要 `x-qoder-beta` 请求头、成员变更对既有 Session 的生效边界及成员归档后的云端表现；若取证发现成员更新无法热生效于既有 Session，本片须如实向调用方返回明确状态，不得擅自重建或静默销毁既有群聊 Session。
+- **上游取证前置（已完成）**：依据 [C001 QCA Multiagent 委派与群聊事件流能力取证](../../features/2026-12-13-qca-multiagent-group-capability.md)（#58/PR #69 已合入）确认的结论：`multiagent` 创建/更新无需 `x-qoder-beta`、OCC 必带当前 version、成员变更为快照语义（仅新 Session 生效）、归档成员在既有快照内仍可委派；本片须如实向调用方返回成员变更生效状态，不得擅自重建或静默销毁既有群聊 Session。
 - **契约与边界**：BFF HTTP 契约仅在批准实施后于 [docs/api-contract.md](../../api-contract.md) 统一升级版本，不在本候选预写未批准端点名或错误码；纯核心新增文件须同步 `server/test/core-boundary.test.mjs`。
 - **权限与成本**：真实云创建群聊 Agent 另需用户明确授权；合成上游回归不代表真实云验收通过。
 

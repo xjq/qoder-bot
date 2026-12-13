@@ -17,7 +17,7 @@ Issue：[#60](https://github.com/xjq/qoder-bot/issues/60)
 
 - **本次包含**：
   - **群聊发送与 `@成员` 支撑**：复用 [server/session-service.mjs](../../../server/session-service.mjs) 既有发送锁、预占与守卫，支持向群聊 Session 发送包含 `@成员` 引用（含普通文本与结构化成员标识映射，最终格式在架构设计定案）的用户消息；保持“运行中禁发、先订阅再发送、失败不自动重发”的既有安全语义。
-  - **多成员 SSE 流与子 Thread 归并**：按 [C001](2026-12-05-C001-group-capability.md) 确认的上游事件模型，扩展 [server/qca-client.mjs](../../../server/qca-client.mjs) 与 [server/stream.mjs](../../../server/stream.mjs)，识别 `session_thread_id` 与子 Thread 列表/事件（如 `GET /sessions/{id}/threads`、`threads/{thread_id}/events` / stream），将同一群聊轮次内不同成员（含单 `@` 点名、自动择员多成员并发/顺序发言、以及成员互相 `@` 接力）的增量与完整消息归一化输出，且每条消息附带可追溯的发言者归属元数据（不以正文字串猜身份）。
+  - **多成员 SSE 流与子 Thread 归并**：按 [C001 能力取证](../../features/2026-12-13-qca-multiagent-group-capability.md) 确认的上游事件模型，扩展 [server/qca-client.mjs](../../../server/qca-client.mjs) 与 [server/stream.mjs](../../../server/stream.mjs)，识别 `session_thread_id` 与子 Thread 列表/事件（如 `GET /sessions/{id}/threads`、`threads/{thread_id}/events` / stream），将同一群聊轮次内不同成员（含单 `@` 点名、自动择员多成员并发/顺序发言、以及成员互相 `@` 接力）的增量与完整消息归一化输出，且每条消息附带可追溯的发言者归属元数据（不以正文字串猜身份）。
   - **历史恢复与时间线合并**：扩展 [server/timeline-service.mjs](../../../server/timeline-service.mjs) 与 [server/cache-shape.mjs](../../../server/cache-shape.mjs) / [server/cache-store.mjs](../../../server/cache-store.mjs)，保证群聊重启/重连/分页加载更早消息后仍能恢复完整的多成员消息顺序与发言者归属；严格保持完整事件 ID 去重与游标推进边界，不把 delta ID 当持久化游标。
   - **打断当前轮与异常隔离**：确认群聊中触发 `cancelSession` 的停止确认语义（复用 `ackEpoch` 与真实 `idle` 核对），覆盖子成员委派进行中打断、某成员委派失败或超轮次上限时的脱敏错误提示；全路径遵守 PAT/revision/generation 隔离。
   - **三端传输适配**：同步 [docs/api-contract.md](../../api-contract.md) 流帧与消息对象、桌面 [desktop/src/ipc.mjs](../../../desktop/src/ipc.mjs) 流帧白名单校验与移动 [mobile/src/business/types.ts](../../../mobile/src/business/types.ts) `Message`/`StreamFrame` 类型及三端各自独立 fixture。
@@ -37,7 +37,7 @@ Issue：[#60](https://github.com/xjq/qoder-bot/issues/60)
 ## 前置依赖与冲突
 
 - **强依赖**：
-  1. 依赖 [C001 能力取证](2026-12-05-C001-group-capability.md) 明确主 Session 与子 Thread 的事件归属、SSE 推送方式及 `cancelSession` 联动停止语义；
+  1. 依据已完成的 [C001 能力取证](../../features/2026-12-13-qca-multiagent-group-capability.md)（#58/PR #69 已合入）明确主 Session 与子 Thread 的事件归属、SSE 推送方式及 `cancelSession` 联动停止语义；
   2. 依赖 [C022 群聊 Bot 与成员核心](2026-12-13-C022-group-chat-bot-core.md) 提供群聊 Bot 标识与成员名录投影。
 - **并发与顺序边界**：多成员并发委派时，多个子 Thread 的增量 delta 可能交错到达；共享核心必须按 `messageId` / `session_thread_id` 隔离各成员的进行中缓冲，不得将不同成员的增量文本拼成同一条气泡，且完整事件到达后必须以完整权威事件覆盖增量。
 - **契约与边界**：BFF HTTP/SSE 变更仅在批准实施后统一维护于 [docs/api-contract.md](../../api-contract.md)，本候选不预设未批准字段名。
