@@ -17,6 +17,9 @@ export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: Mes
   const { dark, p } = useTheme();
   const listRef = useRef<FlatList<Message>>(null);
   const atBottomRef = useRef(true);
+  // Only user drag/momentum may release the stick (F3): a programmatic scrollToEnd can
+  // settle short while tall bubbles measure late, and its onScroll must not self-lock.
+  const userScrollRef = useRef(false);
   const stickToBottom = () => {
     if (atBottomRef.current) listRef.current?.scrollToEnd({ animated: false });
   };
@@ -26,9 +29,17 @@ export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: Mes
     : messages.filter(message => !(message.role === 'assistant' && message.speaker && message.speaker.botId === groupBotId));
   return <FlatList ref={listRef} data={visible} keyExtractor={message => message.id}
     scrollEventThrottle={16}
+    onScrollBeginDrag={() => { userScrollRef.current = true; }}
+    onMomentumScrollBegin={() => { userScrollRef.current = true; }}
     onScroll={event => {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-      atBottomRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - BOTTOM_STICK_THRESHOLD;
+      const nearBottom = contentOffset.y + layoutMeasurement.height >= contentSize.height - BOTTOM_STICK_THRESHOLD;
+      if (nearBottom) {
+        atBottomRef.current = true;
+        userScrollRef.current = false;
+      } else if (userScrollRef.current) {
+        atBottomRef.current = false;
+      }
     }}
     onContentSizeChange={stickToBottom}
     // Keyboard padding shrinks the viewport without changing content size (F2);

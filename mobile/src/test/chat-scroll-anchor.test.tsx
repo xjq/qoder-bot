@@ -70,6 +70,8 @@ describe('MessageList 底部锚定（F2）', () => {
 
   test('用户上滑读历史时，内容增长与视口收缩均不强拉到底', () => {
     const list = renderList();
+    // 真实用户滚动必伴随 drag 事件；仅程序性滚动不得解除粘底（F3）。
+    fireEvent(list, 'scrollBeginDrag');
     scrollTo(list, 0);
     scrollSpy.mockClear();
     growContent(list);
@@ -80,6 +82,7 @@ describe('MessageList 底部锚定（F2）', () => {
   test('加载更早消息（位于顶部）不触发滚底，入口行为不变', () => {
     const onLoadOlder = jest.fn();
     const list = renderList({ nextPage: 'opaque:cursor', onLoadOlder });
+    fireEvent(list, 'scrollBeginDrag');
     scrollTo(list, 0);
     scrollSpy.mockClear();
     growContent(list, 4000);
@@ -108,5 +111,65 @@ describe('MessageList 底部锚定（F2）', () => {
     const list = renderList({ messages: [] });
     scrollSpy.mockRestore();
     expect(() => { growContent(list, 40); shrinkViewport(list); }).not.toThrow();
+  });
+});
+
+// F3 regression (Issue #64 / PR #75 r3): on group re-entry with history taller than the
+// viewport, the programmatic scrollToEnd settles short because the last speaker header +
+// tall Markdown bubble measures late. The resulting onScroll must NOT clear the sticky
+// flag (no user drag happened), so later content measurement and keyboard shrink still
+// anchor to the true bottom. Only user drag/momentum may release the stick.
+describe('MessageList 底部锚定（F3 群聊重进）', () => {
+  let scrollSpy: jest.SpyInstance;
+  beforeEach(() => {
+    scrollSpy = jest.spyOn(FlatList.prototype, 'scrollToEnd').mockImplementation(() => {});
+  });
+  afterEach(() => { scrollSpy.mockRestore(); });
+
+  test('群聊重进：程序性落位 shortfall 后，内容晚测量与键盘收缩仍滚底', () => {
+    const speaker = { botId: 'bot-1', name: '成员A', avatar, archived: false };
+    const list = renderList({
+      messages: [message('g1', { role: 'user' }), message('g2', { speaker }), message('g3', { speaker })],
+      groupBotId: 'agent_group',
+    });
+    growContent(list);
+    expect(scrollSpy).toHaveBeenCalledWith({ animated: false });
+    scrollSpy.mockClear();
+    // 程序性滚动因末条高气泡晚测量落位短缺 ≈200px（>80px 容差），期间无用户拖动。
+    scrollTo(list, 1200);
+    growContent(list, 2200);
+    expect(scrollSpy).toHaveBeenCalledWith({ animated: false });
+    scrollSpy.mockClear();
+    // shortfall 状态下弹起键盘（视口收缩）同样纠正。
+    shrinkViewport(list, 300);
+    expect(scrollSpy).toHaveBeenCalledWith({ animated: false });
+  });
+
+  test('momentum 上滑离底后，内容增长与视口收缩不强拉', () => {
+    const list = renderList();
+    fireEvent(list, 'momentumScrollBegin');
+    scrollTo(list, 0);
+    scrollSpy.mockClear();
+    growContent(list);
+    shrinkViewport(list);
+    expect(scrollSpy).not.toHaveBeenCalled();
+  });
+
+  test('用户手动回底重粘，其后程序性落位 shortfall 不再自锁', () => {
+    const list = renderList();
+    fireEvent(list, 'scrollBeginDrag');
+    scrollTo(list, 0);
+    scrollSpy.mockClear();
+    growContent(list);
+    expect(scrollSpy).not.toHaveBeenCalled();
+    scrollTo(list, 1400);
+    scrollSpy.mockClear();
+    growContent(list);
+    expect(scrollSpy).toHaveBeenCalledWith({ animated: false });
+    scrollSpy.mockClear();
+    // 重粘后的程序性滚动再次落位短缺（无新用户拖动）→ 粘底保持，后续测量仍纠正。
+    scrollTo(list, 1200);
+    growContent(list, 2200);
+    expect(scrollSpy).toHaveBeenCalledWith({ animated: false });
   });
 });
