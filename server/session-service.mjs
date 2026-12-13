@@ -3,6 +3,8 @@ import { ensureDefaultEnvironment as defaultEnsure } from './environment-service
 import { assertCurrent, cloudPage, collectPages, normalizeSession, normalizeMessage, cacheGeneration, writeCache } from './sync-service.mjs';
 import { orderSessions, mergeMessages, encodeTimelineToken, decodeTimelineToken } from './timeline-service.mjs';
 import { validateAndBuild, fileNote, buildContent, hasFileTools } from './attachments.mjs';
+import { groupRosterIds } from './bot-format.mjs';
+import { normalizeThreads, groupMessageContext } from './group-speakers.mjs';
 
 const defaultHashPrompt = async text => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -19,6 +21,13 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     const key = keyFor(context, id);
     if (!sessions.has(key)) sessions.set(key, { sending: false, cancel: null });
     return sessions.get(key);
+  };
+  const isCanceling = (context, id) => controlFor(context, id).cancel !== null;
+  // C023: read-only thread roster → authoritative speaker context for group history/timeline.
+  const groupProjection = async (context, sessionId, groupBotId) => {
+    const raw = await collectPages(page => context.client.listSessionThreads(sessionId, page), context);
+    return groupMessageContext({ groupBotId, threads: normalizeThreads(raw),
+      cache: context.cache, cacheWarning: () => context.cacheWarning?.() });
   };
   const beginStatusObservation = () => ++clock;
   const observeSessionStatus = (context, id, status, observation) => {
@@ -192,13 +201,17 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
         const storeId = await memoryStoreService.ensureBinding(context, botId);
         assertCurrent(context);
         try {
-          const created = await context.client.createSession(botId, environment.id, {
+          // C023: group Bots are routers, not speakers — never seed a welcome prompt that the
+          // Coordinator would answer as itself (禁言 red line). Chat Bots keep the welcome flow.
+          const isGroup = bot.kind === 'group';
+          const created = await context.client.createSession(botId, environment.id, isGroup ? {} : {
             qoderbot_welcome_v1: JSON.stringify({ status: 'pending', messageId: null }), qoderbot_welcome_name: bot.name,
           }, [{ type: 'memory_store', memory_store_id: storeId }]);
           assertCurrent(context);
           try { session = normalizeSession(created); } catch { throw new AppError('CREATE_OUTCOME_UNKNOWN'); }
           if (session.botId !== botId || session.environmentId !== environment.id
-            || session.welcome?.status !== 'pending' || created.metadata?.qoderbot_welcome_name !== bot.name) throw new AppError('CREATE_OUTCOME_UNKNOWN');
+            || (isGroup ? session.welcome !== undefined
+              : session.welcome?.status !== 'pending' || created.metadata?.qoderbot_welcome_name !== bot.name)) throw new AppError('CREATE_OUTCOME_UNKNOWN');
           rawSession = created;
         } catch (error) {
           if (error.code === 'CREATE_OUTCOME_UNKNOWN' || error.code === 'CONFIG_CHANGED') uncertainStarts.add(creationKey);
@@ -227,6 +240,7 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
       const state = await getRawSession(context, id);
       let { session } = state;
       const { bot } = state;
+      const group = bot.kind === 'group' ? await groupProjection(context, id, bot.id) : null;
       const raw = cloudPage(await context.client.listEvents(id, page));
       assertCurrent(context);
       if (session.welcome && session.welcome.status !== 'sent' && raw.data.some(event => event.type === 'user.message')) {
@@ -234,7 +248,7 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
         if (session.welcome?.status !== 'sent') throw new AppError('SEND_OUTCOME_UNKNOWN');
       }
       if (botService.archivedLocally(context, session.botId)) throw new AppError('BOT_ARCHIVED');
-      const items = [...raw.data].reverse().map(event => normalizeMessage(event, id))
+      const items = [...raw.data].reverse().map(event => normalizeMessage(event, id, group))
         .filter(message => message && message.id !== session.welcome?.messageId);
       const result = { items, nextPage: raw.nextPage,
         latestEventId: page === null && typeof raw.data[0]?.id === 'string' ? raw.data[0].id : null,
@@ -258,13 +272,14 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     }
   };
   const timelineFirstPageScope = id => JSON.stringify(['messages', id, null]);
-  const timelineItems = (raw, session) => [...raw.data].reverse().map(event => normalizeMessage(event, session.id))
+  const timelineItems = (raw, session, group = null) => [...raw.data].reverse().map(event => normalizeMessage(event, session.id, group))
     .filter(message => message && message.id !== session.welcome?.messageId);
   const getTimeline = async (context, botId, page = null) => {
     const generation = cacheGeneration(context);
     if (botService.archivedLocally(context, botId)) throw new AppError('BOT_ARCHIVED');
     let stale = false;
-    try { await botService.assertLive(context, botId); } catch (error) {
+    let bot = null;
+    try { bot = await botService.assertLive(context, botId); } catch (error) {
       assertCurrent(context);
       if (!isTransient(error)) throw error;
       stale = true;
@@ -275,9 +290,10 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     const collected = new Map();
     const nextEntries = [];
     const fetchPage = async (session, cursor) => {
+      const group = bot?.kind === 'group' ? await groupProjection(context, session.id, botId) : null;
       const raw = cloudPage(await context.client.listEvents(session.id, cursor));
       assertCurrent(context);
-      const items = timelineItems(raw, session);
+      const items = timelineItems(raw, session, group);
       const scope = JSON.stringify(['messages', session.id, cursor]);
       writeCache(context, generation, cache => {
         cache.upsertMessages(session.id, items);
@@ -351,7 +367,22 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
         const { raw, session, bot } = await getRawSession(context, id);
         if (raw.status !== 'idle' || session.archived || control.cancel
           || (session.welcome && session.welcome.status !== 'sent')) throw new AppError('SESSION_BUSY');
+        // C023: optional group mentions are validated against the session's authoritative roster
+        // and disambiguated with a deterministic botId annotation for the Coordinator router.
+        const mentions = prepared.mentions ?? null;
+        if (mentions && mentions.length) {
+          if (bot.kind !== 'group') throw new AppError('INVALID_INPUT');
+          const roster = groupRosterIds(raw.agent);
+          const allowed = roster.length ? roster : (bot.members ?? []).map(member => member.botId);
+          for (const botId of mentions) if (!allowed.includes(botId)) throw new AppError('GROUP_MEMBER_INVALID');
+        }
         const notes = [];
+        if (mentions && mentions.length) {
+          for (const botId of mentions) {
+            const member = (bot.members ?? []).find(entry => entry.botId === botId);
+            notes.push(`\n\n[群聊点名] ${member?.name ? `@${member.name}（botId: ${botId}）` : `botId: ${botId}`}`);
+          }
+        }
         if (prepared.files.length && !hasFileTools(raw.agent?.tools)) throw new AppError('FILE_TOOLS_UNAVAILABLE');
         for (const file of prepared.files) {
           const uploaded = await context.client.uploadFile(file.buffer, file.filename, file.mimeType);
@@ -428,6 +459,6 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     return result;
   };
   return { findSession, startSession, getHistory, getTimeline, getSessionState, sendMessage, cancelSession,
-    beginStatusObservation, observeSessionStatus,
+    beginStatusObservation, observeSessionStatus, isCanceling,
     shutdown() { for (const control of sessions.values()) control.cancel?.release?.(); sessions.clear(); starts.clear(); uncertainStarts.clear(); } };
 }

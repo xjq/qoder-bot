@@ -7,13 +7,22 @@ export function parseMessageMultipart(req) {
     let parser;
     try { parser = busboy({ headers: req.headers, limits: { fileSize: FILE_MAX, files: 9, fields: 5, parts: 20 } }); }
     catch { reject(new AppError('INVALID_INPUT')); return; }
-    const out = { text: null, images: [], files: [] };
+    const out = { text: null, images: [], files: [], mentions: undefined };
     let total = 0, error = null, done = false;
     const finish = () => { if (!done) { done = true; error ? reject(error) : resolve(out); } };
     const fail = code => { if (!error) { error = new AppError(code); req.unpipe(parser); finish(); } };
     parser.on('field', (name, value) => {
-      if (name !== 'text') return;
-      if (out.text !== null) fail('INVALID_INPUT'); else out.text = value;
+      if (name === 'text') {
+        if (out.text !== null) fail('INVALID_INPUT'); else out.text = value;
+      } else if (name === 'mentions') {
+        // C023: JSON-encoded string array of member botIds; malformed → INVALID_INPUT.
+        if (out.mentions !== undefined) { fail('INVALID_INPUT'); return; }
+        try {
+          const parsed = JSON.parse(value);
+          if (!Array.isArray(parsed) || parsed.some(entry => typeof entry !== 'string')) throw new Error();
+          out.mentions = parsed;
+        } catch { fail('INVALID_INPUT'); }
+      }
     });
     parser.on('file', (name, stream, info) => {
       if (name !== 'image' && name !== 'file') { stream.resume(); return; }

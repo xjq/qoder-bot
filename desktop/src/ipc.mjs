@@ -1,5 +1,6 @@
 import { AppError, asAppError, errorEnvelope } from '../../server/errors.mjs';
 import { IMAGE_MAX, FILE_MAX, TOTAL_MAX } from '../../server/attachments.mjs';
+import { SHAPES, COLORS } from '../../server/bot-format.mjs';
 
 const BUSINESS = Object.freeze({
   getConfig: [], configure: ['pat'], disconnect: [], listBots: ['page'],
@@ -9,7 +10,7 @@ const BUSINESS = Object.freeze({
   renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
   moveBot: ['botId', 'group'], checkBotGroup: ['botId', 'group'], archiveBot: ['botId'],
   findSession: ['botId'], startSession: ['botId'], getSession: ['sessionId'],
-  getHistory: ['sessionId', 'page'], getTimeline: ['botId', 'page'], sendMessage: ['sessionId', 'text'],
+  getHistory: ['sessionId', 'page'], getTimeline: ['botId', 'page'], sendMessage: ['sessionId', 'text', 'mentions'],
   cancelSession: ['sessionId'], ensureEnvironment: [],
   listRoutines: ['botId', 'page'], getRoutine: ['botId', 'routineId'],
   updateRoutine: ['botId', 'routineId', 'content', 'cron', 'timezone'],
@@ -64,6 +65,12 @@ function inputFor(method, input) {
     else if (key === 'members') {
       if (!Array.isArray(value) || value.length < 1 || value.length > 10) invalid();
       for (const entry of value) id(entry);
+    }
+    else if (key === 'mentions') {
+      if (value !== undefined) {
+        if (!Array.isArray(value) || value.length > 10) invalid();
+        for (const entry of value) id(entry);
+      }
     }
     else if (key === 'group' && value !== null) { object(value, ['id', 'name']); uuid(value.id); text(value.name); }
   }
@@ -126,7 +133,7 @@ function normalizedFrame(value, sessionId) {
   if (event.type === 'message.start' || event.type === 'message.delta') { text(event.messageId); cursor(event.messageId); }
   if (event.type === 'message.delta') text(event.text);
   if (event.type === 'message.complete') {
-    const message = object(event.message, ['id', 'sessionId', 'role', 'text', 'images', 'createdAt']);
+    const message = object(event.message, ['id', 'sessionId', 'role', 'text', 'images', 'createdAt', 'speaker']);
     text(message.id); cursor(message.id);
     if (message.sessionId !== sessionId || !['user', 'assistant'].includes(message.role)) invalid();
     text(message.text);
@@ -138,6 +145,17 @@ function normalizedFrame(value, sessionId) {
       if (image.data !== null) text(image.data);
     }
     if (message.createdAt !== null) text(message.createdAt);
+    // C023: nullable authoritative speaker; strict whitelist, invalid → reject the frame.
+    if (message.speaker !== null) {
+      const speaker = object(message.speaker, ['botId', 'name', 'avatar', 'archived']);
+      if (speaker.botId !== null) { text(speaker.botId); id(speaker.botId); }
+      text(speaker.name);
+      if (typeof speaker.archived !== 'boolean') invalid();
+      if (speaker.avatar !== null) {
+        object(speaker.avatar, ['shape', 'color']);
+        if (!SHAPES.includes(speaker.avatar.shape) || !COLORS.includes(speaker.avatar.color)) invalid();
+      }
+    }
   }
   if (event.type === 'session.status' && (!['idle', 'running', 'canceling', 'unavailable'].includes(event.status) || typeof event.archived !== 'boolean')) invalid();
   if (event.type === 'routine.result') {

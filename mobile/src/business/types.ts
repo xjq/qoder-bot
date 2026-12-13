@@ -14,6 +14,7 @@ export interface Session {
   welcome?: Welcome;
 }
 export interface MessageImage { mediaType: string | null; sizeBytes: number | null; data: string | null }
+export interface MessageSpeaker { botId: string | null; name: string; avatar: Avatar | null; archived: boolean }
 export interface Message {
   id: string;
   sessionId: string;
@@ -21,6 +22,7 @@ export interface Message {
   text: string;
   images: MessageImage[];
   createdAt: string | null;
+  speaker: MessageSpeaker | null;
 }
 export interface CacheInfo { source: 'cloud' | 'cache'; syncedAt: string | null; stale: boolean }
 export interface ConfigState {

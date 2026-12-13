@@ -3,7 +3,7 @@ import type { HistoryPage, Message, Session, StreamFrame } from '../business/typ
 
 const session: Session = { id: 'session-1', botId: 'bot-1', environmentId: 'env-1', status: 'idle', archived: false, createdAt: '2026-12-01T00:00:00.000Z' };
 const message = (id: string, role: Message['role'], text: string): Message => ({
-  id, sessionId: session.id, role, text, images: [], createdAt: '2026-12-01T00:00:00.000Z',
+  id, sessionId: session.id, role, text, images: [], createdAt: '2026-12-01T00:00:00.000Z', speaker: null,
 });
 const page = (items: Message[], latestEventId: string | null): HistoryPage => ({
   items, nextPage: null, latestEventId, session, cache: { source: 'cloud', syncedAt: null, stale: false },
@@ -86,7 +86,7 @@ describe('mobile chat reducer', () => {
 
   test('timeline.loaded merges cross-session history without moving the live cursor', () => {
     let state = load([message('m1', 'user', 'hi')], 'e9');
-    const other: Message = { id: 'x1', sessionId: 'session-0', role: 'assistant', text: '其他会话', images: [], createdAt: null };
+    const other: Message = { id: 'x1', sessionId: 'session-0', role: 'assistant', text: '其他会话', images: [], createdAt: null, speaker: null };
     state = chatReducer(state, { type: 'timeline.loaded', first: true, payload: { items: [other, ...state.messages], nextPage: 'tl1.next', cache: { source: 'cache', syncedAt: null, stale: false } } });
     expect(state.messages.map(item => item.id)).toEqual(['x1', 'm1']);
     expect(state.cursor).toBe('e9');

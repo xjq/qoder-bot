@@ -473,7 +473,7 @@ test('in-flight message confirmation preserves a newer group and caches the conf
       assert.equal(result.status, 202);
       assert.deepEqual(result.data, { sessionId: 'sess_demo', userMessage: {
         id: 'evt_user_1', sessionId: 'sess_demo', role: 'user', text: 'message spanning group move',
-        images: [], createdAt: '2026-01-03T00:00:00Z',
+        images: [], createdAt: '2026-01-03T00:00:00Z', speaker: null,
       } });
       assert.deepEqual(cache.readSession('sess_demo'), {
         id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_old', status: 'idle', archived: false,

@@ -194,7 +194,7 @@ test('HTTP anchor recovery replays offline deltas with start reset then only fin
     assert.equal(end.frameId, 'end_marker');
     await finalReplay.reader.cancel();
     assert.deepEqual(app.locals.configStore.snapshot().cache.listMessages('sess_demo'), [
-      { id: 'answer', sessionId: 'sess_demo', role: 'assistant', text: 'authoritative final', images: [], createdAt: null },
+      { id: 'answer', sessionId: 'sess_demo', role: 'assistant', text: 'authoritative final', images: [], createdAt: null, speaker: null },
     ]);
     assert.equal(cloud.calls.filter(call => call.method === 'POST' && (call.path === '/sessions' || call.path.endsWith('/events'))).length, 0);
   });

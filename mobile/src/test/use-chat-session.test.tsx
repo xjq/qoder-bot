@@ -5,7 +5,7 @@ import type { HistoryPage, Session, StreamFrame } from '../business/types';
 
 const session: Session = { id: 'session-1', botId: 'bot-1', environmentId: 'env-1', status: 'idle', archived: false, createdAt: '2026-12-01T00:00:00.000Z' };
 const history: HistoryPage = {
-  items: [{ id: 'm0', sessionId: session.id, role: 'user', text: '早', images: [], createdAt: null }],
+  items: [{ id: 'm0', sessionId: session.id, role: 'user', text: '早', images: [], createdAt: null, speaker: null }],
   nextPage: null,
   latestEventId: 'e0',
   session,
@@ -92,7 +92,7 @@ describe('useChatSession against the in-App owner', () => {
 
   test('merged timeline adds other-session history and loadOlder follows the bot-level local token', async () => {
     const fake = fakeOwner();
-    const older = { id: 'old-1', sessionId: 'session-0', role: 'user' as const, text: '更早', images: [], createdAt: null };
+    const older = { id: 'old-1', sessionId: 'session-0', role: 'user' as const, text: '更早', images: [], createdAt: null, speaker: null };
     fake.owner.getTimeline.mockResolvedValue({ data: { items: [older, ...history.items], nextPage: 'tl1.token', cache: timeline.cache }, revision: 'r1' });
     const { result } = renderHook(() => useChatSession(fake.owner, session, 'r1', false, () => undefined));
     await waitFor(() => expect(fake.owner.subscribeSession).toHaveBeenCalled());
@@ -100,7 +100,7 @@ describe('useChatSession against the in-App owner', () => {
     expect(result.current.state.messages.map(item => item.id)).toEqual(['old-1', 'm0']);
     expect(result.current.state.timelineReady).toBe(true);
     expect(result.current.state.cursor).toBe('e0');
-    fake.owner.getTimeline.mockResolvedValue({ data: { items: [{ id: 'old-0', sessionId: 'session-0', role: 'user', text: '最早', images: [], createdAt: null }], nextPage: null, cache: timeline.cache }, revision: 'r1' });
+    fake.owner.getTimeline.mockResolvedValue({ data: { items: [{ id: 'old-0', sessionId: 'session-0', role: 'user', text: '最早', images: [], createdAt: null, speaker: null }], nextPage: null, cache: timeline.cache }, revision: 'r1' });
     await act(async () => { await result.current.loadOlder(); });
     expect(fake.owner.getTimeline).toHaveBeenLastCalledWith('bot-1', 'tl1.token');
     expect(fake.owner.getHistory).toHaveBeenCalledTimes(1);

@@ -48,12 +48,28 @@ export function normalizeSession(raw) {
     ...(welcome ? { welcome: { status: welcome.status === 'sending' ? 'unknown' : welcome.status, messageId: welcome.messageId } } : {}) };
 }
 
-export function normalizeMessage(event, sessionId) {
-  if (!['user.message', 'agent.message'].includes(event?.type)) return null;
+export function normalizeMessage(event, sessionId, group = null) {
+  const type = event?.type;
+  // C023 group red line: only member thread_message_received becomes an assistant message;
+  // Coordinator agent.message / thread_message_sent / every other internal event stays a cursor.
+  if (group && type === 'agent.thread_message_received') {
+    if (typeof event.id !== 'string' || !event.id || !Array.isArray(event.content)) throw new AppError('CLOUD_ERROR');
+    if (event.content.some(block => block === null || typeof block !== 'object' || Array.isArray(block)
+      || typeof block.type !== 'string' || !block.type.trim())) throw new AppError('CLOUD_ERROR');
+    const speaker = group.speakerFor(event);
+    if (speaker === null) return null;
+    const blocks = event.content.filter(block => block.type === 'text');
+    if (blocks.some(block => typeof block.text !== 'string')) throw new AppError('CLOUD_ERROR');
+    const text = blocks.map(block => block.text).join('');
+    if (!text) return null;
+    return { id: event.id, sessionId, role: 'assistant', text, images: [], speaker,
+      createdAt: typeof event.processed_at === 'string' && Number.isFinite(Date.parse(event.processed_at)) ? event.processed_at : null };
+  }
+  if (group ? type !== 'user.message' : !['user.message', 'agent.message'].includes(type)) return null;
   if (typeof event.id !== 'string' || !event.id || !Array.isArray(event.content)) throw new AppError('CLOUD_ERROR');
   if (event.content.some(block => block === null || typeof block !== 'object' || Array.isArray(block)
     || typeof block.type !== 'string' || !block.type.trim())) throw new AppError('CLOUD_ERROR');
-  const role = event.type === 'user.message' ? 'user' : 'assistant';
+  const role = type === 'user.message' ? 'user' : 'assistant';
   const blocks = event.content.filter(block => block.type === 'text');
   if (blocks.some(block => typeof block.text !== 'string')) throw new AppError('CLOUD_ERROR');
   const images = [];
@@ -70,7 +86,8 @@ export function normalizeMessage(event, sessionId) {
   }
   if (!blocks.length && !images.length) return null;
   return { id: event.id, sessionId, role, text: blocks.map(block => block.text).join(''), images,
-    createdAt: typeof event.processed_at === 'string' && Number.isFinite(Date.parse(event.processed_at)) ? event.processed_at : null };
+    createdAt: typeof event.processed_at === 'string' && Number.isFinite(Date.parse(event.processed_at)) ? event.processed_at : null,
+    speaker: null };
 }
 
 export function cacheGeneration(context) {

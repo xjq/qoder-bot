@@ -28,6 +28,7 @@
 | [routine-service.mjs](../server/routine-service.mjs) | Managed Deployment 定时任务：Custom Tool 结构化创建、未归档列表/详情、内容/cron/时区修改、暂停/恢复、归档核对、本地在途防重与未知结果只读核对；不承诺云端幂等、Deployment 乐观锁或物理删除。 |
 | [skill-service.mjs](../server/skill-service.mjs) | 对话创建 Skill 并绑定当前 Bot（C021）：Custom Tool `create_skill` 校验、裸文件树 multipart 一次创建、经 bot-service 追加 Agent `skills` 绑定、四态结果、本地在途防重与 metadata 只读核对；不承诺云端创建幂等，不更新/重建当前 Session，Skill 不入 Bot 投影。 |
 | [group-prompt.mjs](../server/group-prompt.mjs) | 群聊 Coordinator 固定提示词（C022）：强制 `send_to_agent` 委派、严禁自身回答/复述/总结、`@` 路由与接力上限 8 轮、成员名录 botId 消歧、不内嵌群名；群聊创建/投影/成员管理规则见 [C022 归档](./features/2026-12-13-C022-group-chat-bot-core.md)。 |
+| [group-speakers.mjs](../server/group-speakers.mjs) | 群聊发言归属纯模块（C023）：`normalizeThreads` 把上游 thread 列表（容忍 C001 超集字段）归一化为 thread→{botId,agentName}；`resolveSpeaker` 连接当前 PAT 缓存/归档标记解析权威 `speaker`，防御性拦截群聊 Bot 自身 ID（返回 null 即屏蔽）；`groupMessageContext` 提供 normalizeMessage 消费的同步归属闭包，映射刷新由 stream/session-service 编排。 |
 | [stream.mjs](../server/stream.mjs) | 纯业务 SSE 解析、归一化、历史补齐和有界循环；桌面 runtime 复用同一循环，不伪造 req/res。HTTP 写入、背压、握手与连接清理见[服务器版](./server.md)。 |
 | [cache-shape.mjs](../server/cache-shape.mjs) | 业务缓存的纯投影，Node 与移动适配共用；凭据接口可 `await`。 |
 
@@ -241,6 +242,14 @@ assert.equal(normalized.frameId, 'evt_answer');
 assert.equal(normalized.event.message.text, '你好');
 assert.equal(deltaNormalized.frameId, null);
 ```
+
+### 6.3 群聊多成员流与发言归属（C023）
+
+群聊（`Bot.kind==='group'`）路径在实时 SSE、历史分页、合并时间线、缓存与预览五处共用同一不变量：群聊 Bot 自身永不发言。`normalizeMessage(event, sessionId, group)` 传入 group 上下文时仅投影 `user.message`（speaker:null）与成员 `agent.thread_message_received`（assistant + 权威 speaker）；Coordinator `agent.message`、`agent.thread_message_sent` 及其余内部事件返回 null，由 stream 落为 `cursor` 推进游标。`normalizeRawFrame` 在群聊下对 `event_start`/`event_delta` 一律返回 null（不发射成员逐字 delta）。
+
+归属映射只读 `client.listSessionThreads`（`GET /sessions/{id}/threads`）建立 thread→agent.id；stream 在 `session.thread_created` 或收到未知 `from_session_thread_id` 时按需刷新一次，临时失败回退 `from_agent_name`（botId:null）不失败流，CONFIG_CHANGED/PAT 类致命错误照常传播。历史/时间线在 `getHistory`/`getTimeline` 内先取 thread 映射再归一化（`groupProjection`）。speaker 解析缓存活跃名/头像优先，归档成员标 `archived:true` 保留快照名，绝不从正文 `@` 猜身份。
+
+stream 跟踪活跃轮次（user.message 或 running 起、非取消 idle 止）：整轮零成员发言且非用户打断（`sessionService.isCanceling` 或子线程 `stop_reason:cancelled`）时，在 live 阶段 idle 帧后发射一次脱敏 `GROUP_NO_MEMBER_REPLY` error 帧；历史回放不重放旧提示。发送侧 `mentions` 经 `validateAndBuild` 去重校验、session-service 按 Session 名录判定合法性并追加 `[群聊点名]` botId 消歧附注；单聊非空 mentions 拒收。`cancelSession` 复用既有 ackEpoch + 真实 idle 核对（C001 实测 cancel 联动停止子线程），不另建逐线程取消。
 
 ## 7. 活动检查、归档与缓存隐藏实现
 

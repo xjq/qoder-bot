@@ -144,7 +144,9 @@ export class BusinessOwner {
     return this.run<TimelinePage>('getTimeline', page ? { botId, page } : { botId });
   }
 
-  sendMessage(sessionId: string, text: string) { return this.run<SendResult>('sendMessage', { sessionId, text }); }
+  sendMessage(sessionId: string, text: string, mentions?: string[]) {
+    return this.run<SendResult>('sendMessage', mentions ? { sessionId, text, mentions } : { sessionId, text });
+  }
 
   cancelSession(sessionId: string) { return this.run<{ status: string }>('cancelSession', { sessionId }); }
 

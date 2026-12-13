@@ -1,5 +1,6 @@
 import { AppError, asAppError, errorEnvelope } from './errors.mjs';
-import { cloudPage, normalizeMessage } from './sync-service.mjs';
+import { cloudPage, collectPages, normalizeMessage } from './sync-service.mjs';
+import { normalizeThreads, groupMessageContext } from './group-speakers.mjs';
 
 const encoder = new TextEncoder();
 const byteLength = value => encoder.encode(value).byteLength;
@@ -82,18 +83,21 @@ function parseCloudFrame(frame) {
   return raw;
 }
 
-export function normalizeCloudFrame(frame, sessionId) {
-  return normalizeRawFrame(parseCloudFrame(frame), sessionId);
+export function normalizeCloudFrame(frame, sessionId, group = null) {
+  return normalizeRawFrame(parseCloudFrame(frame), sessionId, group);
 }
 
-function normalizeRawFrame(raw, sessionId) {
+function normalizeRawFrame(raw, sessionId, group = null) {
   const wrap = (event, frameId = null) => ({ event: { ...event, sessionId }, frameId });
   if (raw.type === 'event_start') {
+    // C023: group chats never stream Coordinator incremental output; members arrive complete.
+    if (group) return null;
     if (!object(raw.event) || typeof raw.event.type !== 'string' || !raw.event.type) throw cloudError();
     const messageId = eventId(raw.event.id);
     return raw.event.type === 'agent.message' ? wrap({ type: 'message.start', messageId }) : null;
   }
   if (raw.type === 'event_delta') {
+    if (group) return null;
     const messageId = eventId(raw.event_id);
     const delta = raw.delta;
     if (!object(delta) || typeof delta.type !== 'string' || !delta.type) throw cloudError();
@@ -105,7 +109,7 @@ function normalizeRawFrame(raw, sessionId) {
     return wrap({ type: 'message.delta', messageId, text: delta.content.text });
   }
   const id = eventId(raw.id);
-  const message = normalizeMessage(raw, sessionId);
+  const message = normalizeMessage(raw, sessionId, group);
   if (message) return wrap({ type: 'message.complete', message: { ...message, images: message.images.map(image => ({ ...image, data: null })) } }, id);
   const statuses = {
     'session.status_running': 'running', 'session.status_rescheduled': 'running',
@@ -192,8 +196,33 @@ export async function runSessionStream(client, sessionId, cursor,
     check();
     let session = state.session;
     if (session.archived || session.status === 'unavailable') throw new AppError('SESSION_UNAVAILABLE');
-    await wait(botService.assertLive(ctx, session.botId));
+    const bot = await wait(botService.assertLive(ctx, session.botId));
     check();
+    // C023 group orchestration: single main-session stream; member replies arrive complete via
+    // agent.thread_message_received. Thread→speaker map refreshes read-only on demand.
+    const group = bot?.kind === 'group'
+      ? { groupBotId: bot.id, threads: new Map(), dirty: true, live: false, turnActive: false, replies: 0, cancelledStop: false }
+      : null;
+    const ensureThreads = async () => {
+      if (!group || !group.dirty) return;
+      group.dirty = false;
+      try {
+        const raw = await wait(collectPages(page => client.listSessionThreads(sessionId, page), ctx));
+        check();
+        for (const [key, value] of normalizeThreads(raw)) group.threads.set(key, value);
+      } catch (error) {
+        const safe = asAppError(error);
+        if (['CONFIG_CHANGED', 'PAT_INVALID', 'PAT_REQUIRED', 'BOT_ARCHIVED'].includes(safe.code)) throw safe;
+        group.dirty = true;
+      }
+    };
+    const markDirty = raw => {
+      if (raw.type === 'session.thread_created') group.dirty = true;
+      else if (raw.type === 'agent.thread_message_received' && typeof raw.from_session_thread_id === 'string'
+        && !group.threads.has(raw.from_session_thread_id)) group.dirty = true;
+    };
+    const groupContext = group ? groupMessageContext({ groupBotId: group.groupBotId, threads: group.threads,
+      cache: ctx.cache, cacheWarning: () => ctx.cacheWarning() }) : null;
     releaseStream = botService.registerBotStream(ctx, session.botId, stop);
     const opening = Promise.resolve().then(() => client.openStream(sessionId, cursor)).then(upstream => {
       if (finished || context.signal.aborted || !context.isCurrent()) {
@@ -237,7 +266,8 @@ export async function runSessionStream(client, sessionId, cursor,
         const result = cloudPage(await wait(Promise.race([client.listEvents(sessionId, page), pumpFailure])));
         check();
         for (const raw of result.data) {
-          const normalized = normalizeCloudFrame({ id: null, data: JSON.stringify(raw) }, sessionId);
+          if (group) { markDirty(raw); await ensureThreads(); }
+          const normalized = normalizeCloudFrame({ id: null, data: JSON.stringify(raw) }, sessionId, groupContext);
           if (normalized) {
             historyBytes += byteLength(JSON.stringify(normalized));
             checkStateLimit(historyBytes, history.length + 1);
@@ -274,14 +304,22 @@ export async function runSessionStream(client, sessionId, cursor,
       if (frameId !== null && completeIds.has(frameId)) return;
       if (['message.start', 'message.delta'].includes(event.type) && completeIds.has(event.messageId)) return;
       if (frameId !== null) checkId(frameId);
+      if (group && event.type === 'message.complete') {
+        if (event.message.role === 'user') { group.turnActive = true; group.replies = 0; group.cancelledStop = false; }
+        else group.replies++;
+      }
       if (event.type === 'message.complete') {
         ctx.assertCurrent();
         try { ctx.cache.upsertMessages(sessionId, [event.message]); }
         catch { ctx.cacheWarning(); }
       }
+      let groupHint = false;
       if (event.type === 'session.status') {
+        if (group && event.status === 'running' && !group.turnActive) { group.turnActive = true; group.replies = 0; group.cancelledStop = false; }
         // Replayed idle cannot release a cancel guard or enable sending. Only a fresh GET can.
+        let wasCanceling = false;
         if (event.status === 'idle') {
+          wasCanceling = group ? sessionService.isCanceling(ctx, sessionId) : false;
           const fresh = await wait(sessionService.getSessionState(ctx, sessionId));
           check();
           session = fresh.session;
@@ -289,10 +327,15 @@ export async function runSessionStream(client, sessionId, cursor,
         }
         event.archived = session.archived;
         session = { ...session, status: event.status, archived: event.archived };
+        if (group && event.status === 'idle') {
+          groupHint = group.live && group.turnActive && group.replies === 0 && !wasCanceling && !group.cancelledStop;
+          group.turnActive = false;
+        }
       }
       await write(event, frameId);
       if (frameId !== null) { completeIds.add(frameId); idBytes += byteLength(frameId); }
       await flushWarning();
+      if (groupHint) await write({ type: 'error', sessionId, ...errorEnvelope(new AppError('GROUP_NO_MEMBER_REPLY')) });
       if (event.type === 'session.status' && (event.archived || event.status === 'unavailable')) {
         throw new AppError(event.archived ? 'BOT_ARCHIVED' : 'SESSION_UNAVAILABLE');
       }
@@ -361,6 +404,11 @@ export async function runSessionStream(client, sessionId, cursor,
       frames = [];
       for (const frame of currentFrames) {
         const raw = parseCloudFrame(frame);
+        if (group) {
+          if (raw.type === 'session.thread_status_idle' && raw.stop_reason?.type === 'cancelled') group.cancelledStop = true;
+          markDirty(raw);
+          await ensureThreads();
+        }
         if (raw.type === 'agent.custom_tool_use' && typeof raw.name === 'string') {
           const answer = routineService && raw.name === routineService.toolName ? answerRoutineTool
             : skillService && raw.name === skillService.toolName ? answerSkillTool : null;
@@ -372,7 +420,7 @@ export async function runSessionStream(client, sessionId, cursor,
             continue;
           }
         }
-        const normalized = normalizeRawFrame(raw, sessionId);
+        const normalized = normalizeRawFrame(raw, sessionId, groupContext);
         if (raw.type === 'event_start' && raw.event.type !== 'agent.message'
           && !completeIds.has(raw.event.id) && !hiddenIds.has(raw.event.id)) {
           checkId(raw.event.id);
@@ -392,6 +440,7 @@ export async function runSessionStream(client, sessionId, cursor,
       await processChunk(chunk);
     }
     await write({ type: 'ready', sessionId });
+    if (group) group.live = true;
     await flushWarning();
     for (;;) {
       check();

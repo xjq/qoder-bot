@@ -78,6 +78,10 @@ export function openPatCache({ cacheDir, pat } = {}) {
   const filterPage = (value) => {
     if (Array.isArray(value)) return value.map(filterPage).filter((item) => item !== HIDDEN);
     if (!object(value)) return value;
+    // C023: a speaker projection is opaque attribution metadata, not a bot reference; an archived
+    // member's historical messages must stay visible (archived:true), never hidden by filterPage.
+    const keys = Object.keys(value);
+    if (keys.length === 4 && keys.every(key => ['botId', 'name', 'avatar', 'archived'].includes(key))) return value;
     if ((typeof value.botId === 'string' && archived(value.botId))
       || (typeof value.id === 'string' && object(value.avatar) && archived(value.id))
       || (typeof value.id === 'string' && typeof value.botId === 'string'
