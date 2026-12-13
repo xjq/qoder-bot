@@ -2,6 +2,41 @@
 
 本文件记录 QoderBot 每个正式版本的用户向变更。每次发版（推送 `v*` tag 发布 GitHub Release）时同步更新本文件，条目与对应 Release 正文保持一致。
 
+## [0.1.3] - 2026-12-13
+
+本版本为 Web/桌面与 Android 带来 Bot 回复基础 Markdown 渲染和 Bot 列表最近消息预览，并修复 Android 长代码块导致的消息不可达问题。
+
+**✨ 新功能**
+
+- **Bot 回复基础 Markdown 渲染（Web/桌面、Android）**
+Bot 回复现可显示标题、有序/无序列表、加粗/斜体/删除线、行内代码、引用块、分割线与代码块（长代码行横向滚动）；你发送的消息保持纯文本。表格、图片、外链、HTML 等不支持的语法一律按字面文本显示，不加载外部资源、不执行任何内容；超长或异常内容自动安全降级为纯文本，原文一字不丢（#45、#46）。
+- **Bot 列表最近消息预览（Web/桌面、Android）**
+Bot 列表名字下方的副标题由固定「云端对话」改为显示该 Bot 最近一条消息的首句（≤100 字符，单行自适应省略）；无预览数据时回退「云端对话」，不新增云端请求（#38、#39）。
+
+**🐛 修复**
+
+- **Android 长代码块布局缺陷**：修复 Bot 回复含代码块时卡片后出现大块空白、后续消息无法滚动到达的问题；代码块高度现随系统字体放大正确缩放，浅/深主题均验证（#46）。
+
+**📦 发布与更新**
+
+- 发布流水线升级：发版前自动执行归档一致性、全量测试与版本元数据三重门禁，Release 以草稿态完成全部资产与哈希校验后原子公开，失败不产生半成品发布。
+- Android 安装包 versionCode 递增至 4，`android-update.json` 更新清单同步更新；已装 0.1.2 正式包的设备可经应用内更新检查升级。
+- iOS 独立客户端工程链路配置已合入（#24），为后续 iOS 安装包做准备；本版本仍不提供 iOS 安装包。
+
+**⚠️ 已知限制**
+
+- Windows 安装包未代码签名，首次运行或更新安装可能触发 SmartScreen 安全提示；Windows 应用内更新的真实源升级验收尚未完成。
+- macOS 包未签名未公证，首次打开需右键 → 打开；应用内覆盖升级需签名后才可用，当前升级请手动下载新 zip；macOS 真机 GUI 验收尚未完成。
+- Android 应用内更新的真机全链路验收（覆盖安装、冷启动恢复等）尚未完成；此前安装测试签名包的设备与正式包签名不同，需卸载后重装（卸载会清除本地数据）。
+- Markdown 渲染的 Windows/macOS 原生窗口验收尚未完成（代码已随同一 Web 产物生效）；iOS Markdown 呈现与验收在后续版本提供。
+- Bot 列表最近消息预览的 Windows/macOS 真实桌面窗口验收尚未完成；iOS 展示在后续版本提供。
+- 部分 Android 设备上软键盘开启时可能遮挡输入框（既有问题，独立跟踪中）。
+- 桌面端图片消息仍以占位卡片展示，真图渲染在后续版本提供。
+- Firefox 下侧栏滚动条静止时仍显示（Chromium-only 设计）。
+- 多会话合并历史的 Windows/macOS/Android/iOS 真机验收尚未完成。
+
+**资产清单**：Windows NSIS 安装包（`.exe`）、`.exe.blockmap`、`latest.yml`；Android 正式签名 APK（`QoderBot-Android-0.1.3.apk`）、`android-update.json`；macOS universal zip（`QoderBot-0.1.3-mac.zip`）、`latest-mac.yml`。
+
 ## [0.1.2] - 2026-12-12
 
 本版本带来 Android 应用内更新入口、首个 macOS 安装包，以及欢迎页与侧栏的视觉更新。
@@ -105,6 +140,7 @@ SSE 增量输出、断线自动补齐、随时打断当前轮并在同会话继�
 
 **资产清单**：Windows NSIS 安装包（`.exe`）、`.exe.blockmap`、`latest.yml`（更新源元数据）。
 
+[0.1.3]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.3
 [0.1.2]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.2
 [0.1.1]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.1
 [0.1.0]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.0
