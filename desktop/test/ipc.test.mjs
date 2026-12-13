@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 
 const origin = 'http://127.0.0.1:8088';
 const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage', 'cancelSession', 'ensureEnvironment',
+  'createGroupBot', 'getGroupMembers', 'updateGroupMembers', 'checkGroupMembers',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
   'getUpdateState', 'checkForUpdates', 'installUpdate'];
 const pause = () => new Promise(resolve => setImmediate(resolve));
@@ -379,6 +380,8 @@ test('every business capability accepts its permitted input and nothing else', a
     getConfig: {}, configure: { pat: 'synthetic-pat' }, disconnect: {}, listBots: {},
     createBot: { name: 'sample', system: 'default', avatar: { shape: 'star', color: 'blue' }, operationId: '11111111-1111-4111-8111-111111111111' },
     getBot: { botId: 'bot' }, renameBot: { botId: 'bot', name: 'new' }, checkBotName: { botId: 'bot', name: 'new' },
+    createGroupBot: { name: 'group', avatar: { shape: 'star', color: 'blue' }, operationId: '11111111-1111-4111-8111-111111111111', members: ['agent_a', 'agent_b'] },
+    getGroupMembers: { botId: 'bot' }, updateGroupMembers: { botId: 'bot', members: ['agent_a'] }, checkGroupMembers: { botId: 'bot', members: ['agent_a'] },
     moveBot: { botId: 'bot', group: null }, checkBotGroup: { botId: 'bot', group: null }, archiveBot: { botId: 'bot' },
     findSession: { botId: 'bot' }, startSession: { botId: 'bot' }, getSession: { sessionId: 'session' },
     getHistory: { sessionId: 'session', page: 'opaque/page' }, getTimeline: { botId: 'bot', page: 'tl1.opaque' }, sendMessage: { sessionId: 'session', text: 'hello' },
@@ -590,6 +593,33 @@ test('checkSkillCreate passes through the shared runtime with an opaque custom-t
   rejected(await f.business('checkSkillCreate', { botId: 'bad id', operationId: 'evt_skill_1' }));
   rejected(await f.business('checkSkillCreate', { botId: 'agent_demo', operationId: 42 }));
   rejected(await f.business('checkSkillCreate', { botId: 'agent_demo', operationId: 'evt_skill_1', name: 42 }));
+});
+
+test('group chat capabilities validate the member list and pass normalized group projections unchanged', async t => {
+  const f = await setup(t);
+  const create = { name: '测试群', avatar: { shape: 'moon', color: 'cyan' }, operationId: '11111111-1111-4111-8111-111111111111', members: ['agent_alice', 'agent_bob'] };
+  assert.equal((await f.business('createGroupBot', create)).ok, true);
+  assert.deepEqual(f.calls.at(-1).input, create);
+  rejected(await f.business('createGroupBot', { ...create, system: 'override' }));
+  rejected(await f.business('createGroupBot', { ...create, operationId: 'not-a-uuid' }));
+  rejected(await f.business('createGroupBot', { ...create, members: [] }));
+  rejected(await f.business('createGroupBot', { ...create, members: ['agent_a', 'agent_b', 'agent_c', 'agent_d', 'agent_e', 'agent_f', 'agent_g', 'agent_h', 'agent_i', 'agent_j', 'agent_k'] }));
+  rejected(await f.business('createGroupBot', { ...create, members: ['bad id'] }));
+  rejected(await f.business('createGroupBot', { ...create, members: [42] }));
+  rejected(await f.business('createGroupBot', { ...create, members: 'agent_alice' }));
+  assert.equal((await f.business('getGroupMembers', { botId: 'agent_group' })).ok, true);
+  rejected(await f.business('getGroupMembers', { botId: 'bad id' }));
+  rejected(await f.business('getGroupMembers', { botId: 'agent_group', members: ['agent_a'] }));
+  assert.equal((await f.business('updateGroupMembers', { botId: 'agent_group', members: ['agent_alice'] })).ok, true);
+  rejected(await f.business('updateGroupMembers', { botId: 'agent_group', members: [] }));
+  rejected(await f.business('updateGroupMembers', { botId: 'agent_group' }));
+  assert.equal((await f.business('checkGroupMembers', { botId: 'agent_group', members: ['agent_alice'] })).ok, true);
+  rejected(await f.business('checkGroupMembers', { botId: 'agent_group', members: [null] }));
+  const groupBot = { id: 'agent_group', name: '测试群', avatar: { shape: 'moon', color: 'cyan' }, group: null, kind: 'group',
+    members: [{ botId: 'agent_alice', name: 'alice', avatar: { shape: 'star', color: 'blue' }, state: 'active' },
+      { botId: 'agent_bob', name: null, avatar: null, state: 'unknown' }] };
+  const g = await setup(t, { execute: async () => ({ data: { bot: groupBot, archived: false, confirmed: true }, revision: 'rev-one' }) });
+  assert.deepEqual((await g.business('getBot', { botId: 'agent_group' })).data, { bot: groupBot, archived: false, confirmed: true });
 });
 
 test('skill.result stream frames pass through only normalized skill fields', async t => {

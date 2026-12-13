@@ -20,8 +20,9 @@
 | [cache-store.mjs](../server/cache-store.mjs) | `openPatCache`、元数据事务、归档标记、消息 upsert、查询页及 generation 失效；不接受 HTTP 输入指定文件路径。桌面只打包该缓存适配，不含 HTTP BFF。 |
 | [sync-service.mjs](../server/sync-service.mjs) | 完整分页、Bot/Session/Message 归一化、操作代次及缓存 generation 检查；不全账号预下载历史。 |
 | [qca-client.mjs](../server/qca-client.mjs) | Managed 上游访问、认证、分页、超时及安全错误映射；生产固定基址，测试注入，不从 HTTP 输入读取任意 URL。 |
-| [bot-defaults.mjs](../server/bot-defaults.mjs)、[bot-format.mjs](../server/bot-format.mjs) | 默认模型、输入校验、名字与白名单头像映射、模型目录校验。 |
-| [bot-service.mjs](../server/bot-service.mjs) | Bot 创建/列表/状态/归档、按 PAT 缓存标识与 botId 的共享操作守卫、Session 预占及本地流登记。 |
+| [bot-defaults.mjs](../server/bot-defaults.mjs)、[bot-format.mjs](../server/bot-format.mjs) | 默认模型、输入校验、名字与白名单头像映射、模型目录校验；群聊输入校验（`validateGroupBotInput`/`validateGroupMembersUpdate`）、Coordinator 正文构造（`buildGroupAgentBody`）与 `kind`/`members` 归一化投影及缓存连接解析（`resolveGroupMembers`）。 |
+| [group-prompt.mjs](../server/group-prompt.mjs) | 群聊 Coordinator 固定提示词纯模板（C022）：成员名录+botId 消歧、显式 `send_to_agent` 委派、@点名/自动择员/互相@接力、8 轮上限；不内嵌群自身名字。 |
+| [bot-service.mjs](../server/bot-service.mjs) | Bot 创建/列表/状态/归档、按 PAT 缓存标识与 botId 的共享操作守卫、Session 预占及本地流登记；群聊创建（`createGroupBot`，逐成员精确校验、不自动建 Session）、权威名录读取（`getGroupMembers`）、声明式成员更新与只读核对（`updateGroupMembers`/`checkGroupMembers`，共用元数据写互斥与 OCC 未知回读范式）。 |
 | [environment-service.mjs](../server/environment-service.mjs) | `ensureDefaultEnvironment` 分页查找并准备默认云环境，同 PAT 并发合并。 |
 | [session-service.mjs](../server/session-service.mjs) | `findSession`、`startSession`、`getHistory`、`getTimeline`、`getSessionState`、`sendMessage`、`cancelSession`；上下文作为参数传递，旧会话不迁移环境。 |
 | [timeline-service.mjs](../server/timeline-service.mjs) | Bot 级合并时间线纯模块：Session 最老排序、跨 Session 事件时间升序归并/真实事件 ID 去重、逐 Session 欢迎过滤、null 时间锚定与本地不透明续拉令牌编解码；不访问云或缓存，编排留在 session-service。 |
@@ -123,6 +124,12 @@ assert.deepEqual(normalizeAgent(cloudAgent), {
 交互与功能边界见[Bot 创建与内联重命名](./features/2026-11-29-bot-creation.md)，格式只见[接口契约](./api-contract.md)。`updateBotName` 使用同一个 `metadataMutation` 守卫，精确读取 Agent 当前版本后只更新 name，以及精确匹配默认正文时的 system；不更新已有 Session 或其它 Agent 字段。`checkBotName` 持有最近 `nameObservation`，按原始 name、必要的 system、新版本与当前观察/缓存代次只读核对；未知结果不能按同名缓存成功，失败不自动重发。确认响应必须保留预读中已有的 description、metadata 和 archived_at 投影字段，缺失或类型损坏（含 metadata 非平面字符串值）转为只读核对，避免默认映射丢失头像、分组或欢迎标记。更新期间缓存代次变化时再精确只读查询当前云值，目标不符或再次代次变化则保持未知，不能用迟到成功响应覆盖新同步。确认写入后失效 Bot 分页；Session/历史仍按各自代次保存，避免迟到旧投影回滚新名字。
 
 回归入口：[bot-rename.test.mjs](../server/test/bot-rename.test.mjs)，覆盖字段保留、Unicode 输入、版本冲突、未知响应与只读核对、云成功缓存失败、分组/归档互斥、聊天保持、旧列表与旧 PAT 隔离。上游依据：[Agent 更新文档](https://docs.qoder.com/cloud-agents/api/agents/update)于 2026-11-29 核对，version 为整数、成功返回直接 Agent 对象、未提供的字段保持原值；文档核对和模拟回归不是本次真实云资源验收。
+
+### 3.6 群聊 Bot 创建、投影与成员管理（C022）
+
+对象、请求和错误只见[接口契约](./api-contract.md) v15；上游行为依据 [C001 真实云能力取证](./features/2026-12-13-qca-multiagent-group-capability.md)。`createGroupBot` 校验 name/avatar/operationId 与 1–10 个成员后逐成员精确 `getAgent`（存在、未归档、qoderbot_ 前缀、非群聊），以 `buildGroupAgentBody` 构造 `multiagent:{type:'coordinator',agents:[{type:'agent',id}]}`（省略成员 version 由云钉住最新）、仅内置 toolset 的 tools 与服务端 Coordinator 提示词（`group-prompt.mjs`，显式 `send_to_agent`），metadata 写 `qoderbot_group_v1:'enabled'`，透传 Idempotency-Key；不自动初始化 Session/欢迎语，损坏成功体转 `CREATE_OUTCOME_UNKNOWN`。`normalizeAgent` 恒投影 `kind`，群聊附 `members` 摘要；`resolveGroupMembers` 以当前 PAT 缓存连接解析 name/avatar/state（active/archived/unknown），归档成员保留最后已知快照名，解析不到不冒充归档；旧缓存行缺省读 `chat`。`getGroupMembers` 逐成员精确读取云对象（含已归档）返回权威名录。`updateGroupMembers` 共用 `metadataMutation` 互斥，声明式全量集合经 `updateAgentMultiagent` 以当前 version 部分更新 `{multiagent,system,version}`，保留 description/tools/skills/未知元数据；乱序同集合保持当前名录顺序实现真 noWrite；409 明确拒绝零重试，未知结果新客户端只读回读；`checkGroupMembers` 按 `membersObservation` 基准 version+集合相等+提示词名录同步只读核对。成员变更为快照语义：既有 Session 不热更新，不重建不销毁；归档群聊复用 `deleteBot` 守卫，不触碰成员 Bot。
+
+回归入口：[group-bots.test.mjs](../server/test/group-bots.test.mjs)（合成上游，覆盖黄金路径、非法/嵌套/归档成员、投影与 stale 页、成员增删与字段保留、OCC 冲突、丢失响应回读、核对语义、互斥不阻断聊天、归档隔离与 PAT 切换）；桌面 IPC 白名单与移动 App 内业务层独立 fixture 分别见 [ipc.test.mjs](../desktop/test/ipc.test.mjs) 与 [group-bots.test.ts](../mobile/src/test/group-bots.test.ts)。合成上游通过不代表真实云 Multiagent 创建或五端 UI 已验收。
 
 ## 4. SQLite 缓存、会话与历史实现
 

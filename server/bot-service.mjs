@@ -481,9 +481,15 @@ export function createBotService() {
         verified.push(await verifyGroupMember(context, botId));
         assertCurrent(context);
       }
-      const system = buildGroupPrompt(verified);
+      // Same set in a different order keeps the current roster's prompt order so an
+      // unchanged roster stays a true no-write instead of bumping the cloud version.
+      const currentIds = groupMemberIds(raw);
+      const ordered = sameMemberSet(currentIds, members)
+        ? currentIds.map(botId => verified.find(member => member.botId === botId)).filter(Boolean)
+        : verified;
+      const system = buildGroupPrompt(ordered);
       const observation = { version: raw.version, members, system,
-        noWrite: sameMemberSet(groupMemberIds(raw), members) && raw.system === system,
+        noWrite: sameMemberSet(currentIds, members) && raw.system === system,
         projectionFields: ['description', 'metadata', 'tools', 'skills', 'archived_at'].filter(key => Object.hasOwn(raw, key)) };
       guard.membersObservation = observation;
       const persist = confirmed => {
@@ -525,10 +531,10 @@ export function createBotService() {
     const raw = await getRawAgent(context, id);
     if (raw.archived_at && !guard.archived) markArchived(context, id, raw.archived_at);
     const archived = Boolean(raw.archived_at) || archivedLocally(context, id);
-    const confirmed = !archived && guard.membersObservation === observation && observation
+    const confirmed = Boolean(!archived && guard.membersObservation === observation && observation
       && sameMemberSet(observation.members, members)
       && (generation === null || cacheGeneration(context) === generation)
-      && matchesMembersObservation(raw, id, observation);
+      && matchesMembersObservation(raw, id, observation));
     const bot = resolveGroupMembers(normalizeAgent(raw), context.cache);
     if (confirmed) {
       try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
