@@ -256,6 +256,52 @@ export function createBotService() {
       return persist(updated);
     } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
   };
+  const bindBotSkill = async (context, id, skillId) => {
+    if (typeof skillId !== 'string' || !skillId) throw new AppError('INVALID_INPUT');
+    assertCurrent(context);
+    const guard = guardFor(context, id);
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    // Same metadata mutex as rename/group: never blocks Session creation, sending or live streams.
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) throw new AppError('BOT_UPDATE_CONFLICT');
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    try {
+      const raw = await getRawAgent(context, id);
+      assertCurrent(context);
+      if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+      if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+      if (!Number.isSafeInteger(raw.version) || raw.version <= 0) throw new AppError('CLOUD_ERROR');
+      const existing = raw.skills ?? [];
+      if (!Array.isArray(existing)) throw new AppError('CLOUD_ERROR');
+      const bound = agent => agent?.id === id && !agent.archived_at && Array.isArray(agent.skills)
+        && agent.skills.some(entry => entry !== null && typeof entry === 'object' && entry.skill_id === skillId);
+      // Already bound: idempotent no-write success.
+      if (bound(raw)) return raw;
+      const skills = [...existing, { type: 'custom', skill_id: skillId }];
+      const confirmed = agent => bound(agent) && Number.isSafeInteger(agent.version) && agent.version > raw.version;
+      let updated;
+      try {
+        assertCurrent(context);
+        updated = await context.client.updateAgentSkills(id, skills, raw.version);
+        assertCurrent(context);
+        if (!confirmed(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      } catch (error) {
+        assertCurrent(context);
+        if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
+        try {
+          updated = context.withFreshClient
+            ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+          assertCurrent(context);
+        } catch (confirmationError) {
+          assertCurrent(context);
+          if (confirmationError.code === 'PAT_INVALID') throw confirmationError;
+          updated = null;
+        }
+        if (!confirmed(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      }
+      return updated;
+    } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
+  };
   const deleteBot = async (context, id) => {
     const guard = guardFor(context, id);
     if (guard.mutation || guard.metadataMutation || guard.blockers.size) throw new AppError('BOT_BUSY');
@@ -353,7 +399,7 @@ export function createBotService() {
     return { bot };
   };
   return {
-    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
+    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
     reserveSession, isSessionPending,
     registerBotStream(context, id, stop) {
       if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');

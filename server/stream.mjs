@@ -120,7 +120,7 @@ function normalizeRawFrame(raw, sessionId) {
 }
 
 export async function runSessionStream(client, sessionId, cursor,
-  { context, botService, sessionService, routineService, onEvent, onHeartbeat = () => {}, onOpen = () => {}, onInterrupt = () => {} }) {
+  { context, botService, sessionService, routineService, skillService, onEvent, onHeartbeat = () => {}, onOpen = () => {}, onInterrupt = () => {} }) {
   let reader, upstreamBody, releaseStream, timer, stopReason, finished = false;
   const discardBody = body => { try { Promise.resolve(body?.cancel()).catch(() => {}); } catch { /* Closed upstream. */ } };
   let buffering = false, pumpDone = true, bufferedBytes = 0, warning = false;
@@ -301,7 +301,7 @@ export async function runSessionStream(client, sessionId, cursor,
     let frames = [];
     const parser = createSseParser(frame => frames.push(frame));
     // A custom tool call pauses the cloud turn until the client returns its result;
-    // only the registered scheduling tool is executed, everything else stays a cursor.
+    // only registered tools are executed, everything else stays a cursor.
     const answerRoutineTool = async (raw, id) => {
       let outcome;
       try {
@@ -327,6 +327,33 @@ export async function runSessionStream(client, sessionId, cursor,
       }
       return { type: 'routine.result', sessionId, eventId: id, status: outcome.status, routine: outcome.routine, error: outcome.error };
     };
+    const answerSkillTool = async (raw, id) => {
+      let outcome;
+      try {
+        const result = await skillService.createFromToolCall(ctx, session.botId, { id, name: raw.name, input: raw.input });
+        outcome = { status: result.status, skill: result.skill, error: result.error ? errorEnvelope(result.error).error : null };
+      } catch (error) {
+        check();
+        const safe = asAppError(error);
+        if (['CONFIG_CHANGED', 'PAT_INVALID', 'PAT_REQUIRED', 'BOT_ARCHIVED'].includes(safe.code)) throw safe;
+        const unknown = ['SKILL_CREATE_OUTCOME_UNKNOWN', 'UPDATE_OUTCOME_UNKNOWN', 'SEND_OUTCOME_UNKNOWN'].includes(safe.code);
+        outcome = { status: unknown ? 'unknown' : 'failed', skill: null, error: errorEnvelope(safe).error };
+      }
+      const text = outcome.status === 'created'
+        ? `已创建 Skill ${outcome.skill.name}（${outcome.skill.id}）并绑定到当前 Bot。绑定对之后新建的会话生效，当前会话不会自动变更。`
+        : outcome.status === 'created_unbound'
+          ? `Skill 已创建（${outcome.skill.id}）但绑定失败：${outcome.error.code}。不要自动重试创建；请核对后由用户决定是否重新绑定。`
+          : outcome.status === 'failed' ? `Skill 创建失败：${outcome.error.code}。`
+            : 'Skill 创建/绑定结果待确认，请核对 Skill 列表与当前 Bot 的绑定，不要自动重试。';
+      try { await ctx.client.sendCustomToolResult(sessionId, id, text); check(); }
+      catch (error) {
+        check();
+        const safe = asAppError(error);
+        if (['CONFIG_CHANGED', 'PAT_INVALID', 'PAT_REQUIRED', 'BOT_ARCHIVED'].includes(safe.code)) throw safe;
+        outcome = { status: 'unknown', skill: outcome.skill, error: errorEnvelope(new AppError('SEND_OUTCOME_UNKNOWN')).error };
+      }
+      return { type: 'skill.result', sessionId, eventId: id, status: outcome.status, skill: outcome.skill, error: outcome.error };
+    };
     const processChunk = async chunk => {
       if (chunk.byteLength > BUFFER_LIMIT) throw cloudError();
       parser.push(decoder.decode(chunk, { stream: true }));
@@ -334,13 +361,16 @@ export async function runSessionStream(client, sessionId, cursor,
       frames = [];
       for (const frame of currentFrames) {
         const raw = parseCloudFrame(frame);
-        if (raw.type === 'agent.custom_tool_use' && routineService && typeof raw.name === 'string'
-          && raw.name === routineService.toolName) {
-          const customToolId = eventId(raw.id);
-          if (!completeIds.has(customToolId)) {
-            await processFrame({ event: await answerRoutineTool(raw, customToolId), frameId: customToolId });
+        if (raw.type === 'agent.custom_tool_use' && typeof raw.name === 'string') {
+          const answer = routineService && raw.name === routineService.toolName ? answerRoutineTool
+            : skillService && raw.name === skillService.toolName ? answerSkillTool : null;
+          if (answer) {
+            const customToolId = eventId(raw.id);
+            if (!completeIds.has(customToolId)) {
+              await processFrame({ event: await answer(raw, customToolId), frameId: customToolId });
+            }
+            continue;
           }
-          continue;
         }
         const normalized = normalizeRawFrame(raw, sessionId);
         if (raw.type === 'event_start' && raw.event.type !== 'agent.message'

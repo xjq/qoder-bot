@@ -3,6 +3,7 @@ import { createConfigStore } from './config-store.mjs';
 import { createBotService } from './bot-service.mjs';
 import { createSessionService } from './session-service.mjs';
 import { createRoutineService } from './routine-service.mjs';
+import { createSkillService } from './skill-service.mjs';
 import { ensureDefaultEnvironment } from './environment-service.mjs';
 import { syncMetadata, cloudPage } from './sync-service.mjs';
 import { validateObject, validateId, validatePage, validatePat, validateCursor } from './validation.mjs';
@@ -42,6 +43,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
   const botService = createBotService();
   const sessionService = createSessionService({ botService, hashPrompt });
   const routineService = createRoutineService({ botService });
+  const skillService = createSkillService({ botService });
   const environmentOwner = {};
   const configurationTasks = new Set(), subscriptions = new Set();
   let restoration, restorationError, configurationVersion = 0, manualCandidate, manualMethod, shutdownPromise, closed = false;
@@ -220,6 +222,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     archiveRoutine: (ctx, { botId, routineId }) => routineService.archiveRoutine(ctx, botId, routineId),
     checkRoutine: (ctx, { botId, routineId, ...input }) => routineService.checkRoutine(ctx, botId, routineId, input),
     checkRoutineCreate: (ctx, { botId, operationId, name }) => routineService.checkRoutineCreate(ctx, botId, operationId, name),
+    checkSkillCreate: (ctx, { botId, operationId, name }) => skillService.checkSkillCreate(ctx, botId, operationId, name),
   };
   const fields = {
     listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId'],
@@ -231,6 +234,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     pauseRoutine: ['botId', 'routineId'], resumeRoutine: ['botId', 'routineId'], archiveRoutine: ['botId', 'routineId'],
     checkRoutine: ['botId', 'routineId', 'operation', 'content', 'cron', 'timezone', 'baselineUpdatedAt'],
     checkRoutineCreate: ['botId', 'operationId', 'name'],
+    checkSkillCreate: ['botId', 'operationId', 'name'],
   };
   const executeInContext = (method, input, context) => {
     if (typeof method !== 'string' || !Object.hasOwn(operations, method)) throw new AppError('INVALID_INPUT');
@@ -273,7 +277,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     try {
       validateId(sessionId); validateCursor(cursor);
       if (typeof onEvent !== 'function' || onHeartbeat !== undefined && typeof onHeartbeat !== 'function') throw new AppError('INVALID_INPUT');
-      const task = runSessionStream(context.client, sessionId, cursor, { context, botService, sessionService, routineService, onEvent, onHeartbeat });
+      const task = runSessionStream(context.client, sessionId, cursor, { context, botService, sessionService, routineService, skillService, onEvent, onHeartbeat });
       subscriptions.add(task);
       try { await task; } finally { subscriptions.delete(task); }
     } catch (error) { throw await handleError(context, error); }
@@ -283,12 +287,12 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     if (!shutdownPromise) {
       closed = true; ++configurationVersion; restorationError = null;
       const cleared = configStore.clear(undefined, { forget: false });
-      sessionService.shutdown(); botService.shutdown(); routineService.shutdown();
+      sessionService.shutdown(); botService.shutdown(); routineService.shutdown(); skillService.shutdown();
       shutdownPromise = Promise.allSettled([cleared, ...configurationTasks, ...subscriptions]).then(() => undefined);
     }
     return shutdownPromise;
   };
   restoreSavedConfig();
   return { execute, getRevision: () => configStore.snapshot().revision, subscribe, shutdown,
-    configStore, botService, sessionService, routineService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
+    configStore, botService, sessionService, routineService, skillService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
 }

@@ -6,9 +6,9 @@
 
 2026-11-30 确认的[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)保留本 HTTP/SSE 契约及服务器版前后端；桌面 IPC 与移动 App 内业务层目标复用归一化语义，但不复制字段表或冒充 HTTP 传输。此次仅补充适用边界，不改接口格式、版本或当前实现。
 
-## 共同接口契约 v13
+## 共同接口契约 v14
 
-这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v13变更 Bot 列表最近消息预览（2026-12-08，issue #37）：`GET /api/bots` 响应新增列表级派生映射 `previews: {[botId]:string}`，恒出现、可为空对象；值来自本地消息缓存按合并时间线语义取最新一条文本非空消息的第一句（规则见下文 previews 段），无可用缓存消息的 Bot 无键。预览不入 Bot 对象、不落缓存、不为列表新增云端拉取；Bot 对象与其余接口不变。v12 的会话连接与合并时间线语义（2026-12-08，issue #29：`GET /api/bots/:botId/session` 恢复**最老创建**的非归档可用会话，完整分页后按云创建时间升序判定，不按 ID 字典序、不解析页令牌；`Session` 对象含 `createdAt`；Bot 级合并时间线 `GET /api/bots/:botId/messages` 按事件时间升序、跨 Session 按真实事件 ID 去重无感合并）、v11 的 Managed Deployment 定时任务语义与 v10 全部既有语义（消息附件、名称更新与只读核对、自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式）保留；单会话历史、SSE、发送/取消接口不变。旧日期实测记录不代表 v13 已验收。创建定时任务没有独立 HTTP 入口，只来自 Agent 的 `create_deployment` Custom Tool 调用。
+这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。v14变更对话创建 Skill 并绑定当前 Bot（2026-12-13，issue #57）：新建 Bot 的 Agent `tools` 增补 `create_skill` Custom Tool；新增 SSE 帧 `skill.result`（四态 `created|created_unbound|failed|unknown`）与只读核对路由 `POST /api/bots/:botId/skills/check-create`；新增错误码 `SKILL_CREATE_OUTCOME_UNKNOWN`(502)。创建 Skill 没有独立 HTTP 入口，只来自 Custom Tool 调用；绑定对之后新建的会话生效，本片不更新、不重建当前 Session。v13 的 Bot 列表最近消息预览（2026-12-08，issue #37：`GET /api/bots` 响应新增列表级派生映射 `previews: {[botId]:string}`，恒出现、可为空对象；值来自本地消息缓存按合并时间线语义取最新一条文本非空消息的第一句（规则见下文 previews 段），无可用缓存消息的 Bot 无键。预览不入 Bot 对象、不落缓存、不为列表新增云端拉取；Bot 对象与其余接口不变）、v12 的会话连接与合并时间线语义（2026-12-08，issue #29：`GET /api/bots/:botId/session` 恢复**最老创建**的非归档可用会话，完整分页后按云创建时间升序判定，不按 ID 字典序、不解析页令牌；`Session` 对象含 `createdAt`；Bot 级合并时间线 `GET /api/bots/:botId/messages` 按事件时间升序、跨 Session 按真实事件 ID 去重无感合并）、v11 的 Managed Deployment 定时任务语义与 v10 全部既有语义（消息附件、名称更新与只读核对、自动云会话/欢迎初始化、分组、凭据生命周期及既有 SSE 帧格式）保留；单会话历史、SSE、发送/取消接口不变。旧日期实测记录不代表 v14 已验收。创建定时任务没有独立 HTTP 入口，只来自 Agent 的 `create_deployment` Custom Tool 调用。
 
 ### 对象与错误
 
@@ -20,6 +20,8 @@ const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', tex
 const routine = { id: 'dep_demo', name: '每日报告', content: '生成状态报告', cron: '0 9 * * *',
   timezone: 'Asia/Shanghai', enabled: true, updatedAt: '2026-12-05T00:00:00Z', upcomingRunsAt: [] };
 const routineCheck = { status: 'confirmed', routine };
+const skill = { id: 'skill_demo', name: 'my-skill' };
+const skillCheck = { status: 'confirmed', skill };
 const page = { items: [], nextPage: null };
 const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retryable: false } };
 ```
@@ -34,7 +36,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 
 `Bot.group` 为 `{id,name}` 或 `null`；`null` 表示内置未分组。输入分组 ID 为 UUID，名称 trim 后 1–50 个 Unicode 字符，不含控制字符，不能为保留名称“未分组”；不接受额外字段。新 Bot 的云 `description` 为 `JSON.stringify({shape,color,group:null})`，既有组写入同一对象的 `group` 字段。旧描述缺失或非法 group 读取为 null，头像读取规则不变；description 不向 UI 返回。分组仅由未归档成员的描述汇总，没有独立组资源或空组创建接口；未完成列表分页不能把未发现的组当作删除。
 
-错误代码固定：`INVALID_INPUT`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`/`ROUTINE_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`/`BOT_UPDATE_CONFLICT`/`BOT_DESCRIPTION_INVALID`/`FILE_TOOLS_UNAVAILABLE`(409)、`BOT_ARCHIVED`(410)、`FILE_TOO_LARGE`(413)、`FILE_TYPE_UNSUPPORTED`(415)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`/`UPDATE_OUTCOME_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。
+错误代码固定：`INVALID_INPUT`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`/`ROUTINE_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`/`BOT_UPDATE_CONFLICT`/`BOT_DESCRIPTION_INVALID`/`FILE_TOOLS_UNAVAILABLE`(409)、`BOT_ARCHIVED`(410)、`FILE_TOO_LARGE`(413)、`FILE_TYPE_UNSUPPORTED`(415)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`/`UPDATE_OUTCOME_UNKNOWN`/`SKILL_CREATE_OUTCOME_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/Skill 创建/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。
 
 ### HTTP 表
 
@@ -50,7 +52,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | DELETE `/api/config` | 无 | 204，响应头 `X-QoderBot-Revision` | 幂等断开：清空内存及凭据表PAT、失效候选/恢复、取消请求/流并关闭业务库；保留业务SQLite文件及云资源，凭据删除失败CACHE_ERROR且不能返回204 |
 | POST `/api/environment/default` | `{}` | 200 `{environment:{id,name}}` | 已验证配置下每次界面启动检测qoder-bot-env，缺失则创建；不提供选择器 |
 | GET `/api/bots?page=…` | 可选 page | 200 `{items:[Bot],nextPage,cache,previews}` | 查询云端并更新对应PAT缓存；仅返回云名以qoderbot_开头且未归档的Agent，其余隐藏（2026-12-03，issue #3），页令牌不因过滤改变；临时失败可返回明确标记stale的缓存页；`previews` 为按 Bot 最近消息预览映射，只从本地消息缓存派生（见下文 previews 段），stale 页同样按当前缓存重算 |
-| POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot,session:Session|null,initializationError?:{code,message,retryable}}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=`[{type:'agent_toolset_20260401'},{type:'custom',name:'create_deployment',...}]`（全部内置工具 + 定时任务自定义工具，仅新建 Bot）；自动初始化云Session与欢迎语，初始化失败仍保留已确认Bot并返回部分成功；不接受创建时指定分组 |
+| POST `/api/bots` | `{name,system,avatar:{shape,color},operationId}` | 201 `{bot:Bot,session:Session|null,initializationError?:{code,message,retryable}}` | 只校验名字/隐藏system/头像/操作ID；云名加qoderbot_，后端模型默认auto/1000000，description写头像与group:null的共享JSON，tools=`[{type:'agent_toolset_20260401'},{type:'custom',name:'create_deployment',...},{type:'custom',name:'create_skill',...}]`（全部内置工具 + 定时任务与 Skill 创建自定义工具，仅新建 Bot）；自动初始化云Session与欢迎语，初始化失败仍保留已确认Bot并返回部分成功；不接受创建时指定分组 |
 | GET `/api/bots/:botId` | 无 | 200 `{bot:Bot,archived:boolean}` | 精确查询云Agent归档状态，含已归档对象；不用列表缺失或旧缓存代替确认 |
 | DELETE `/api/bots/:botId` | `{}` | 200 `{botId,archived:true}` | 用户确认后检查全部会话空闲，再归档Agent；BOT_BUSY拒绝，保留历史，不cancel |
 | POST `/api/bots/:botId/name` | `{name:string}` | 200 `{bot:Bot}` | 精确读取未归档 Agent，以当前 version 更新带 qoderbot_ 前缀的 name；仅当 system 精确匹配旧展示名的默认正文时同步默认正文；同名无写，云确认后更新缓存，不更新 Session |
@@ -68,6 +70,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | DELETE `/api/bots/:botId/routines/:routineId` | `{}` | 200 `{routineId,archived:true}` | 归档语义；只有 archived_at 非空、默认列表隐藏且未来触发清空才报告已删除；历史 Run 保留，归档不可逆，不称物理删除 |
 | POST `/api/bots/:botId/routines/:routineId/check` | `{operation:'update'\|'pause'\|'resume'\|'archive',content?,cron?,timezone?,baselineUpdatedAt?}` | 200 `{status:'confirmed'\|'unknown',routine:Routine\|null}` | 只读核对，不发云写；update 需目标字段匹配且 updated_at 相对基线变化 |
 | POST `/api/bots/:botId/routines/check-create` | `{operationId:string,name?:string}` | 200 `{status:'confirmed'\|'unknown',routine:Routine\|null}` | 按 Agent + 本地关联 metadata（缺失时按唯一名称）只读核对；不能唯一确认即 unknown，不自动重放创建 |
+| POST `/api/bots/:botId/skills/check-create` | `{operationId:string,name?:string}` | 200 `{status:'confirmed'\|'created_unbound'\|'unknown',skill:Skill\|null}` | 按本地关联 metadata `qoderbot_skill_op` 唯一匹配 Skill（给定 name 时一并核对），再只读核对当前 Agent `skills` 绑定；已建未绑定为 created_unbound，不能唯一确认即 unknown，零云写，不自动重放创建或绑定 |
 | GET `/api/sessions/:sessionId/messages?page=…` | 可选 page | 200 `{items:[Message],nextPage,latestEventId:string|null,session:Session,cache}` | 上游每页100个事件、desc读取；本页消息转换为时间顺序；latestEventId只由首页最近完整原始事件决定，旧页不覆盖它 |
 | GET `/api/sessions/:sessionId/stream` | 可选 `Last-Event-ID` 头 | 200 `text/event-stream` | 本地归一化事件，下述规则；401/404 在写头前返回 JSON |
 | POST `/api/sessions/:sessionId/messages` | multipart/form-data：`text`（trim后≤20000字符，有附件可空）、`image` 部分（≤4个，PNG/JPEG/WebP/GIF，单个≤7.5MB）、`file` 部分（≤5个，文本白名单+二进制扩展 pdf/doc/docx/xls/xlsx/ppt/pptx/zip/tar/gz/7z/rar/mp3/wav/m4a/flac/ogg/mp4/mov/avi/mkv/webm/epub，单个≤20MB）；总量≤100MB | 202 `{sessionId,userMessage:Message}` | 仅空闲且无取消在途时发送；后端编排上传→挂载→发送；通用文件以 `[附件] 文件名 已挂载到 路径` 附注写入正文；会话Agent快照无文件工具时通用文件报FILE_TOOLS_UNAVAILABLE，图片不受影响；上传/挂载失败为明确拒绝可重试，发送未知仍 SEND_OUTCOME_UNKNOWN；202只是接收，按真实事件ID与SSE去重 |
@@ -84,6 +87,8 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 
 定时任务由 Managed Custom Tool 创建：新建 Bot 的 Agent tools 声明 `create_deployment`；Agent 产生 `agent.custom_tool_use` 后由共享核心校验名称/任务内容/五字段 cron/IANA 时区，调用 Deployment API 并回传 `user.custom_tool_result`，同时向各端发 `routine.result`。创建没有独立 HTTP 入口、确认卡或新建表单；存量 Bot 的 Agent 是否增补该工具不在本契约范围。客户端操作 ID 与 Custom Tool 事件 ID 只用于本地在途防重和关联，QCA 创建没有 operationId/Idempotency-Key，不承诺云端幂等或 exactly-once；Deployment 更新没有 version 参数，不承诺跨端乐观锁或并发覆盖检测；归档经 API 不可逆且不是物理删除，历史 Run 保留；执行记录（Run/执行状态）不由本契约返回。`Routine` 的 name 最多 256 字符、content 最多 20000 字符、cron 为五字段、timezone 为 IANA；`enabled` 由云 status 归一化，`upcomingRunsAt` 直接来自云未来触发，不在客户端补算。所有写操作捕获当前 PAT/Bot/revision，旧身份或旧配置的迟到回执不得生效；写结果未知先只读核对，不能唯一确认则保持未知并提示人工检查，不自动重放。
 
+Skill 由 Managed Custom Tool 创建并绑定：新建 Bot 的 Agent tools 声明 `create_skill`（输入 `name`/`description`/`content` 三字段必填；name 1–64 字符仅小写字母/数字/连字符/下划线且以字母或数字开头，description 单行 ≤1024 字符，content 非空 ≤20000 字符）。共享核心校验后以 `multipart/form-data` 裸文件树（单一 `files` part，filename=`<name>/SKILL.md`，顶级目录与 frontmatter `name` 严格一致，附 `metadata.qoderbot_skill_op` 关联操作 ID）调用一次 Skill 创建，再读取当前 Agent 最新 `version` 与既有 `skills`，追加 `{type:'custom',skill_id}`（不钉版，跟随 latest）以部分字段 `{skills,version}` 更新绑定；与重命名/分组共用同 Bot 元数据写互斥，不覆盖 name/system/description/tools 或既有绑定，不阻断 Session 创建、发送或 SSE。创建没有独立 HTTP 入口、确认卡或新建表单；QCA 未承诺 Skill 创建幂等，不发送 Idempotency-Key，操作 ID 与 Custom Tool 事件 ID 仅用于本地在途防重与 metadata 关联。两步云写非原子：Skill 已建但绑定明确失败（409/403/400 等）返回 `created_unbound` 并携带已建 skillId，不静默吞错、不重复创建、不自动重试绑定；任一步结果未知且只读回读无法唯一确认返回 `unknown`（已知 skillId 时携带）。绑定只更新源 Agent，不重写已有 Session 快照：新 Skill 对之后新建的会话生效，当前会话不自动变更，本片不调用更新 Session、不重建或打断当前 Session。Skill 不入 Bot 投影、不新增缓存表；`Skill` 对象仅 `{id,name}`。存量旧 Bot 不迁移 tools；未声明该工具的 Agent 产生的同名调用仍按 cursor 处理。
+
 ### SSE 表与恢复
 
 本地帧统一采用 `event: qoderbot`，`data:` 为 JSON；仅完整云端事件的帧写 `id: <cloudEventId>`。连接相关事件与增量事件不写 SSE `id:`。
@@ -96,6 +101,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | `message.complete` | `{type,sessionId,message:Message}` | 按消息 ID upsert，最终全文覆盖 delta 文本；images data 恒 null，真图来自 POST 响应与云历史，前端按索引保留已知 data |
 | `session.status` | `{type,sessionId,status,archived}` | running 禁止双发；idle 结束等待但保持 SSE |
 | `routine.result` | `{type,sessionId,eventId,status:'created'\|'failed'\|'unknown',routine:Routine\|null,error:{code,message,retryable}\|null}` | 对应 `agent.custom_tool_use` 完整云事件并写该事件 `id:`；不回传原始工具参数或云错误正文；failed/unknown 不得展示为创建成功 |
+| `skill.result` | `{type,sessionId,eventId,status:'created'\|'created_unbound'\|'failed'\|'unknown',skill:Skill\|null,error:{code,message,retryable}\|null}` | 对应 `create_skill` 的 `agent.custom_tool_use` 完整云事件并写该事件 `id:`；`skill.name` 取云端 display_title（缺省即 frontmatter name）；不回传原始工具参数或云错误正文；created_unbound 携带已建 skillId 但绑定失败，failed/created_unbound/unknown 不得展示为创建并绑定成功 |
 | `cursor` | `{type,sessionId}` | 其他完整原始事件：不显示正文，只推进完整事件游标 |
 | `error` | `{type,sessionId,error:{code,message,retryable}}` | 显示脱敏错误；流内CACHE_ERROR仅警告缓存写入异常、不丢云消息或关闭正常流，其他永久错误停止重连 |
 

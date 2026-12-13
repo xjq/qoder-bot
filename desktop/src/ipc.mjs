@@ -14,6 +14,7 @@ const BUSINESS = Object.freeze({
   pauseRoutine: ['botId', 'routineId'], resumeRoutine: ['botId', 'routineId'], archiveRoutine: ['botId', 'routineId'],
   checkRoutine: ['botId', 'routineId', 'operation', 'content', 'cron', 'timezone', 'baselineUpdatedAt'],
   checkRoutineCreate: ['botId', 'operationId', 'name'],
+  checkSkillCreate: ['botId', 'operationId', 'name'],
   getUpdateState: [], checkForUpdates: [], installUpdate: [],
 });
 const CONFIG = new Set(['getConfig', 'configure', 'disconnect']);
@@ -55,7 +56,7 @@ function inputFor(method, input) {
     if (['botId', 'sessionId', 'routineId'].includes(key)) id(value);
     else if (['pat', 'name', 'system', 'text', 'content', 'cron', 'timezone', 'operation', 'baselineUpdatedAt'].includes(key)) {
       if (value !== undefined) text(value);
-    } else if (key === 'operationId') { if (method === 'checkRoutineCreate') { if (value !== undefined) text(value); } else uuid(value); }
+    } else if (key === 'operationId') { if (method === 'checkRoutineCreate' || method === 'checkSkillCreate') { if (value !== undefined) text(value); } else uuid(value); }
     else if (key === 'page') cursor(value);
     else if (key === 'avatar') { object(value, ['shape', 'color']); text(value.shape); text(value.color); }
     else if (key === 'group' && value !== null) { object(value, ['id', 'name']); uuid(value.id); text(value.name); }
@@ -109,6 +110,7 @@ function normalizedFrame(value, sessionId) {
     'message.complete': ['type', 'sessionId', 'message'],
     'session.status': ['type', 'sessionId', 'status', 'archived'],
     'routine.result': ['type', 'sessionId', 'eventId', 'status', 'routine', 'error'],
+    'skill.result': ['type', 'sessionId', 'eventId', 'status', 'skill', 'error'],
     error: ['type', 'sessionId', 'error'],
   };
   if (!event || !Object.hasOwn(fields, event.type)) invalid();
@@ -142,6 +144,19 @@ function normalizedFrame(value, sessionId) {
       if (typeof routine.enabled !== 'boolean') invalid();
       if (routine.updatedAt !== null) text(routine.updatedAt);
       if (!Array.isArray(routine.upcomingRunsAt) || routine.upcomingRunsAt.some(value => typeof value !== 'string')) invalid();
+    }
+    if (event.error !== null) {
+      const error = object(event.error, ['code', 'message', 'retryable']);
+      text(error.code); text(error.message);
+      if (typeof error.retryable !== 'boolean') invalid();
+    }
+  }
+  if (event.type === 'skill.result') {
+    text(event.eventId); cursor(event.eventId);
+    if (!['created', 'created_unbound', 'failed', 'unknown'].includes(event.status)) invalid();
+    if (event.skill !== null) {
+      const skill = object(event.skill, ['id', 'name']);
+      text(skill.id); id(skill.id); text(skill.name);
     }
     if (event.error !== null) {
       const error = object(event.error, ['code', 'message', 'retryable']);

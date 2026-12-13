@@ -88,6 +88,13 @@ describe('本地 SSE 解析', () => {
     vi.stubGlobal('fetch', async () => new Response('<html>secret stack</html>'));
     await expect(subscribeSession('s', { onEvent: vi.fn() })).rejects.toMatchObject({ code: 'CLOUD_ERROR' });
   });
+  it('契约v14的skill.result帧按cursor容忍降级，不渲染为成功卡片', async () => {
+    const skillResult = { type: 'skill.result', sessionId: 's', eventId: 'evt_skill', status: 'created', skill: { id: 'skill_1', name: 'my-skill' }, error: null };
+    vi.stubGlobal('fetch', async () => new Response(`id: evt_skill\nevent: qoderbot\ndata: ${JSON.stringify(skillResult)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
+    const events = [];
+    await subscribeSession('s', { revision: 'r', onEvent: value => events.push(value) });
+    expect(events).toEqual([{ event: { type: 'cursor', sessionId: 's' }, frameId: 'evt_skill' }]);
+  });
   it('用户取消时取消reader，停止旧事件', async () => {
     const cancel = vi.fn();
     vi.stubGlobal('fetch', async () => new Response(new ReadableStream({ cancel }), { headers: { 'Content-Type': 'text/event-stream' } }));

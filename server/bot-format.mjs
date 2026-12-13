@@ -26,6 +26,23 @@ export const ROUTINE_TOOL = Object.freeze({
     additionalProperties: false,
   },
 });
+export const SKILL_TOOL_NAME = 'create_skill';
+// The client executes this custom tool: create one QCA Managed Skill and bind it
+// to the current bot's Agent, then return user.custom_tool_result.
+export const SKILL_TOOL = Object.freeze({
+  type: 'custom', name: SKILL_TOOL_NAME,
+  description: 'Create one reusable skill for this bot and bind it to the bot. Call only when the user explicitly asks to save a reusable skill. Binding applies to sessions created afterwards, not the current session.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'Skill name: 1-64 characters, lowercase letters, digits, hyphens or underscores, starting with a letter or digit.' },
+      description: { type: 'string', description: 'When to use this skill, a single line of at most 1024 characters.' },
+      content: { type: 'string', description: 'SKILL.md markdown body with steps, pitfalls and verification, at most 20000 characters.' },
+    },
+    required: ['name', 'description', 'content'],
+    additionalProperties: false,
+  },
+});
 const INPUT_FIELDS = new Set(['name', 'system', 'avatar', 'operationId']);
 const defaultAvatar = () => ({ shape: 'star', color: 'blue' });
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -136,7 +153,7 @@ export function buildAgentBody(input, modelConfig = DEFAULT_AGENT_MODEL) {
   }
   return { name: PREFIX + name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
     system, description: JSON.stringify({ ...avatar, group: null }),
-    tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL] };
+    tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL] };
 }
 
 export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL) {
