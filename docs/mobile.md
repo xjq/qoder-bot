@@ -19,6 +19,7 @@
 - [runtime.ts](../mobile/src/business/runtime.ts) 注入 `expo/fetch`/`expo-sqlite`/`expo-secure-store`/`expo-crypto`；[owner.ts](../mobile/src/business/owner.ts) 管理 revision、配置切换和订阅；[sqlite-cache.ts](../mobile/src/business/sqlite-cache.ts) 实现业务缓存；[useChatSession.ts](../mobile/src/chat/useChatSession.ts) 处理历史、增量、打断与前台重连。2026-12-08 C019（Issue #29）：owner 暴露 `getTimeline(botId, page?)` 复用共享核心合并时间线，Session 类型含 `createdAt`，聊天进入时合成跨 Session 快照、"加载更早"走 Bot 级本地令牌；缓存投影复用共享 `cache-shape`，不在移动端复制合并逻辑。
 - 凭据只进系统安全存储，缓存不含 PAT。
 - 共享核心的凭据接口改为可 `await`，Node 与移动适配共用 [cache-shape.mjs](../server/cache-shape.mjs) 的纯投影。纯核心模块必须放在 `server/` 目录根，边界由 [core-boundary.test.mjs](../server/test/core-boundary.test.mjs) 守护。
+- Android 应用内更新：[app-update.ts](../mobile/src/business/app-update.ts) 纯逻辑控制器（状态机、清单校验、URL 信任锚点、SHA-256 + 正式签名证书指纹 pin、双重确认）+ [app-update-adapters.ts](../mobile/src/business/app-update-adapters.ts) 原生端口适配。2026-12-13 Issue #56（PR #71，merge `dc996d9`）：检查链路改**两跳全 `github.com`**（`releases/latest` 302 定位 pinned tag → `releases/download/<tag>/android-update.json`），零 `api.github.com` 匿名 REST 配额消耗（60 次/小时/IP 限流面消除）；`manifest.url` 双形态兼容（新 pinned 下载直链 + 旧 api 资产 URL，新形态交叉校验 tag 一致）；`github.com` 重定向跳附加 pinned-repo 路径前缀；仅定位/清单跳 404 优雅判无更新；`sizeBytes` 恒 null，UI 零改动；适配器新增 `resolveLatestTag` 端口。安全边界与清单三字段 schema 不变，iOS 零行为。真机全链路与新形态清单端到端待验，见 [Issue #56 切片交付记录](./features/2026-12-13-issue56-android-update-github-source.md)。
 
 ## 4. 界面与交互适配
 
@@ -36,6 +37,7 @@
 - 业务层：[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[credentials.test.ts](../mobile/src/test/credentials.test.ts)、[sha256.test.ts](../mobile/src/test/sha256.test.ts)。
 - 聊天与界面：[chat-reducer.test.ts](../mobile/src/test/chat-reducer.test.ts)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[ui.test.tsx](../mobile/src/test/ui.test.tsx)、[app-startup.test.tsx](../mobile/src/test/app-startup.test.tsx)。
 - 工程配置契约：[ios-app-config.test.ts](../mobile/src/test/ios-app-config.test.ts)（iOS 身份/iPhone-only/portrait、iOS 脚本与 Android 脚本不变、无额外 iOS 权限面）。
+- 应用内更新：[app-update.test.ts](../mobile/src/test/app-update.test.ts)、[app-update-adapters.test.ts](../mobile/src/test/app-update-adapters.test.ts)（github.com 两跳检查、双形态清单与 tag 交叉校验、重定向越界拒绝矩阵、404 优雅无更新、pin/sha256 fail-closed、双重确认与残留清理）；发布侧门禁见 [release-android-gates.test.mjs](../desktop/test/release-android-gates.test.mjs)、[release-config.test.mjs](../desktop/test/release-config.test.mjs)。
 
 验证命令见 [AGENTS.md：命令与运行边界](../AGENTS.md#命令与运行边界)；移动依赖不支持 Node 25。合成测试、类型检查与 APK 构建不能替代原生平台验收。
 
@@ -48,6 +50,7 @@
 | V3 移动客户端 | 2026-12-01 Android 功能分支新增 Expo 入口、App 内业务层、原生适配与完整首版界面；127 项移动测试、类型检查与 Release APK 构建通过（debug keystore 签名，未安装），入口见 [App.tsx](../mobile/App.tsx)、[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx) | 本机已安装 JDK 17/Android SDK 并构建 Release APK（`mobile/build/android/QoderBot-0.1.0-release.apk`，SHA-256 `a310988e…`），但未安装到设备、未访问真实云；前台增量/取消、网络切换、后台与杀进程恢复、SecureStore/SQLite 真机生命周期、iOS 全部链路未验。APK 构建成功不替代原生验收 |
 | Android 16 真机 | 2026-12-02 已在 Android 16 手机覆盖安装并核对启动闪退修复 | 可见界面交互和真实云未验；启动通过不等于完整交互验收 |
 | iOS 配置切片 | 2026-12-13 Issue #24/PR #47（merge `5b7672d`）合入工程链路配置切片：`app.json` iOS 段（`com.qoderbot.mobile`、iPhone-only）、三个 iOS 脚本与配置契约单测；Linux `prebuild:ios` 工程生成核对 + `export:ios` JS 打包预检 + 移动全量 295/295 与 typecheck 通过，见[切片交付记录](./features/2026-12-13-issue24-ios-app-link-slice.md) | iOS 原生编译、模拟器取证（D501）、真机签名安装（D502）、真机完整业务验收（D503 及超出其范围的 Issue #24 清单项）、Keychain/SQLite 真机生命周期与独立可用性未验；prebuild/export 预检不替代原生验收，产物路径/哈希/验收记录回填待原生验收产出后执行 |
+| Android 应用内更新 | D405 纯逻辑核心（#11/PR #20）+ D407 原生适配与 UI 接线（#27/PR #36）+ Issue #56 更新源改造（PR #71，merge `dc996d9`）均已合入；2026-12-13 QA 真实网络匿名取证与真实控制器链路 11/11 PASS（github.com 三跳零 REST 配额、真实 APK SHA-256 与证书 pin 实算一致、篡改/pin 缺失 fail-closed），归档复核 mobile 439、desktop 240（含发布门禁 60）与 typecheck 通过，见 [Issue #56 切片交付记录](./features/2026-12-13-issue56-android-update-github-source.md) | Android 真机全链路（检查→下载→校验→安装 intent→覆盖安装→冷启动只读恢复）未执行，expo 原生适配器未在真机运行；新形态清单端到端待下一个 `v*` tag Release 产出后补测；403 限流现场未直接复现（差分证据支撑）；旧客户端对新清单 fail-closed 需一次性手动升级未实测；D406 里程碑 B 与 [D407 真机验收](./plans/deployment/2026-12-07-D407-android-update-native-ui.md)仍待 |
 
 ### 待补证据的定位
 

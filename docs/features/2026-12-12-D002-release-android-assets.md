@@ -10,7 +10,7 @@
 
 - `.github/workflows/release.yml` 新增 `android-assets` job（ubuntu-latest，`contents: read + actions: read`，不接触 Release API）：同构复制 D406（#26/PR #31）已验证签名序列，含 D1 修复（assembleRelease 注入签名后 apksigner CLI 显式重签 v1/v2/v3，`verify --min-sdk-version 23` 强制校验 v1 JAR 签名）；验签矩阵 v2/v3 true + 正式指纹 pin `37c177ca…`；aapt2 读回 versionCode/versionName/package（不信任构建输入，versionName==tag 去 v、versionCode==app.json）；篡改副本 + 测试签名 APK 双负对照；sha256 实算 → 重命名 `QoderBot-Android-<versionName>.apk` → 上传 workflow artifact。
 - `publish` 扩展（`needs: [build, android-assets]`，mac 段后由 #25 扩为三构建段）：Android 资产 sha256 绑定 + meta/tag 一致性自检；versionCode 严格递增门禁（读上一 full release 清单，API 失败拒发，无清单/无上一 release 基线通过并记录，同 tag 补发排除当前 TAG）前置于 `gh release create`；APK 上传后读回资产 url 渲染冻结三字段清单 `android-update.json`（`{versionCode, url, sha256}`）`--clobber` 上传；三方一致读回（本地==清单==已发布资产）。
-- 清单 url 机制澄清（随合入定案）：取 REST `gh api repos/…/releases/tags/$TAG` 的 `assets[].url`（api.github.com 资产 URL，与 `/releases/latest` 同源序列化），**不用** `gh release view --json assets` 的 browser_download_url；冻结契约值与三字段 schema 不变，结构断言锁定防回归。
+- 清单 url 机制澄清（随合入定案，**已由 Issue [#56](https://github.com/xjq/qoder-bot/issues/56) / PR [#71](https://github.com/xjq/qoder-bot/pull/71) 于 2026-12-13 修订**）：本记录交付时取 REST `gh api repos/…/releases/tags/$TAG` 的 `assets[].url`（api.github.com 资产 URL，与 `/releases/latest` 同源序列化），**不用** `gh release view --json assets` 的 browser_download_url；冻结契约值与三字段 schema 不变，结构断言锁定防回归。修订后清单 `url` 改为**构造** pinned `https://github.com/<repo>/releases/download/<tag>/QoderBot-Android-<version>.apk` 下载直链（读回 `assets[].url` 仅用于断言 APK 资产存在），以绕开匿名 REST 60 次/小时/IP 限流；三字段 schema、验签/指纹/递增门禁与三方哈希一致断言不变，详见 [Issue #56 切片交付记录](./2026-12-13-issue56-android-update-github-source.md)。v0.1.2/v0.1.3 已发布清单仍为旧形态，新形态自下一个 `v*` tag Release 起生效。
 - 测试：`desktop/test/release-config.test.mjs` 结构回归扩展；`desktop/test/release-android-gates.test.mjs`（新增）从 YAML 提取真实 bash 门禁片段，mock gh + 合成夹具矩阵 20 例。
 
 ## 行为与边界
@@ -21,7 +21,7 @@
 
 ## 实现定位
 
-- `.github/workflows/release.yml`（android-assets job + publish Android 段）、`desktop/test/release-config.test.mjs`、`desktop/test/release-android-gates.test.mjs`；消费端契约对齐 `mobile/src/business/app-update.ts`（冻结，未改）。
+- `.github/workflows/release.yml`（android-assets job + publish Android 段）、`desktop/test/release-config.test.mjs`、`desktop/test/release-android-gates.test.mjs`；消费端契约对齐 `mobile/src/business/app-update.ts`（本记录交付时冻结未改；Issue #56 已解除冻结并同步改为 github.com 两跳检查 + 双形态清单 url，门禁夹具随之翻转，合计 60 例）。
 
 ## 测试与验收
 
@@ -41,3 +41,4 @@
 - D407 真机全链路验收（新/同/旧 versionCode、损坏 sha256、错误证书、越界重定向、中断下载、系统安装拒绝 → 覆盖安装 → 冷启动只读恢复）：本发布提供首个真实更新源，真机执行仍待设备与授权（D407 plan 保留）。
 - 递增门禁对真实「同/旧 versionCode」release 的拒绝路径：真实 CI 仅触发无基线通过分支；同/旧拒绝由夹具矩阵 20 例覆盖，留待下一次发布天然取证。
 - D406 里程碑 B（同签名覆盖升级烟测）与密钥双离线备份持有人确认：仍待（D406 plan 保留）。
+- 新形态清单（构造 github.com 下载直链）的真实 Release 端到端：Issue #56 修订后的门禁仅经 60 例夹具单测与 CI 验证，未真实跑发布；待下一个 `v*` tag Release 产出后补测，见 [Issue #56 切片交付记录](./2026-12-13-issue56-android-update-github-source.md)。
