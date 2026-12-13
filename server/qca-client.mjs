@@ -11,6 +11,7 @@ const unknownCode = (operation) => ({
   createDeployment: 'CREATE_OUTCOME_UNKNOWN', updateDeployment: 'UPDATE_OUTCOME_UNKNOWN',
   pauseDeployment: 'UPDATE_OUTCOME_UNKNOWN', unpauseDeployment: 'UPDATE_OUTCOME_UNKNOWN',
   archiveDeployment: 'DELETE_OUTCOME_UNKNOWN', createSkill: 'SKILL_CREATE_OUTCOME_UNKNOWN',
+  createMemoryStore: 'MEMORY_STORE_CREATE_UNKNOWN',
 })[operation];
 
 function segment(value) {
@@ -33,7 +34,7 @@ function httpError(response, operation, resource) {
   if (status === 403) return new AppError('CLOUD_FORBIDDEN');
   if (status === 404) return new AppError(resource === 'agent' ? 'BOT_NOT_FOUND'
     : resource === 'session' ? 'SESSION_NOT_FOUND' : resource === 'deployment' ? 'ROUTINE_NOT_FOUND'
-      : resource === 'file' || resource === 'skill' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
+      : resource === 'file' || resource === 'skill' || resource === 'memory_store' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
   if (status === 429) return new AppError('CLOUD_RATE_LIMIT', { retryAfter: response.headers?.get('retry-after') });
   if (status === 400) return new AppError('INVALID_INPUT');
   // A skill package over the upstream size limit is a definite rejection, not an unknown outcome.
@@ -136,8 +137,8 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       return request('/sessions' + pagination(page, { agent_id: agentId, order: 'desc', include_archived: String(includeArchived === true) }),
         { resource: 'session' });
     },
-    createSession: (agentId, environmentId, metadata) => request('/sessions', { operation: 'createSession', resource: 'session', method: 'POST',
-      input: { agent: agentId, environment_id: environmentId, ...(metadata ? { metadata } : {}) } }),
+    createSession: (agentId, environmentId, metadata, resources) => request('/sessions', { operation: 'createSession', resource: 'session', method: 'POST',
+      input: { agent: agentId, environment_id: environmentId, ...(metadata ? { metadata } : {}), ...(resources ? { resources } : {}) } }),
     updateSessionMetadata: (id, metadata) => request('/sessions/' + segment(id),
       { operation: 'updateSession', resource: 'session', method: 'POST', input: { metadata } }),
     getSession: async (id) => request('/sessions/' + segment(id), { resource: 'session' }),
@@ -180,6 +181,12 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     getSkill: async (id) => request('/skills/' + segment(id), { resource: 'skill' }),
     updateAgentSkills: async (id, skills, version) => request('/agents/' + segment(id),
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { skills, version } }),
+    // QCA has no memory-store create idempotency: dedupe by read-only marker reconciliation, never replay.
+    createMemoryStore: (input) => request('/memory_stores', { operation: 'createMemoryStore', resource: 'memory_store', method: 'POST', input }),
+    listMemoryStores: async (page) => request('/memory_stores' + pagination(page), { resource: 'memory_store' }),
+    getMemoryStore: async (id) => request('/memory_stores/' + segment(id), { resource: 'memory_store' }),
+    updateAgentMetadata: async (id, metadata, version) => request('/agents/' + segment(id),
+      { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { metadata, version } }),
     openStream: async (sessionId, cursor) => request('/sessions/' + segment(sessionId) + '/events/stream?'
       + new URLSearchParams({ 'event_deltas[]': 'agent.message' }),
       { resource: 'session', stream: true, cursor }),

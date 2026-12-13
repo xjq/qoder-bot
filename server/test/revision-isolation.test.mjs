@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { api, withApp, mockCloud, deferred, cloudAgent, cloudSession , textBody } from './helpers.mjs';
 import { createSessionService } from '../session-service.mjs';
+import { createMemoryStoreService } from '../memory-store-service.mjs';
 
 test('same-PAT reconnect retains unknown cancel guards while a different PAT with identical IDs is independent', async () => {
   const cloud = mockCloud(); cloud.sessions[0].status = 'running';
@@ -125,10 +126,11 @@ test('start coalescing never reuses an old-revision promise after same-PAT recon
   await withApp(cloud, async (origin, app) => {
     await api(origin, '/api/config', { method: 'POST', body: { pat: 'start-revision-scope' } });
     const service = createSessionService({ botService: app.locals.botService,
+      memoryStoreService: createMemoryStoreService({ botService: app.locals.botService }),
       ensureDefaultEnvironment: async () => ({ id: 'env_default', name: 'qoder-bot-env' }) });
     let creates = 0;
     const client = {
-      getAgent: async () => cloudAgent(),
+      getAgent: async () => cloudAgent('agent_demo', { metadata: { qoderbot_memory_store_v1: '{"id":"memstore_bound"}' } }),
       listSessions: async () => ({ data: [], has_more: false }),
       createSession: async () => { creates++; entered.resolve(); await release.promise; return cloudSession('sess_new', 'agent_demo', { environment_id: 'env_default' }); },
     };

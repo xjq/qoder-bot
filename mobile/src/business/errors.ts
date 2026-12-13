@@ -27,6 +27,8 @@ const messages: Record<string, string> = {
   CREATE_OUTCOME_UNKNOWN: '创建结果待确认，请核对 Bot 列表',
   DELETE_OUTCOME_UNKNOWN: '归档结果待确认，请核对 Bot 状态',
   SEND_OUTCOME_UNKNOWN: '发送结果待确认，请核对历史和会话状态',
+  MEMORY_STORE_CREATE_UNKNOWN: 'Memory Store 创建结果待确认，请核对云端状态',
+  MEMORY_STORE_BIND_UNKNOWN: 'Memory Store 绑定结果待确认，请核对云端 Bot 信息',
   CACHE_ERROR: '本地缓存异常',
   CLOUD_TIMEOUT: '云端请求超时',
 };
