@@ -4,7 +4,7 @@
 - Issue：https://github.com/xjq/qoder-bot/issues/45 （已随 PR 合并关闭）
 - PR：https://github.com/xjq/qoder-bot/pull/50 （merge commit `0241092`，2026-12-13 合入 master）
 - 类型：新增（表现层呈现）＋政策修订（纯文本呈现条款，用户 2026-12-13 批准）
-- 适用范围：服务器 Web / Windows / macOS 代码（桌面承载同一 Web 产物）；Windows/macOS 原生窗口验收由 U122/U123 独立承接，Android/iOS 由 U124/U125 承接，本片不覆盖
+- 适用范围：服务器 Web / Windows / macOS 代码（桌面承载同一 Web 产物）；Windows/macOS 原生窗口验收由 U122/U123 独立承接，Android/iOS 由 U124/U125 承接，本片不覆盖（2026-12-13 注：Android 已由 U124 交付并真机验收，见 [U124 归档记录](2026-12-13-U124-markdown-basic-android.md)；iOS 仍待 U125）
 
 ## 实际交付范围
 
@@ -40,5 +40,5 @@
 ## 未验证面与剩余范围
 
 - `npm --prefix web run test:reference` 未实跑（依赖 gitignored `DS-Bot/` 参考仓库，本机不存在）；需具备该仓库的环境补跑。属 PR 自披露额外脚本，不在原 plan 完成判定清单内，作为剩余跟踪项。
-- Windows/macOS 真实桌面窗口原生验收 → U122/U123；Android/iOS → U124/U125（`mobile/src/components/MessageList.tsx` 独立实现，本片未改）。
+- Windows/macOS 真实桌面窗口原生验收 → U122/U123；Android/iOS → U124/U125（`mobile/src/components/MessageList.tsx` 独立实现，本片未改）。（2026-12-13 注：U124 已随 #46/PR #49 交付并真机复测通过；其共享解析器 `server/markdown.mjs` 与本片 `web/src/markdown.js` 预算/语义存在分叉（U124 复测报告 O2，属 #45 评审事项），收敛待独立评审，见 [U124 归档记录](2026-12-13-U124-markdown-basic-android.md)。）
 - 真实云 SSE 联调未验（按设计以 dev:mock 合成流验证）；流式「不闪烁」以状态单调收敛 + 截图 + 零控制台错误覆盖，未做帧级测量；仅 Chromium，Firefox/Safari 未验。

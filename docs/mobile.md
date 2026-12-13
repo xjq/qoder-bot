@@ -25,6 +25,7 @@
 - 组件接收归一化数据和 owner 回调，保留原生 tokens/字体/圆角/头像/气泡/输入框尺寸；草稿清理与异步锁由受控动作结果驱动。
 - 布局/交互适配涉及安全区、键盘避让、触控/长按、旋转及字体缩放，不以桌面 DOM/CSS 尺寸覆盖 RN。
 - 2026-12-13 U174（Issue #39/PR #51）：HomeScreen 列表项名字下方单行副标题显示最近消息首句（消费 C020 列表级 `previews` 映射，分页 append 合并），优先级 pending「结果待确认」→ 预览 → 兜底「云端对话」；当前聊天 Bot 预览经互斥路由 remount 重读更新。Android 云手机真机验收通过，iOS 独立验收待 U175，见 [U174 归档记录](./features/2026-12-13-U174-bot-list-preview-android.md)。
+- 2026-12-13 U124（Issue #46/PR #49）：`assistant` 消息经 `Markdown.tsx` 原生组件树渲染安全基础 Markdown（共享零依赖解析器 [server/markdown.mjs](../server/markdown.mjs)，白名单 AST，超预算/异常降级纯文本），`user` 保持纯文本；围栏代码卡显式高度 = 行数 × 20dp × fontScale（D1 修复 Android Fabric 误测量）。Android 云手机真机复测通过，iOS 独立验收待 U125，见 [U124 归档记录](./features/2026-12-13-U124-markdown-basic-android.md)。
 
 ## 5. 本机编译与回归入口
 

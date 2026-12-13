@@ -250,8 +250,9 @@ qoder-bot/
 | Release 流水线 Android 资产段 | D002 已交付并合入 master（#28/PR #32）：正式签名 APK + android-update.json 冻结清单 + 验签/指纹/递增门禁；v0.1.2 真实 CI 运行取证通过并归档，D407 真机全链路验收待补 | [2026-12-12-D002-release-android-assets.md](docs/features/2026-12-12-D002-release-android-assets.md) |
 | Windows 自动更新实施切片 | D204 里程碑 B 代码与本地/dev 矩阵已合入并随 v0.1.1/v0.1.2 发布（#10/PR #16）：electron-updater@6.8.10、受控 IPC、重定向白名单与双重确认；真实源升级与隔离安装验收待 Windows 真机执行（D204 plan 保留跟踪） | [2026-12-12-D204-windows-auto-update-slice.md](docs/features/2026-12-12-D204-windows-auto-update-slice.md) |
 | iOS 独立应用链路配置切片 | Issue #24 切片已交付并合入 master（PR #47）：app.json iOS 段（com.qoderbot.mobile、iPhone-only）、ios/prebuild:ios/export:ios 脚本与配置契约单测；Linux prebuild/export 预检通过，原生构建/模拟器/真机验收待 D501–D503 | [2026-12-13-issue24-ios-app-link-slice.md](docs/features/2026-12-13-issue24-ios-app-link-slice.md) |
-| Web 安全基础 Markdown 呈现 | U121 已交付并合入 master（#45/PR #50）：assistant 受控基础 Markdown（零依赖白名单 AST，超预算/异常降级纯文本）、user 保持纯文本，政策三处同步修订、契约 v13 不变；Web 真实浏览器 QA 22/22 通过，桌面/移动原生验收待 U122–U125，test:reference 与真实云联调未验 | [2026-12-13-U121-markdown-basic-web.md](docs/features/2026-12-13-U121-markdown-basic-web.md) |
+| Web 安全基础 Markdown 呈现 | U121 已交付并合入 master（#45/PR #50）：assistant 受控基础 Markdown（零依赖白名单 AST，超预算/异常降级纯文本）、user 保持纯文本，政策三处同步修订、契约 v13 不变；Web 真实浏览器 QA 22/22 通过，桌面原生验收待 U122/U123，Android 已由 U124 交付并真机验收，iOS 待 U125，test:reference 与真实云联调未验 | [2026-12-13-U121-markdown-basic-web.md](docs/features/2026-12-13-U121-markdown-basic-web.md) |
 | Bot 列表最近消息预览（Android） | U174 已交付并合入 master（#39/PR #51）：列表副标题显示最近消息首句、pending 优先、兜底「云端对话」、remount 重读更新；Android 云手机真机验收通过（A01–A14），iOS 独立验收待 U175 | [2026-12-13-U174-bot-list-preview-android.md](docs/features/2026-12-13-U174-bot-list-preview-android.md) |
+| Android 安全基础 Markdown 呈现 | U124 已交付并合入 master（#46/PR #49）：assistant 原生组件树受控基础 Markdown（共享零依赖解析器 server/markdown.mjs，超预算/异常降级纯文本）、user 保持纯文本，D1 代码卡高度修复；Android 云手机真机复测通过（A01–A16，双主题/字体放大），契约 v13 不变；iOS 独立验收待 U125，Web 双解析器分叉（O2）独立跟踪 | [2026-12-13-U124-markdown-basic-android.md](docs/features/2026-12-13-U124-markdown-basic-android.md) |
 
 ## 参考依据
 

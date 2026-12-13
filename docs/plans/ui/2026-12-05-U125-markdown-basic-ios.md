@@ -31,6 +31,8 @@
 
 > 2026-12-13 归档同步：纯文本政策门禁已解除——用户 2026-12-13 批准修订，已随 U121（Issue #45 / PR #50，merge `0241092`）合入 master，见[消息历史修订条款](../../features/2026-11-29-message-history.md#行为与边界)与 [U121 归档记录](../../features/2026-12-13-U121-markdown-basic-web.md)。下文「纯文本政策冲突」为立项时点历史记录。本片仍为候选待评审：iOS 原生实现未开始，须以 U121 设计评论的语法白名单与降级语义为共享规范。
 
+> 2026-12-13 归档同步（U124 交付）：Android 渲染已随 U124（Issue #46 / PR #49，merge `9e0a5ae`）合入 master 并真机复测通过——共享零依赖解析器 `server/markdown.mjs` 与 `mobile/src/components/Markdown.tsx` 原生组件树已存在，`MessageList.tsx` 已按 role 分支（assistant Markdown / user 纯文本），上文「MessageList 纯文本直显」为立项时点历史记录。iOS 共享同一 `mobile/` 表现层代码随动，本片剩余核心是 iOS 原生构建/签名与真机验收（平台门槛不因此解除），见 [U124 归档记录](../../features/2026-12-13-U124-markdown-basic-android.md)。
+
 - 先获用户批准并修订正式消息历史纯文本政策，修订落地前不得直接实施。
 - [AGENTS 纯文本规则](../../../AGENTS.md#开发规范)与[契约呈现政策](../../api-contract.md)须同步审定，候选不能自动覆盖。
 - 安全解析白名单、输入预算及原生降级需另评审，不预定依赖或安装命令。
