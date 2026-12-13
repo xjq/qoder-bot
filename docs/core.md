@@ -26,6 +26,7 @@
 | [session-service.mjs](../server/session-service.mjs) | `findSession`、`startSession`、`getHistory`、`getTimeline`、`getSessionState`、`sendMessage`、`cancelSession`；上下文作为参数传递，旧会话不迁移环境。 |
 | [timeline-service.mjs](../server/timeline-service.mjs) | Bot 级合并时间线纯模块：Session 最老排序、跨 Session 事件时间升序归并/真实事件 ID 去重、逐 Session 欢迎过滤、null 时间锚定与本地不透明续拉令牌编解码；不访问云或缓存，编排留在 session-service。 |
 | [routine-service.mjs](../server/routine-service.mjs) | Managed Deployment 定时任务：Custom Tool 结构化创建、未归档列表/详情、内容/cron/时区修改、暂停/恢复、归档核对、本地在途防重与未知结果只读核对；不承诺云端幂等、Deployment 乐观锁或物理删除。 |
+| [skill-service.mjs](../server/skill-service.mjs) | 对话创建 Skill 并绑定当前 Bot（C021）：Custom Tool `create_skill` 校验、裸文件树 multipart 一次创建、经 bot-service 追加 Agent `skills` 绑定、四态结果、本地在途防重与 metadata 只读核对；不承诺云端创建幂等，不更新/重建当前 Session，Skill 不入 Bot 投影。 |
 | [stream.mjs](../server/stream.mjs) | 纯业务 SSE 解析、归一化、历史补齐和有界循环；桌面 runtime 复用同一循环，不伪造 req/res。HTTP 写入、背压、握手与连接清理见[服务器版](./server.md)。 |
 | [cache-shape.mjs](../server/cache-shape.mjs) | 业务缓存的纯投影，Node 与移动适配共用；凭据接口可 `await`。 |
 
