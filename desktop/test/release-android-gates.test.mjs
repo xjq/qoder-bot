@@ -164,6 +164,9 @@ const APK_SHA = createHash('sha256').update(APK_BYTES).digest('hex');
 const APK_NAME = 'QoderBot-Android-0.1.1.apk';
 const DEFAULT_RELEASE_ID = '5001';
 const assetUrl = id => `https://api.github.com/repos/xjq/qoder-bot/releases/assets/${id}`;
+// Issue #56：清单 url 为构造的 pinned github.com Releases 下载直链（不读回 assets[].url）。
+const downloadUrl = (tag, apk, repo = 'xjq/qoder-bot') => `https://github.com/${repo}/releases/download/${tag}/${apk}`;
+const MANIFEST_DOWNLOAD_URL = downloadUrl('v0.1.1', APK_NAME);
 
 async function setupWorkspace(t) {
   const dir = await mkdtemp(join(tmpdir(), 'd002-gate-'));
@@ -227,7 +230,8 @@ const writeReleasesList = (ws, tags) =>
 const writeReleasesApiList = (ws, releases) =>
   writeFile(join(ws.fixtures, 'releases-api.json'), JSON.stringify(releases));
 
-// 当前 tag 的 draft 资产：APK(id 1001) + 清单(id 1002)，清单 url 逐字指向 APK 资产。
+// 当前 tag 的 draft 资产：APK(id 1001) + 清单(id 1002)。Issue #56：清单 url 指向构造的
+// github.com 下载直链；资产的 api url 仍保留在夹具中，供存在性断言与三方哈希复下载使用。
 async function seedDraftRelease(ws, {
   id = Number(DEFAULT_RELEASE_ID),
   tag = 'v0.1.1',
@@ -247,7 +251,7 @@ async function seedDraftRelease(ws, {
   assets.push(...extraAssets);
   await writeReleaseById(ws, id, { id, tag_name: tag, draft, prerelease, body, assets });
   await writeAsset(ws, 1001, APK_BYTES);
-  const manifest = { versionCode: 2, url: assetUrl(1001), sha256: APK_SHA, ...manifestOverrides };
+  const manifest = { versionCode: 2, url: downloadUrl(tag, APK_NAME), sha256: APK_SHA, ...manifestOverrides };
   await writeAsset(ws, 1002, JSON.stringify(manifest));
 }
 
@@ -409,10 +413,24 @@ test('递增门禁：同 tag 补发排除当前 TAG，不被自身清单误拦',
   assert.match(res.stdout, /versionCode 2 > previous 1 \(v0\.1\.0\)/);
 });
 
-// ── 门禁 3：Draft 态 APK 上传后按 RELEASE_ID 读回 pinned url 并渲染三字段清单 ────
+// ── 门禁 3：Draft 态 APK 上传后构造 pinned github.com 下载直链并渲染三字段清单（Issue #56）──
 const RENDER = 'Upload Android APK and render update manifest';
 
-test('清单渲染门禁：draft 态按 RELEASE_ID 读回 pinned API url → 渲染三字段清单', async t => {
+// 提取 RENDER 步骤内真实的 pinned url 校验 node 片段，直接以对抗输入驱动拒绝矩阵。
+// 清单 url 由 $GITHUB_REPOSITORY/$TAG/$apk 构造，跨仓库/query 等形态无法经工作流自然产生，
+// 故对门禁代码本身做单元级负对照，避免只测「构造必然自洽」的空断言。
+function extractUrlGate() {
+  const block = extractRunBlock(RENDER);
+  const m = /node -e "\n([\s\S]*?)\n" "\$download_url"/.exec(block);
+  assert.ok(m, 'pinned url gate node block not found in RENDER step');
+  return m[1];
+}
+
+function runUrlGate([url, repo, tag, apk]) {
+  return spawnSync(process.execPath, ['-e', extractUrlGate(), url, repo, tag, apk], { encoding: 'utf8' });
+}
+
+test('清单渲染门禁：draft 态读回确认 APK 资产存在 → 渲染构造的 github.com 下载直链三字段清单', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
   await seedDraftRelease(ws);
@@ -421,33 +439,73 @@ test('清单渲染门禁：draft 态按 RELEASE_ID 读回 pinned API url → 渲
   const manifest = JSON.parse(await readFile(join(ws.work, 'android-update.json'), 'utf8'));
   assert.deepEqual(Object.keys(manifest).sort(), ['sha256', 'url', 'versionCode']);
   assert.equal(manifest.versionCode, 2);
-  assert.equal(manifest.url, assetUrl(1001));
+  assert.equal(manifest.url, MANIFEST_DOWNLOAD_URL);
   assert.equal(manifest.sha256, APK_SHA);
+  // 清单 url 不再是 api 资产 URL（匿名 REST 限流面已消除）。
+  assert.ok(!manifest.url.includes('api.github.com'));
 });
 
-test('清单渲染门禁：APK 资产 url 为 browser_download_url（非 pinned）→ 拒绝', async t => {
+test('清单渲染门禁：非硬编码仓库（GITHUB_REPOSITORY）随构造 url 传播', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
-  await seedDraftRelease(ws, { apkUrl: 'https://github.com/xjq/qoder-bot/releases/download/v0.1.1/QoderBot-Android-0.1.1.apk' });
+  await seedDraftRelease(ws);
+  const res = runGate(ws, RENDER, { RELEASE_ID: DEFAULT_RELEASE_ID, GITHUB_REPOSITORY: 'fork.org/qoder-bot' });
+  assert.equal(res.status, 0, res.stderr || res.stdout);
+  const manifest = JSON.parse(await readFile(join(ws.work, 'android-update.json'), 'utf8'));
+  assert.equal(manifest.url, downloadUrl('v0.1.1', APK_NAME, 'fork.org/qoder-bot'));
+});
+
+test('清单渲染门禁：Release 缺 APK 资产（读回存在性断言）→ 拒绝渲染', async t => {
+  const ws = await setupWorkspace(t);
+  await writeApkAndMeta(ws);
+  await seedDraftRelease(ws, { includeApk: false });
   const res = runGate(ws, RENDER, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 1);
-  assert.match(res.stdout, /not a pinned api\.github\.com asset URL/);
+  assert.match(res.stdout, /APK asset url not found after upload/);
 });
 
-test('清单渲染门禁：非硬编码仓库（GITHUB_REPOSITORY）匹配时通过，跨仓库 URL 拒绝', async t => {
-  const ws = await setupWorkspace(t);
-  await writeApkAndMeta(ws);
-  const forkUrl = 'https://api.github.com/repos/fork.org/qoder-bot/releases/assets/2001';
-  await seedDraftRelease(ws, { apkUrl: forkUrl });
-  const ok = runGate(ws, RENDER, { RELEASE_ID: DEFAULT_RELEASE_ID, GITHUB_REPOSITORY: 'fork.org/qoder-bot' });
-  assert.equal(ok.status, 0, ok.stderr || ok.stdout);
-  const manifest = JSON.parse(await readFile(join(ws.work, 'android-update.json'), 'utf8'));
-  assert.equal(manifest.url, forkUrl);
-
-  const crossRepo = runGate(ws, RENDER, { RELEASE_ID: DEFAULT_RELEASE_ID, GITHUB_REPOSITORY: 'other/qoder-bot' });
-  assert.equal(crossRepo.status, 1);
-  assert.match(crossRepo.stdout, /not a pinned api\.github\.com asset URL/);
+test('清单渲染门禁：prerelease tag（-rc.N/-beta.N）仍可构造并渲染，不被 pinned 校验误拦', async t => {
+  for (const tag of ['v0.1.1-rc.1', 'v0.1.1-beta.2']) {
+    const ws = await setupWorkspace(t);
+    const apk = `QoderBot-Android-${tag.slice(1)}.apk`;
+    await writeFile(join(ws.work, apk), APK_BYTES);
+    await writeFile(join(ws.work, 'android-meta.json'), JSON.stringify({ versionCode: 2, versionName: tag.slice(1), sha256: APK_SHA, package: 'com.qoderbot.mobile' }));
+    await seedDraftRelease(ws, { tag, extraAssets: [{ name: apk, url: assetUrl(1001), id: 1001, size: APK_BYTES.length }] });
+    const res = runGate(ws, RENDER, { RELEASE_ID: DEFAULT_RELEASE_ID, TAG: tag });
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    const manifest = JSON.parse(await readFile(join(ws.work, 'android-update.json'), 'utf8'));
+    assert.equal(manifest.url, downloadUrl(tag, apk));
+  }
 });
+
+const URL_GATE_MATRIX = [
+  ['合法构造直链', [MANIFEST_DOWNLOAD_URL, 'xjq/qoder-bot', 'v0.1.1', APK_NAME], true],
+  ['非硬编码仓库', [downloadUrl('v0.1.1', APK_NAME, 'fork.org/qoder-bot'), 'fork.org/qoder-bot', 'v0.1.1', APK_NAME], true],
+  ['prerelease tag', [downloadUrl('v0.1.1-rc.1', 'QoderBot-Android-0.1.1-rc.1.apk'), 'xjq/qoder-bot', 'v0.1.1-rc.1', 'QoderBot-Android-0.1.1-rc.1.apk'], true],
+  ['旧 api 资产 URL', [assetUrl(1001), 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['跨仓库', [downloadUrl('v0.1.1', APK_NAME, 'other/qoder-bot'), 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['错误 tag 段', [downloadUrl('v0.9.9', APK_NAME), 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['错误文件名', ['https://github.com/xjq/qoder-bot/releases/download/v0.1.1/app.apk', 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['文件名版本与 tag 不一致', [downloadUrl('v0.1.1', 'QoderBot-Android-0.9.9.apk'), 'xjq/qoder-bot', 'v0.1.1', 'QoderBot-Android-0.9.9.apk'], false],
+  ['query', [`${MANIFEST_DOWNLOAD_URL}?x=1`, 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['fragment', [`${MANIFEST_DOWNLOAD_URL}#frag`, 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['http 降级', [MANIFEST_DOWNLOAD_URL.replace('https://', 'http://'), 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['userinfo', [MANIFEST_DOWNLOAD_URL.replace('https://', 'https://user@'), 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['非默认端口', [MANIFEST_DOWNLOAD_URL.replace('https://github.com', 'https://github.com:8443'), 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['子域伪装', [MANIFEST_DOWNLOAD_URL.replace('https://github.com', 'https://github.com.evil.com'), 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+  ['两段版本 tag', [downloadUrl('v0.1', 'QoderBot-Android-0.1.apk'), 'xjq/qoder-bot', 'v0.1', 'QoderBot-Android-0.1.apk'], false],
+  ['无 v 前缀 tag', [downloadUrl('0.1.1', 'QoderBot-Android-0.1.1.apk'), 'xjq/qoder-bot', '0.1.1', 'QoderBot-Android-0.1.1.apk'], false],
+  ['非法 prerelease 后缀', [downloadUrl('v0.1.1-evil.1', 'QoderBot-Android-0.1.1-evil.1.apk'), 'xjq/qoder-bot', 'v0.1.1-evil.1', 'QoderBot-Android-0.1.1-evil.1.apk'], false],
+  ['非 releases 路径', ['https://github.com/xjq/qoder-bot/raw/v0.1.1/QoderBot-Android-0.1.1.apk', 'xjq/qoder-bot', 'v0.1.1', APK_NAME], false],
+];
+
+for (const [label, args, expected] of URL_GATE_MATRIX) {
+  test(`pinned url 门禁：${label} → ${expected ? '通过' : '拒绝'}`, () => {
+    const res = runUrlGate(args);
+    assert.equal(res.status, expected ? 0 : 1, res.stderr || res.stdout);
+    if (!expected) assert.match(res.stdout, /manifest url/);
+  });
+}
 
 // ── 门禁 4：Draft 态三方一致读回（本地 == 清单 == 资产）───────────────────────
 const READBACK = 'Read back Android assets and verify manifest';
@@ -461,13 +519,22 @@ test('三方一致读回：versionCode/url/sha256 本地==清单==draft 资产 �
   assert.match(res.stdout, /Android release assets verified/);
 });
 
-test('三方一致读回：清单 url 与 APK 资产 url 不一致（resolveSize 会落空）→ 拒绝', async t => {
+test('三方一致读回：清单 url 不等于构造的 github.com 下载直链 → 拒绝', async t => {
   const ws = await setupWorkspace(t);
   await writeApkAndMeta(ws);
   await seedDraftRelease(ws, { manifestOverrides: { url: assetUrl(9999) } });
   const res = runGate(ws, READBACK, { RELEASE_ID: DEFAULT_RELEASE_ID });
   assert.equal(res.status, 1);
-  assert.match(res.stdout, /resolveSize would miss/);
+  assert.match(res.stdout, /published manifest url != pinned github\.com download URL/);
+});
+
+test('三方一致读回：清单 url 指向其他 tag 的下载直链（跨 Release 拼接）→ 拒绝', async t => {
+  const ws = await setupWorkspace(t);
+  await writeApkAndMeta(ws);
+  await seedDraftRelease(ws, { manifestOverrides: { url: downloadUrl('v0.9.9', APK_NAME) } });
+  const res = runGate(ws, READBACK, { RELEASE_ID: DEFAULT_RELEASE_ID });
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /published manifest url != pinned github\.com download URL/);
 });
 
 test('三方一致读回：清单 sha256 与资产实算哈希不符 → 拒绝', async t => {
