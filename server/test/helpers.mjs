@@ -140,6 +140,7 @@ export function mockCloud() {
     calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0, metadataSequence: 0,
     deployments: [], deploymentSequence: 0,
     skills: [], skillSequence: 0,
+    memoryStores: [], memoryStoreSequence: 0,
     files: new Map(), fileSeq: 0, resourceSeq: 0,
   };
   const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
@@ -226,11 +227,13 @@ export function mockCloud() {
       if (method === 'GET' && !agentMatch[2]) return json(agent);
       if (method === 'POST' && !agentMatch[2]) {
         if (agent.archived_at || body?.version !== agent.version) return error(409);
-        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'version'].includes(key))
+        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'metadata', 'version'].includes(key))
           || Object.hasOwn(body, 'description') && (typeof body.description !== 'string' || [...body.description].length > 2048)
           || Object.hasOwn(body, 'name') && (typeof body.name !== 'string' || !body.name || [...body.name].length > 256)
           || Object.hasOwn(body, 'system') && (typeof body.system !== 'string' || [...body.system].length > 100000)
-          || Object.hasOwn(body, 'tools') && !Array.isArray(body.tools)) return error(400);
+          || Object.hasOwn(body, 'tools') && !Array.isArray(body.tools)
+          || Object.hasOwn(body, 'metadata') && (!body.metadata || typeof body.metadata !== 'object' || Array.isArray(body.metadata)
+            || Object.values(body.metadata).some(value => typeof value !== 'string' || [...value].length > 512))) return error(400);
         if (Object.hasOwn(body, 'multiagent')) {
           const problem = multiagentError(body.multiagent, body.tools ?? agent.tools);
           if (problem) return problem;
@@ -239,6 +242,8 @@ export function mockCloud() {
           || body.skills.some(entry => !entry || entry.type !== 'custom' || typeof entry.skill_id !== 'string'
             || !state.skills.some(skill => skill.id === entry.skill_id)))) return error(400);
         for (const key of ['description', 'name', 'system', 'tools', 'skills', 'multiagent']) if (Object.hasOwn(body, key)) agent[key] = body[key];
+        // Probe 2026-12-13 (Issue #66): upstream merges metadata per key and keeps existing keys.
+        if (Object.hasOwn(body, 'metadata')) agent.metadata = { ...agent.metadata, ...body.metadata };
         agent.version++;
         return json(agent);
       }
@@ -252,8 +257,15 @@ export function mockCloud() {
     }
     if (path === '/sessions' && method === 'POST') {
       if (Object.values(body.metadata ?? {}).some(value => typeof value !== 'string' || [...value].length > 512)) return error(400);
+      if (body.resources !== undefined && (!Array.isArray(body.resources)
+        || body.resources.some(resource => !resource || resource.type !== 'memory_store'
+          || !state.memoryStores.some(store => store.id === resource.memory_store_id && !store.archived_at)))) return error(400);
       const agent = state.agents.find(item => item.id === body.agent);
-      const session = cloudSession(`sess_${state.sessions.length + 1}`, body.agent, { agent: structuredClone(agent), environment_id: body.environment_id, metadata: structuredClone(body.metadata ?? {}) });
+      const resources = (body.resources ?? []).map(resource => ({
+        type: 'memory_store', memory_store_id: resource.memory_store_id, access: null, description: '', instructions: null, mount_path: null,
+        name: state.memoryStores.find(store => store.id === resource.memory_store_id)?.name ?? '',
+      }));
+      const session = cloudSession(`sess_${state.sessions.length + 1}`, body.agent, { agent: structuredClone(agent), environment_id: body.environment_id, metadata: structuredClone(body.metadata ?? {}), resources });
       state.sessions.push(session); state.events.set(session.id, []); return json(session);
     }
     const sessionMatch = path.match(/^\/sessions\/([^/]+)(\/events\/stream|\/events|\/cancel)?$/);
@@ -432,6 +444,26 @@ export function mockCloud() {
     if (skillMatch && method === 'GET') {
       const skill = state.skills.find(item => item.id === decodeURIComponent(skillMatch[1]));
       return skill ? json(skill) : error(404);
+    }
+    if (path === '/memory_stores' && method === 'GET') return page(state.memoryStores.filter(store => !store.archived_at), url);
+    if (path === '/memory_stores' && method === 'POST') {
+      if (typeof body?.name !== 'string' || !body.name || [...body.name].length > 255 || /\p{Cc}/u.test(body.name)
+        || Object.values(body.metadata ?? {}).some(value => typeof value !== 'string' || [...value].length > 512)) return error(400);
+      const store = { id: `memstore_${++state.memoryStoreSequence}`, type: 'memory_store', name: body.name,
+        description: typeof body.description === 'string' ? body.description : '', status: 'active', entry_count: 0, total_size: 0,
+        metadata: structuredClone(body.metadata ?? {}), archived_at: null,
+        created_at: '2026-12-13T00:00:00Z', updated_at: '2026-12-13T00:00:00Z' };
+      state.memoryStores.push(store);
+      return json(store, 201);
+    }
+    const memoryStoreMatch = path.match(/^\/memory_stores\/([^/]+)(\/archive)?$/);
+    if (memoryStoreMatch) {
+      const store = state.memoryStores.find(item => item.id === decodeURIComponent(memoryStoreMatch[1]));
+      if (!store) return error(404);
+      if (method === 'GET' && !memoryStoreMatch[2]) return json(store);
+      if (method === 'POST' && memoryStoreMatch[2]) {
+        store.archived_at = '2026-12-14T00:00:00Z'; store.status = 'archived'; return json(store);
+      }
     }
     if (path === '/files' && method === 'POST') {
       const form = init.body;

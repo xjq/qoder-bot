@@ -12,8 +12,11 @@ name: Release
 #   序列（含 D1 修复：apksigner CLI 显式重签 v1/v2/v3 + --min-sdk-version 23 强制校验 v1），
 #   只做签名/验签/读回/一致性门禁，不接触 Release API；递增门禁与清单挂载落 publish。
 #   清单 android-update.json 字段冻结 {versionCode, url, sha256}：versionCode 用 aapt2 从 APK
-#   读回，url 为该 tag 正式 APK 资产的 Release API assets[].url（api.github.com 资产 URL，
-#   R1 决策 1；不用 github.com browser_download_url），sha256 为 APK 实际哈希。
+#   读回，url 为构造的 pinned github.com Releases 下载直链
+#   （https://github.com/<repo>/releases/download/<tag>/QoderBot-Android-<version>.apk，
+#   R1 决策 1 经 Issue #56 修订：不再读回 Release API assets[].url，也不用 browser_download_url），
+#   sha256 为 APK 实际哈希。改构造直链的原因：api.github.com 匿名 REST 配额仅 60 次/小时/IP，
+#   共享代理/VPN 出口下 Android 客户端检查与下载更新会频繁 403 限流失败；github.com 下载链路不消耗该配额。
 #   非正式证书签名的 APK 不得作为本流水线资产（job 内一次性临时密钥负对照门禁强制拒绝）。
 #
 # Issue #25 新增 macOS 资产段：build（Windows）∥ android-assets ∥ mac-assets（universal zip，
@@ -397,8 +400,10 @@ jobs:
           if [ -z "$prev_tag" ]; then
             echo "Android increment gate: no earlier full release, baseline pass (first Android release)"
           else
-            # 用 REST releases/tags 读资产：其 assets[].url 即 API 资产 URL（D407 从 /releases/latest
-            # 消费的同源字段）；gh release view --json assets 的 url 为 github.com 下载直链，不可用。
+            # 用 REST releases/tags 读资产：其 assets[].url 即 API 资产 URL，用于解析上一版清单的
+            # 资产 id（本门禁只消费 versionCode，走 CI 认证 gh api，无匿名限流问题）；
+            # gh release view --json assets 的 url 为 github.com 下载直链，无法解析资产 id，不可用。
+            # Issue #56 只改清单内写入的 url 形态，本递增门禁对旧形态清单天然兼容，不改。
             gh api "repos/$GITHUB_REPOSITORY/releases/tags/$prev_tag" > prev-assets.json
             prev_url=$(node -e "const a=require('./prev-assets.json').assets.find(x=>x.name==='android-update.json');process.stdout.write(a?a.url:'')")
             if [ -z "$prev_url" ]; then
@@ -480,22 +485,36 @@ jobs:
           apk="QoderBot-Android-${version}.apk"
           meta_code=$(node -p "require('./android-meta.json').versionCode")
           meta_sha=$(node -p "require('./android-meta.json').sha256")
-          # 先上传 APK 资产，再按 RELEASE_ID 读回其 Release API assets[].url 原样作为清单 url（R1 决策 1）。
+          # 先上传 APK 资产，再按 RELEASE_ID 读回确认该资产确实存在（Issue #56：读回只用于存在性断言，
+          # 清单 url 不再取 assets[].url）。Draft 态下 /releases/tags/$TAG 返回 404，故按 RELEASE_ID 读取。
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$apk"
-          # Draft 态下 /releases/tags/$TAG 返回 404；按 RELEASE_ID 读取的 assets[].url 与公开后完全同源。
           gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > assets.json
           apk_url=$(node -e "const a=require('./assets.json').assets.find(x=>x.name===process.argv[1]);process.stdout.write(a?a.url:'')" "$apk")
           [ -n "$apk_url" ] || { echo "APK asset url not found after upload"; exit 1; }
+          # Issue #56：清单 url 用构造的 pinned github.com 下载直链（R1 决策 1 修订），使 Android 客户端
+          # 检查与下载全链路不消耗 api.github.com 匿名 REST 配额（60 次/小时/IP，共享出口易 403）。
+          download_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${apk}"
           node -e "
-            const [url, repo] = process.argv.slice(1);
-            const prefix = 'https://api.github.com/repos/' + repo + '/releases/assets/';
-            if (!url.startsWith(prefix) || !/^[0-9]+$/.test(url.slice(prefix.length))) {
-              console.log('APK asset url is not a pinned api.github.com asset URL: ' + url);
-              process.exit(1);
-            }
-          " "$apk_url" "$GITHUB_REPOSITORY"
-          # 清单三字段冻结，无多余字段；url 逐字取自 APK 资产 assets[].url（resolveSize 命中条件）。
-          node -e "require('fs').writeFileSync('android-update.json', JSON.stringify({versionCode: Number(process.argv[1]), url: process.argv[2], sha256: process.argv[3]}))" "$meta_code" "$apk_url" "$meta_sha"
+            const [url, repo, tag, apk] = process.argv.slice(1);
+            const fail = msg => { console.log(msg + ': ' + url); process.exit(1); };
+            if (url !== 'https://github.com/' + repo + '/releases/download/' + tag + '/' + apk)
+              fail('manifest url is not the constructed github.com release download URL');
+            const u = new URL(url);
+            if (u.protocol !== 'https:' || u.hostname !== 'github.com' || u.port !== ''
+              || u.username !== '' || u.password !== '' || u.search !== '' || u.hash !== '')
+              fail('manifest url violates the pinned transport constraints');
+            // tag 规则与本流水线一致（含 -rc.N/-beta.N prerelease 后缀）；prerelease 不会成为
+            // /releases/latest，客户端侧更严的 vX.Y.Z 正则不影响正式 Release 消费。
+            if (!/^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+|-beta\.[0-9]+)?$/.test(tag))
+              fail('manifest url tag segment is not a pinned release tag');
+            if (apk !== 'QoderBot-Android-' + tag.slice(1) + '.apk')
+              fail('manifest url apk filename does not match the tag version');
+            const m = u.pathname.match(/^\/([^/]+\/[^/]+)\/releases\/download\/([^/]+)\/([^/]+)$/);
+            if (!m || m[1] !== repo || m[2] !== tag || m[3] !== apk)
+              fail('manifest url repo/tag/filename segments are not pinned to this release');
+          " "$download_url" "$GITHUB_REPOSITORY" "$TAG" "$apk"
+          # 清单三字段冻结，无多余字段；url 为构造的 github.com 下载直链。
+          node -e "require('fs').writeFileSync('android-update.json', JSON.stringify({versionCode: Number(process.argv[1]), url: process.argv[2], sha256: process.argv[3]}))" "$meta_code" "$download_url" "$meta_sha"
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber android-update.json
       - name: Read back release assets and verify
         shell: bash
@@ -559,9 +578,12 @@ jobs:
           pub_url=$(node -p "require('./published-android-update.json').url")
           pub_sha=$(node -p "require('./published-android-update.json').sha256")
           apk_url=$(node -e "const a=require('./assets.json').assets.find(x=>x.name===process.argv[1]);process.stdout.write(a?a.url:'')" "$apk")
+          [ -n "$apk_url" ] || { echo "APK asset url not found in release"; exit 1; }
+          # Issue #56：清单 url 必须等于构造的 pinned github.com 下载直链（不再等于 assets[].url）。
+          download_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${apk}"
           [ "$pub_code" = "$meta_code" ] || { echo "published manifest versionCode mismatch"; exit 1; }
-          [ "$pub_url" = "$apk_url" ] || { echo "published manifest url != APK assets[].url (resolveSize would miss)"; exit 1; }
-          # 复下载已上传 APK 资产实算哈希：本地 == 清单 == 资产三方一致。
+          [ "$pub_url" = "$download_url" ] || { echo "published manifest url != pinned github.com download URL"; exit 1; }
+          # 复下载已上传 APK 资产实算哈希：本地 == 清单 == 资产三方一致（CI 持 GITHUB_TOKEN，无匿名限流问题）。
           apk_id=$(printf '%s' "$apk_url" | sed -E 's#^.*/assets/([0-9]+)$#\1#')
           gh api "repos/$GITHUB_REPOSITORY/releases/assets/$apk_id" -H 'Accept: application/octet-stream' > published.apk
           published_sha=$(sha256sum published.apk | cut -d' ' -f1)

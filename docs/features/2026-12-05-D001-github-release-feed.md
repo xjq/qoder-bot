@@ -14,7 +14,7 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 - **自动发布（Issue #22）**：移除 `workflow_dispatch`/inputs 与 `environment: release-approval` 人工门禁；prerelease 由 tag 后缀推导（`-rc.N`/`-beta.N` → prerelease，纯 `vX.Y.Z` → 正式版）；同 tag 补发通道为删除后重推（`--clobber` 覆盖上传）。
 - **桌面 publish 配置**：`desktop/package.json` build.publish = `{provider: github, owner: xjq, repo: qoder-bot}`；`pack`/`dist` 保持 `--publish never`，构建生成 `latest.yml` 但绝不自行上传。
 - **并发与权限**：`concurrency: release-<tag>`、`cancel-in-progress: false`；workflow 级 `contents: read`，仅 publish 提升 write。
-- **Android 资产段**：原注释预留已由 [D002](./2026-12-12-D002-release-android-assets.md) 交付（#28/PR #32，正式签名 APK + `android-update.json` 清单 + 版本身份门禁；首个真实运行取证 v0.1.2）；正式签名能力见 [D406 plan](../plans/deployment/2026-12-07-D406-android-release-signing.md)（里程碑 B 待验收）；测试签名 APK 不得进入本流水线。
+- **Android 资产段**：原注释预留已由 [D002](./2026-12-12-D002-release-android-assets.md) 交付（#28/PR #32，正式签名 APK + `android-update.json` 清单 + 版本身份门禁；首个真实运行取证 v0.1.2）；正式签名能力见 [D406 plan](../plans/deployment/2026-12-07-D406-android-release-signing.md)（里程碑 B 待验收）；测试签名 APK 不得进入本流水线。清单 `url` 形态已由 [Issue #56](./2026-12-13-issue56-android-update-github-source.md)（PR #71，2026-12-13）改为构造 pinned `github.com` Releases 下载直链（不再读回 `assets[].url`），使 Android 客户端检查与下载零匿名 REST 配额消耗；三字段 schema、验签/指纹/递增门禁不变，新形态自下一个 `v*` tag Release 起生效。
 
 ## 行为与边界
 
@@ -67,7 +67,7 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 - 发布结果核对：[Release v0.1.3](https://github.com/xjq/qoder-bot/releases/tag/v0.1.3) 正式版（非 draft/prerelease，标题经发布后编辑为「QoderBot v0.1.3」），资产 7 项：`QoderBot-Setup-0.1.3.exe`（122203298 字节）、`.exe.blockmap`（129193 字节）、`latest.yml`、`QoderBot-Android-0.1.3.apk`（80899667 字节）、`android-update.json`、`QoderBot-0.1.3-mac.zip`（217025554 字节）、`latest-mac.yml`。
 - `latest.yml` version=0.1.3、path 与 exe 名一致；`latest-mac.yml` version=0.1.3、path 与 zip 名一致；sha512 经 CI 双重自检。`android-update.json` = `{versionCode:4, url:api 资产 URL（=APK assets[].url，读回核对一致）, sha256:9a3408ff…}`，独立匿名下载 APK 实算 sha256 逐字一致；versionCode 4 > v0.1.2 基线 3，递增门禁通过路径真实取证。
 - `releases/latest` 返回 v0.1.3（prerelease=false）；7 资产匿名下载均 HTTP 200；Release 正文读回与 CHANGELOG 0.1.3 条目归一化后逐字一致。
-- 本次发布为 0.1.2 正式包设备提供 Android 应用内更新真实源（D407 真机全链路验收仍待执行）；Windows D204 真实源升级验收同样解除版本依赖待真机执行。
+- 本次发布为 0.1.2 正式包设备提供 Android 应用内更新真实源（D407 真机全链路验收仍待执行）；Windows D204 真实源升级验收同样解除版本依赖待真机执行。v0.1.3 清单 `url` 仍为旧 api 资产形态（Issue #56 于本次发布后合入），新客户端检查走 github.com 不受限流、APK 下载仍走 api 资产 URL 的过渡期残留限流面随下一 Release 消除，见 [Issue #56 切片交付记录](./2026-12-13-issue56-android-update-github-source.md)。
 
 ## 未验证面与剩余范围
 
@@ -80,4 +80,4 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 ## 关联
 
 - [Issue #9](https://github.com/xjq/qoder-bot/issues/9) · [Issue #22](https://github.com/xjq/qoder-bot/issues/22) · [PR #12](https://github.com/xjq/qoder-bot/pull/12) · [PR #23](https://github.com/xjq/qoder-bot/pull/23)
-- 下游候选：[D204 Windows 自动更新切片归档](./2026-12-12-D204-windows-auto-update-slice.md)（剩余真机验收见 [D204 plan](../plans/deployment/2026-12-05-D204-windows-auto-update.md)）、[D405 Android 应用内更新纯逻辑核心归档](./2026-12-08-D405-android-app-update-core.md)（剩余范围见 [D406](../plans/deployment/2026-12-07-D406-android-release-signing.md)/[D407](../plans/deployment/2026-12-07-D407-android-update-native-ui.md)）、[D002 Android 资产段归档](./2026-12-12-D002-release-android-assets.md)、D201 Windows 签名。
+- 下游候选：[D204 Windows 自动更新切片归档](./2026-12-12-D204-windows-auto-update-slice.md)（剩余真机验收见 [D204 plan](../plans/deployment/2026-12-05-D204-windows-auto-update.md)）、[D405 Android 应用内更新纯逻辑核心归档](./2026-12-08-D405-android-app-update-core.md)（剩余范围见 [D406](../plans/deployment/2026-12-07-D406-android-release-signing.md)/[D407](../plans/deployment/2026-12-07-D407-android-update-native-ui.md)）、[D002 Android 资产段归档](./2026-12-12-D002-release-android-assets.md)、[Issue #56 Android 更新源改用 github.com Releases](./2026-12-13-issue56-android-update-github-source.md)、D201 Windows 签名。

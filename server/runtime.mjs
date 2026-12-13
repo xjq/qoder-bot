@@ -4,6 +4,7 @@ import { createBotService } from './bot-service.mjs';
 import { createSessionService } from './session-service.mjs';
 import { createRoutineService } from './routine-service.mjs';
 import { createSkillService } from './skill-service.mjs';
+import { createMemoryStoreService } from './memory-store-service.mjs';
 import { ensureDefaultEnvironment } from './environment-service.mjs';
 import { syncMetadata, cloudPage } from './sync-service.mjs';
 import { validateObject, validateId, validatePage, validatePat, validateCursor } from './validation.mjs';
@@ -41,7 +42,8 @@ function attachmentParts(images, files) {
 export function createBusinessRuntime({ credentials, openCache, clientFor, randomUUID, hashPrompt }) {
   const configStore = createConfigStore(credentials, { randomUUID });
   const botService = createBotService();
-  const sessionService = createSessionService({ botService, hashPrompt });
+  const memoryStoreService = createMemoryStoreService({ botService });
+  const sessionService = createSessionService({ botService, hashPrompt, memoryStoreService });
   const routineService = createRoutineService({ botService });
   const skillService = createSkillService({ botService });
   const environmentOwner = {};
@@ -293,12 +295,12 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     if (!shutdownPromise) {
       closed = true; ++configurationVersion; restorationError = null;
       const cleared = configStore.clear(undefined, { forget: false });
-      sessionService.shutdown(); botService.shutdown(); routineService.shutdown(); skillService.shutdown();
+      sessionService.shutdown(); botService.shutdown(); routineService.shutdown(); skillService.shutdown(); memoryStoreService.shutdown();
       shutdownPromise = Promise.allSettled([cleared, ...configurationTasks, ...subscriptions]).then(() => undefined);
     }
     return shutdownPromise;
   };
   restoreSavedConfig();
   return { execute, getRevision: () => configStore.snapshot().revision, subscribe, shutdown,
-    configStore, botService, sessionService, routineService, skillService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
+    configStore, botService, sessionService, routineService, skillService, memoryStoreService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
 }

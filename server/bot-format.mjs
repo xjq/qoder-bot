@@ -73,6 +73,32 @@ export function parseGroupDescription(description) {
   try { return normalizeBotGroup(JSON.parse(description)?.group); } catch { return null; }
 }
 
+// C024: the authoritative per-bot memory store pointer lives in cloud Agent metadata as a
+// JSON-encoded flat string (<=512 chars), same paradigm as the welcome marker.
+export const MEMORY_STORE_POINTER_KEY = 'qoderbot_memory_store_v1';
+export const MEMORY_STORE_AGENT_KEY = 'qoderbot_agent_id';
+
+export function validateMemoryStoreId(value) {
+  if (typeof value !== 'string' || !value.startsWith('memstore_') || value.length <= 'memstore_'.length
+    || value.length > 512 || /\p{Cc}/u.test(value)) throw new AppError('INVALID_INPUT');
+  return value;
+}
+
+export function parseMemoryStorePointer(metadata) {
+  if (!object(metadata) || typeof metadata[MEMORY_STORE_POINTER_KEY] !== 'string') return null;
+  try {
+    const parsed = JSON.parse(metadata[MEMORY_STORE_POINTER_KEY]);
+    return object(parsed) && typeof parsed.id === 'string' && parsed.id.startsWith('memstore_')
+      && parsed.id.length > 'memstore_'.length ? parsed.id : null;
+  } catch { return null; }
+}
+
+// Full-merge write: keep every existing key (including unknown ones), replace only the pointer.
+// Safe under both per-key merge and whole-table replace upstream semantics (probe 2026-12-13: merge).
+export function mergeMemoryStorePointer(metadata, storeId) {
+  return { ...(object(metadata) ? metadata : {}), [MEMORY_STORE_POINTER_KEY]: JSON.stringify({ id: storeId }) };
+}
+
 export function validateBotGroupInput(input) {
   if (!object(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'group')) {
     throw new AppError('INVALID_INPUT');

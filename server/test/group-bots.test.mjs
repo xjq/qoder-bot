@@ -264,7 +264,7 @@ test('member updates share the metadata mutex with rename/archive but never bloc
     const sent = await api(origin, `/api/sessions/${sessionId}/messages`, { method: 'POST', ...textBody('群聊元数据写不阻断聊天'), revision });
     assert.equal(sent.status, 202);
     const agent = cloud.agents.find(item => item.id === groupId);
-    agent.name = 'qoderbot_新群名'; agent.version = 2;
+    agent.name = 'qoderbot_新群名'; agent.version += 1;
     release(cloud.json({ ...agent }));
     assert.equal((await rename).status, 200);
   });

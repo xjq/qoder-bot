@@ -1,6 +1,9 @@
 // D407 (Issue #27) adapter matrix: mocks native/expo modules, no network, no install.
-// The frozen controller (app-update.ts) is imported unmocked so guard semantics and the
-// pin=null fail-closed integration run against the real frozen logic.
+// The controller (app-update.ts) is imported unmocked so guard semantics and the
+// pin=null fail-closed integration run against the real logic.
+// Issue #56: the check chain moved to github.com Releases downloads (resolveLatestTag hop),
+// so the integration fixtures below script the two-hop github.com chain plus the legacy
+// api asset download form that older releases still carry.
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 jest.mock('expo-application', () => ({ nativeApplicationVersion: '0.1.0', nativeBuildVersion: '2' }));
 jest.mock('expo-intent-launcher', () => ({ startActivityAsync: jest.fn(async () => ({ resultCode: 0 })) }));
@@ -80,6 +83,12 @@ const fsState = fsMock.__state;
 const certMock = certModule.apkCertSha256 as jest.Mock;
 const intentMock = IntentLauncher.startActivityAsync as jest.Mock;
 
+const LATEST = 'https://github.com/xjq/qoder-bot/releases/latest';
+const TAG_LOCATION = 'https://github.com/xjq/qoder-bot/releases/tag/v0.2.0';
+const MANIFEST_DL = 'https://github.com/xjq/qoder-bot/releases/download/v0.2.0/android-update.json';
+const APK_DL = 'https://github.com/xjq/qoder-bot/releases/download/v0.2.0/QoderBot-Android-0.2.0.apk';
+const MANIFEST_CDN = 'https://release-assets.githubusercontent.com/github-production-release-asset/999/android-update.json?sig=abc';
+// Legacy form (v0.1.3 and earlier): the manifest url is still a pinned api asset URL.
 const FEED = 'https://api.github.com/repos/xjq/qoder-bot/releases/latest';
 const ASSET = 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/12345';
 const MANIFEST_ASSET = 'https://api.github.com/repos/xjq/qoder-bot/releases/assets/999';
@@ -145,14 +154,87 @@ beforeEach(() => {
   (Application as { nativeBuildVersion: string | null }).nativeBuildVersion = '2';
 });
 
+describe('resolveLatestTag：单跳 manual 重定向，只读 Location 不跟随', () => {
+  test('302 返回绝对 Location，且只发一次请求（不跟随重定向）', async () => {
+    scriptResponses({ [LATEST]: redirectResponse(TAG_LOCATION), [TAG_LOCATION]: jsonResponse({ never: true }) });
+    const ports = createAppUpdatePorts();
+    await expect(ports.resolveLatestTag(LATEST)).resolves.toBe(TAG_LOCATION);
+    expect(requestedUrls()).toEqual([LATEST]);
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'manual' });
+  });
+
+  test('相对 Location 以 releases/latest 为基解析为绝对 URL', async () => {
+    scriptResponses({ [LATEST]: redirectResponse('/xjq/qoder-bot/releases/tag/v0.2.0') });
+    const ports = createAppUpdatePorts();
+    await expect(ports.resolveLatestTag(LATEST)).resolves.toBe(TAG_LOCATION);
+    expect(requestedUrls()).toEqual([LATEST]);
+  });
+
+  test('301/307/308 同样只读 Location 不跟随', async () => {
+    for (const status of [301, 307, 308]) {
+      fetchMock.mockClear();
+      scriptResponses({ [LATEST]: redirectResponse(TAG_LOCATION, status) });
+      const ports = createAppUpdatePorts();
+      await expect(ports.resolveLatestTag(LATEST)).resolves.toBe(TAG_LOCATION);
+      expect(requestedUrls()).toEqual([LATEST]);
+    }
+  });
+
+  test('404（仓库无任何 Release）返回 null，不抛错', async () => {
+    scriptResponses({ [LATEST]: jsonResponse({ message: 'Not Found' }, 404) });
+    const ports = createAppUpdatePorts();
+    await expect(ports.resolveLatestTag(LATEST)).resolves.toBeNull();
+  });
+
+  test('200（无 tag 重定向）返回 null，保守判无更新', async () => {
+    scriptResponses({ [LATEST]: jsonResponse({ html: true }, 200) });
+    const ports = createAppUpdatePorts();
+    await expect(ports.resolveLatestTag(LATEST)).resolves.toBeNull();
+  });
+
+  test.each([[403], [429], [500]])('%i 抛错并携带 status 供控制器区分（403 限流不折叠为无更新）', async (status) => {
+    scriptResponses({ [LATEST]: jsonResponse({ message: 'API rate limit exceeded' }, status) });
+    const ports = createAppUpdatePorts();
+    await expect(ports.resolveLatestTag(LATEST)).rejects.toMatchObject({ status });
+  });
+
+  test('缺失 Location 与畸形 Location 均抛错且不追加请求', async () => {
+    scriptResponses({ [LATEST]: redirectResponse(null) });
+    const ports = createAppUpdatePorts();
+    await expect(ports.resolveLatestTag(LATEST)).rejects.toThrow(/Location/);
+    expect(requestedUrls()).toEqual([LATEST]);
+    fetchMock.mockClear();
+    scriptResponses({ [LATEST]: redirectResponse('https://[invalid') });
+    await expect(ports.resolveLatestTag(LATEST)).rejects.toThrow(/Location/);
+    expect(requestedUrls()).toEqual([LATEST]);
+  });
+
+  test.each([
+    ['越界主机', 'https://evil.example.com/xjq/qoder-bot/releases/latest'],
+    ['跨仓库', 'https://github.com/other/repo/releases/latest'],
+    ['子域伪装', 'https://github.com.evil.com/xjq/qoder-bot/releases/latest'],
+    ['http 降级', 'http://github.com/xjq/qoder-bot/releases/latest'],
+    ['显式端口', 'https://github.com:8443/xjq/qoder-bot/releases/latest'],
+    ['userinfo', 'https://user@github.com/xjq/qoder-bot/releases/latest'],
+    ['query', `${LATEST}?x=1`],
+    ['fragment', `${LATEST}#frag`],
+    ['tag 路径而非 latest', TAG_LOCATION],
+    ['旧 api feed', FEED],
+  ])('首跳 %s 未过 pinned 校验 → UPDATE_URL_FORBIDDEN 且零请求', async (_label, url) => {
+    const ports = createAppUpdatePorts();
+    await expect(ports.resolveLatestTag(url)).rejects.toMatchObject({ code: 'UPDATE_URL_FORBIDDEN' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('fetchJson：manual 重定向循环与逐跳守卫', () => {
   test('200 直接解析 JSON，redirect manual 与 Accept 透传', async () => {
-    scriptResponses({ [FEED]: jsonResponse({ tag_name: 'v0.2.0' }) });
+    scriptResponses({ [MANIFEST_DL]: jsonResponse({ versionCode: 3 }) });
     const ports = createAppUpdatePorts();
-    const result = await ports.fetchJson(FEED, { headers: { Accept: 'application/vnd.github+json' } });
-    expect(result).toEqual({ tag_name: 'v0.2.0' });
+    const result = await ports.fetchJson(MANIFEST_DL, { headers: { Accept: 'application/octet-stream' } });
+    expect(result).toEqual({ versionCode: 3 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'manual', headers: { Accept: 'application/vnd.github+json' } });
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'manual', headers: { Accept: 'application/octet-stream' } });
   });
 
   test('release-assets 与 objects 白名单跳均放行且 Accept 每跳保留', async () => {
@@ -223,10 +305,41 @@ describe('fetchJson：manual 重定向循环与逐跳守卫', () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
-  test('非 200 终态抛错（控制器映射脱敏码）', async () => {
+  test('非 200 终态抛错并携带 status（控制器据此把 404 映射为优雅无更新）', async () => {
     scriptResponses({ [FEED]: jsonResponse({ message: 'not found' }, 404) });
     const ports = createAppUpdatePorts();
-    await expect(ports.fetchJson(FEED)).rejects.toThrow(/404/);
+    await expect(ports.fetchJson(FEED)).rejects.toMatchObject({ status: 404 });
+    fetchMock.mockClear();
+    scriptResponses({ [FEED]: jsonResponse({ message: 'API rate limit exceeded' }, 403) });
+    await expect(ports.fetchJson(FEED)).rejects.toMatchObject({ status: 403 });
+  });
+
+  test('github.com 清单首跳经 302 → CDN → 200，逐跳守卫放行 pinned-repo 路径', async () => {
+    scriptResponses({
+      [MANIFEST_DL]: redirectResponse(MANIFEST_CDN),
+      [MANIFEST_CDN]: jsonResponse({ versionCode: 3, url: APK_DL, sha256: APK_SHA }),
+    });
+    const ports = createAppUpdatePorts();
+    await expect(ports.fetchJson(MANIFEST_DL, { headers: { Accept: 'application/octet-stream' } }))
+      .resolves.toEqual({ versionCode: 3, url: APK_DL, sha256: APK_SHA });
+    expect(requestedUrls()).toEqual([MANIFEST_DL, MANIFEST_CDN]);
+  });
+
+  test.each([
+    ['github.com 跨仓库路径', 'https://github.com/other/repo/releases/download/v0.2.0/android-update.json'],
+    ['github.com 非 releases 路径', 'https://github.com/xjq/qoder-bot'],
+    ['github.com releases/latest 导航路径', LATEST],
+  ])('%s 重定向被拒且后续跳零请求', async (_label, location) => {
+    scriptResponses({ [MANIFEST_DL]: redirectResponse(location) });
+    const ports = createAppUpdatePorts();
+    await expect(ports.fetchJson(MANIFEST_DL)).rejects.toMatchObject({ code: 'UPDATE_URL_FORBIDDEN' });
+    expect(requestedUrls()).toEqual([MANIFEST_DL]);
+  });
+
+  test('清单首跳即越界时零请求', async () => {
+    const ports = createAppUpdatePorts();
+    await expect(ports.fetchJson(EVIL)).rejects.toMatchObject({ code: 'UPDATE_URL_FORBIDDEN' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test('body 超过 10MB 上限抛错', async () => {
@@ -289,14 +402,27 @@ describe('download：逐跳守卫先于请求与流式写盘', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  test('非 200 终态抛错', async () => {
+  test('非 200 终态抛错并携带 status', async () => {
     scriptResponses({ [ASSET]: binaryResponse([], 403) });
     const ports = createAppUpdatePorts();
-    await expect(ports.download(ASSET, DEST, isAllowedRedirectUrl)).rejects.toThrow(/403/);
+    await expect(ports.download(ASSET, DEST, isAllowedRedirectUrl)).rejects.toMatchObject({ status: 403 });
     expect(fsState.writes).toHaveLength(0);
   });
 
-  test('写盘失败向上传播（半成品清理由冻结控制器承担）', async () => {
+  test('新形态 github.com APK 直链经 302 → CDN → 200 流式写盘', async () => {
+    const bytes = [encoder.encode('apk-part-1'), encoder.encode('apk-part-2')];
+    scriptResponses({ [APK_DL]: redirectResponse(CDN), [CDN]: binaryResponse(bytes) });
+    const guard = jest.fn(isAllowedRedirectUrl);
+    const ports = createAppUpdatePorts();
+    await ports.download(APK_DL, DEST, guard, { headers: { Accept: 'application/octet-stream' } });
+    expect(requestedUrls()).toEqual([APK_DL, CDN]);
+    expect(guard.mock.calls.map(call => call[0])).toEqual([APK_DL, CDN]);
+    expect(fsState.writes).toHaveLength(1);
+    const written = fsState.writes[0].chunks.flatMap(chunk => Array.from(chunk));
+    expect(written).toEqual(Array.from(encoder.encode('apk-part-1apk-part-2')));
+  });
+
+  test('写盘失败向上传播（半成品清理由控制器承担）', async () => {
     fsState.fixtures.set(DEST, { writeError: new Error('disk full') });
     scriptResponses({ [ASSET]: binaryResponse([encoder.encode('bytes')]) });
     const ports = createAppUpdatePorts();
@@ -368,7 +494,7 @@ describe('hashFile / apkCertSha256 / installApk / deleteFile', () => {
   });
 });
 
-describe('装配与冻结控制器集成', () => {
+describe('装配与控制器集成', () => {
   test('config 取自 nativeBuildVersion / Paths.cache，pin 为 D406 公开指纹常量', () => {
     expect(RELEASE_CERT_SHA256_PIN).toBe('37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2');
     expect(createAppUpdateConfig()).toEqual({
@@ -379,23 +505,19 @@ describe('装配与冻结控制器集成', () => {
     expect(createAppUpdateController().getState().phase).toBe('idle');
   });
 
-  test('nativeBuildVersion 缺失时由冻结构造器正整数校验拒绝', () => {
+  test('nativeBuildVersion 缺失时由构造器正整数校验拒绝', () => {
     (Application as { nativeBuildVersion: string | null }).nativeBuildVersion = null;
     expect(() => createAppUpdateController()).toThrow(/positive safe integer/);
   });
 
-  function integrationScript(): void {
+  // Issue #56 two-hop github.com check chain + APK download; manifestUrl selects the
+  // new pinned download form (default) or the legacy api asset form still live on v0.1.3.
+  function integrationScript(manifestUrl: string = APK_DL): void {
     scriptResponses({
-      [FEED]: jsonResponse({
-        tag_name: 'v0.2.0',
-        draft: false,
-        prerelease: false,
-        assets: [
-          { name: 'android-update.json', url: MANIFEST_ASSET, size: 200 },
-          { name: 'app-release.apk', url: ASSET, size: 80_000_000 },
-        ],
-      }),
-      [MANIFEST_ASSET]: jsonResponse({ versionCode: 3, url: ASSET, sha256: APK_SHA }),
+      [LATEST]: redirectResponse(TAG_LOCATION),
+      [MANIFEST_DL]: redirectResponse(MANIFEST_CDN),
+      [MANIFEST_CDN]: jsonResponse({ versionCode: 3, url: manifestUrl, sha256: APK_SHA }),
+      [APK_DL]: redirectResponse(CDN),
       [ASSET]: redirectResponse(CDN),
       [CDN]: binaryResponse([encoder.encode('apk-bytes')]),
     });
@@ -432,5 +554,88 @@ describe('装配与冻结控制器集成', () => {
     expect(installed.phase).toBe('installing');
     expect(intentMock).toHaveBeenCalledTimes(1);
     expect(fsState.deletes).toEqual([]);
+  });
+
+  test('新形态集成：检查两跳全为 github.com，零 api.github.com 请求', async () => {
+    integrationScript();
+    certMock.mockResolvedValue(RELEASE_CERT_SHA256_PIN);
+    const controller = new AppUpdateController(
+      { localVersionCode: 2, releaseCertSha256Pin: RELEASE_CERT_SHA256_PIN, cacheDirectory: CACHE_DIR },
+      createAppUpdatePorts(),
+    );
+    await controller.check();
+    expect(controller.getState().candidate).toMatchObject({ versionName: '0.2.0', versionCode: 3, sizeBytes: null });
+    expect(requestedUrls()).toEqual([LATEST, MANIFEST_DL, MANIFEST_CDN]);
+    expect(requestedUrls().some(url => new URL(url).hostname === 'api.github.com')).toBe(false);
+    expect((await controller.confirmDownload()).phase).toBe('ready');
+    expect(requestedUrls()).toEqual([LATEST, MANIFEST_DL, MANIFEST_CDN, APK_DL, CDN]);
+  });
+
+  test('旧形态清单集成（latest 仍为 v0.1.3 类旧 Release）：检查走 github.com，APK 下载走旧 api 资产 URL 不回归', async () => {
+    integrationScript(ASSET);
+    certMock.mockResolvedValue(RELEASE_CERT_SHA256_PIN);
+    const controller = new AppUpdateController(
+      { localVersionCode: 2, releaseCertSha256Pin: RELEASE_CERT_SHA256_PIN, cacheDirectory: CACHE_DIR },
+      createAppUpdatePorts(),
+    );
+    await controller.check();
+    expect(controller.getState().phase).toBe('available');
+    expect(requestedUrls()).toEqual([LATEST, MANIFEST_DL, MANIFEST_CDN]);
+    expect((await controller.confirmDownload()).phase).toBe('ready');
+    expect(requestedUrls()).toEqual([LATEST, MANIFEST_DL, MANIFEST_CDN, ASSET, CDN]);
+  });
+
+  test('清单 404 集成：仅桌面 Release 无 android-update.json → 优雅判无更新，不下载', async () => {
+    scriptResponses({
+      [LATEST]: redirectResponse(TAG_LOCATION),
+      [MANIFEST_DL]: redirectResponse(MANIFEST_CDN),
+      [MANIFEST_CDN]: jsonResponse({ message: 'Not Found' }, 404),
+    });
+    const controller = new AppUpdateController(
+      { localVersionCode: 2, releaseCertSha256Pin: RELEASE_CERT_SHA256_PIN, cacheDirectory: CACHE_DIR },
+      createAppUpdatePorts(),
+    );
+    const state = await controller.check();
+    expect(state.phase).toBe('idle');
+    expect(state.upToDate).toBe(true);
+    expect(fsState.writes).toHaveLength(0);
+    expect(intentMock).not.toHaveBeenCalled();
+  });
+
+  test('releases/latest 404 集成：仓库无任何 Release → 优雅判无更新，零清单请求', async () => {
+    scriptResponses({ [LATEST]: jsonResponse({ message: 'Not Found' }, 404) });
+    const controller = new AppUpdateController(
+      { localVersionCode: 2, releaseCertSha256Pin: RELEASE_CERT_SHA256_PIN, cacheDirectory: CACHE_DIR },
+      createAppUpdatePorts(),
+    );
+    const state = await controller.check();
+    expect(state.phase).toBe('idle');
+    expect(state.upToDate).toBe(true);
+    expect(requestedUrls()).toEqual([LATEST]);
+  });
+
+  test('releases/latest 403 限流集成：折叠为脱敏 UPDATE_CHECK_FAILED，不冒充无更新', async () => {
+    scriptResponses({ [LATEST]: jsonResponse({ message: 'API rate limit exceeded' }, 403) });
+    const controller = new AppUpdateController(
+      { localVersionCode: 2, releaseCertSha256Pin: RELEASE_CERT_SHA256_PIN, cacheDirectory: CACHE_DIR },
+      createAppUpdatePorts(),
+    );
+    const state = await controller.check();
+    expect(state.phase).toBe('failed');
+    expect(state.error?.code).toBe('UPDATE_CHECK_FAILED');
+    expect(state.error?.message).toBe('检查更新失败，请稍后重试');
+    expect(state.upToDate).toBe(false);
+    expect(requestedUrls()).toEqual([LATEST]);
+  });
+
+  test('latest Location 越界集成：跨仓库 tag → UPDATE_URL_FORBIDDEN，零清单请求', async () => {
+    scriptResponses({ [LATEST]: redirectResponse('https://github.com/other/repo/releases/tag/v0.2.0') });
+    const controller = new AppUpdateController(
+      { localVersionCode: 2, releaseCertSha256Pin: RELEASE_CERT_SHA256_PIN, cacheDirectory: CACHE_DIR },
+      createAppUpdatePorts(),
+    );
+    const state = await controller.check();
+    expect(state.error?.code).toBe('UPDATE_URL_FORBIDDEN');
+    expect(requestedUrls()).toEqual([LATEST]);
   });
 });

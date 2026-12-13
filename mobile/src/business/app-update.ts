@@ -1,8 +1,10 @@
 // Android-only in-app update orchestration core (D405 milestone C, pure logic).
 // Native adapters (download / binary sha256 / cert fingerprint / install intent) are
-// injected as ports and implemented in a follow-up slice; this module imports nothing
-// native and is independently verifiable with jest synthetic fixtures.
-// See Issue #11 design comment §3 / §6.3 ("C 的代码与合成夹具验证可先行").
+// injected as ports; this module imports nothing native and is independently verifiable
+// with jest synthetic fixtures. See Issue #11 design comment §3 / §6.3.
+// Issue #56: check/download source switched from api.github.com REST (anonymous
+// 60 req/h rate limit) to the github.com Releases download chain; the D405/D407
+// "controller frozen" declaration is explicitly lifted by Issue #56.
 
 export type UpdatePhase =
   | 'idle' | 'checking' | 'available' | 'downloading'
@@ -37,11 +39,16 @@ export interface UpdateRequestOptions {
   headers?: Record<string, string>;
 }
 
-// Adapter contract for the follow-up native slice. First-hop URLs emitted by the controller
-// are pre-validated against the pinned-repo asset path; ports must additionally enforce the
+// Adapter contract for the native slice. First-hop URLs emitted by the controller
+// are pre-validated against pinned-repo paths; ports must additionally enforce the
 // redirect host whitelist on each redirect hop they follow.
 export interface AppUpdatePorts {
-  // GET + JSON parse. Must only follow whitelisted redirects.
+  // Single manual-redirect request to the pinned releases/latest URL: returns the
+  // resolved absolute Location of the 302 (never followed), null on 404 (no release)
+  // or 200 (no tag redirect); other statuses throw an Error carrying `status`.
+  resolveLatestTag(url: string): Promise<string | null>;
+  // GET + JSON parse. Must only follow whitelisted redirects. Non-200 terminal
+  // responses throw an Error carrying `status` (404 is mapped by the controller).
   fetchJson(url: string, options?: UpdateRequestOptions): Promise<unknown>;
   // Stream url into destPath. The first hop carries Accept: application/octet-stream via
   // options (GitHub API asset URLs return 200 JSON metadata without it). Must call
@@ -66,24 +73,36 @@ export interface AppUpdateConfig {
   cacheDirectory: string;
 }
 
-const RELEASE_FEED_URL = 'https://api.github.com/repos/xjq/qoder-bot/releases/latest';
+// Issue #56: two-hop check chain, all github.com, zero api.github.com REST quota.
+// Hop 1: releases/latest 302 Location pins the latest tag; hop 2: the tag's
+// android-update.json via the public releases/download chain (302 -> CDN -> 200).
+const RELEASE_LATEST_URL = 'https://github.com/xjq/qoder-bot/releases/latest';
 const MANIFEST_ASSET_NAME = 'android-update.json';
+const RELEASE_TAG_LOCATION = /^https:\/\/github\.com\/xjq\/qoder-bot\/releases\/tag\/(v\d+\.\d+\.\d+)$/;
 
-// R1 decision 2: redirect-hop host whitelist. GitHub Release assets are delivered via
-// release-assets.githubusercontent.com (current, measured 2026-12-06) or
-// objects.githubusercontent.com (historical, kept for compatibility); api.github.com covers
-// API-to-API redirects. CDN URLs are opaque signed URLs (path cannot be pinned), so the
-// host whitelist + sha256 + cert pin is the trust boundary for redirect hops.
+// R1 decision 2 (as amended by Issue #56): redirect-hop host whitelist. GitHub Release
+// assets are delivered via release-assets.githubusercontent.com (current) or
+// objects.githubusercontent.com (historical, kept for compatibility); api.github.com is
+// kept ONLY for legacy-manifest (v0.1.3 and earlier) asset download hops. CDN URLs are opaque signed
+// URLs (path cannot be pinned), so host whitelist + sha256 + cert pin is the trust boundary.
 const REDIRECT_HOSTS = new Set([
   'release-assets.githubusercontent.com',
   'objects.githubusercontent.com',
   'api.github.com',
 ]);
 
-// R1 decision 1/2: first-hop asset URLs (manifest.url and the android-update.json asset url)
-// are pinned to this repo's Release asset API path with a numeric asset id and no
-// query/fragment. github.com browser_download_url is intentionally NOT accepted.
+// github.com redirect hops additionally require this pinned-repo path prefix
+// (stricter than a pure host whitelist; covers download and tag navigation hops).
+const GITHUB_REDIRECT_PATH = /^\/xjq\/qoder-bot\/releases\/(download|tag)\//;
+
+// Legacy manifest.url form (v0.1.3 and earlier): pinned-repo Release asset API path
+// with a numeric asset id and no query/fragment. Kept for backward compatibility so
+// new clients still work while latest is an old-form release (Issue #56 §3.2).
 const PINNED_ASSET_PATH = /^\/repos\/xjq\/qoder-bot\/releases\/assets\/[0-9]+$/;
+
+// New manifest.url form (next formal release onward): pinned github.com download direct
+// link; the backreference ties the APK filename version to the tag version. No query/fragment.
+const PINNED_DOWNLOAD_PATH = /^\/xjq\/qoder-bot\/releases\/download\/v(\d+\.\d+\.\d+)\/QoderBot-Android-\1\.apk$/;
 
 const UPDATE_ERRORS: Record<string, string> = {
   UPDATE_CHECK_FAILED: '检查更新失败，请稍后重试',
@@ -128,7 +147,7 @@ function parseHttpsUrl(url: string): URL | null {
   return parsed;
 }
 
-// First-hop validation: pinned-repo Release asset API URL (manifest.url / manifestAsset.url).
+// Legacy first-hop validation: pinned-repo Release asset API URL (old-form manifest.url).
 export function isPinnedAssetUrl(url: string): boolean {
   const parsed = parseHttpsUrl(url);
   return parsed !== null
@@ -137,10 +156,39 @@ export function isPinnedAssetUrl(url: string): boolean {
     && parsed.search === '' && parsed.hash === '';
 }
 
-// Redirect-hop validation: host-level whitelist for CDN/API redirect targets.
+// New first-hop validation: pinned github.com Releases download direct link (manifest.url).
+export function isPinnedDownloadUrl(url: string): boolean {
+  const parsed = parseHttpsUrl(url);
+  return parsed !== null
+    && parsed.hostname === 'github.com'
+    && PINNED_DOWNLOAD_PATH.test(parsed.pathname)
+    && parsed.search === '' && parsed.hash === '';
+}
+
+// Tag segment of a new-form manifest.url (null for legacy/invalid forms). The controller
+// cross-checks it against the latest tag resolved from releases/latest (Issue #56 §3.2).
+export function pinnedDownloadTag(url: string): string | null {
+  if (!isPinnedDownloadUrl(url)) return null;
+  const match = /^\/xjq\/qoder-bot\/releases\/download\/(v\d+\.\d+\.\d+)\//.exec(new URL(url).pathname);
+  return match ? match[1] : null;
+}
+
+// First-hop guard for resolveLatestTag: only the pinned releases/latest navigation URL.
+export function isPinnedLatestUrl(url: string): boolean {
+  const parsed = parseHttpsUrl(url);
+  return parsed !== null
+    && parsed.hostname === 'github.com'
+    && parsed.pathname === '/xjq/qoder-bot/releases/latest'
+    && parsed.search === '' && parsed.hash === '';
+}
+
+// Redirect-hop validation: host-level whitelist for CDN/API targets; github.com hops
+// additionally require the pinned-repo releases path prefix.
 export function isAllowedRedirectUrl(url: string): boolean {
   const parsed = parseHttpsUrl(url);
-  return parsed !== null && REDIRECT_HOSTS.has(parsed.hostname);
+  if (parsed === null) return false;
+  if (parsed.hostname === 'github.com') return GITHUB_REDIRECT_PATH.test(parsed.pathname);
+  return REDIRECT_HOSTS.has(parsed.hostname);
 }
 
 export function isNewerVersion(localVersionCode: number, remoteVersionCode: number): boolean {
@@ -154,7 +202,9 @@ export function parseUpdateManifest(raw: unknown): UpdateManifest {
   if (typeof versionCode !== 'number' || !Number.isSafeInteger(versionCode) || versionCode <= 0)
     throw new UpdateFailure('UPDATE_MANIFEST_INVALID');
   if (typeof url !== 'string') throw new UpdateFailure('UPDATE_MANIFEST_INVALID');
-  if (!isPinnedAssetUrl(url)) throw new UpdateFailure('UPDATE_URL_FORBIDDEN');
+  // Dual-form compatibility (Issue #56): new pinned github.com download link or legacy
+  // pinned api asset URL. Tag consistency of the new form is checked by the controller.
+  if (!isPinnedDownloadUrl(url) && !isPinnedAssetUrl(url)) throw new UpdateFailure('UPDATE_URL_FORBIDDEN');
   if (typeof sha256 !== 'string' || !isStrictHex64(sha256)) throw new UpdateFailure('UPDATE_MANIFEST_INVALID');
   return { versionCode, url, sha256: sha256.toLowerCase() };
 }
@@ -200,48 +250,44 @@ export class AppUpdateController {
   }
 
   // Startup (async, non-blocking) + manual settings check. No polling, no auto-retry.
+  // Issue #56 two-hop chain: releases/latest 302 -> pinned tag -> tag manifest download.
   async check(): Promise<UpdateState> {
     if (this.state.phase !== 'idle' && this.state.phase !== 'failed') return this.state;
     this.set({ phase: 'checking', candidate: null, error: null, upToDate: false });
     try {
-      const release = await this.ports.fetchJson(RELEASE_FEED_URL, { headers: { Accept: 'application/vnd.github+json' } });
-      const candidate = await this.resolveCandidate(release);
-      if (!candidate) return this.set({ phase: 'idle', candidate: null, error: null, upToDate: true });
+      const location = await this.ports.resolveLatestTag(RELEASE_LATEST_URL);
+      // 404 (repository has no release at all) is a graceful no-update.
+      if (location === null) return this.set({ phase: 'idle', candidate: null, error: null, upToDate: true });
+      const tagMatch = RELEASE_TAG_LOCATION.exec(location);
+      if (!tagMatch) throw new UpdateFailure('UPDATE_URL_FORBIDDEN');
+      const tagName = tagMatch[1];
+      const manifestUrl = `https://github.com/xjq/qoder-bot/releases/download/${tagName}/${MANIFEST_ASSET_NAME}`;
+      let raw: unknown;
+      try {
+        raw = await this.ports.fetchJson(manifestUrl, { headers: { Accept: 'application/octet-stream' } });
+      } catch (error) {
+        // 404: latest is a desktop-only release without android-update.json -> graceful no-update.
+        if ((error as { status?: unknown } | null)?.status === 404)
+          return this.set({ phase: 'idle', candidate: null, error: null, upToDate: true });
+        throw error;
+      }
+      const manifest = parseUpdateManifest(raw);
+      // New-form manifest.url must point at the resolved latest tag (no cross-release stitching).
+      const downloadTag = pinnedDownloadTag(manifest.url);
+      if (downloadTag !== null && downloadTag !== tagName) throw new UpdateFailure('UPDATE_URL_FORBIDDEN');
+      if (!isNewerVersion(this.config.localVersionCode, manifest.versionCode))
+        return this.set({ phase: 'idle', candidate: null, error: null, upToDate: true });
+      const candidate: UpdateCandidate = {
+        versionName: tagName.replace(/^v/, ''),
+        versionCode: manifest.versionCode,
+        // No REST assets[].size anymore; the UI already hides the size row on null.
+        sizeBytes: null,
+        manifest,
+      };
       return this.set({ phase: 'available', candidate, error: null, upToDate: false });
     } catch (error) {
       return this.fail(error, 'UPDATE_CHECK_FAILED');
     }
-  }
-
-  private async resolveCandidate(release: unknown): Promise<UpdateCandidate | null> {
-    if (!isRecord(release)) throw new UpdateFailure('UPDATE_CHECK_FAILED');
-    // /releases/latest already excludes draft/prerelease; defend defensively.
-    if (release.draft === true || release.prerelease === true) return null;
-    const tagName = release.tag_name;
-    if (typeof tagName !== 'string' || tagName.trim() === '') throw new UpdateFailure('UPDATE_CHECK_FAILED');
-    const assets = release.assets;
-    if (!Array.isArray(assets)) throw new UpdateFailure('UPDATE_CHECK_FAILED');
-    const manifestAsset = assets.find(asset => isRecord(asset) && asset.name === MANIFEST_ASSET_NAME);
-    // A release without an Android asset (e.g. Windows-only) is a graceful no-update.
-    if (!manifestAsset) return null;
-    const assetUrl = (manifestAsset as Record<string, unknown>).url;
-    if (typeof assetUrl !== 'string' || !isPinnedAssetUrl(assetUrl)) throw new UpdateFailure('UPDATE_URL_FORBIDDEN');
-    const manifest = parseUpdateManifest(
-      await this.ports.fetchJson(assetUrl, { headers: { Accept: 'application/octet-stream' } }),
-    );
-    if (!isNewerVersion(this.config.localVersionCode, manifest.versionCode)) return null;
-    return {
-      versionName: tagName.replace(/^v/, ''),
-      versionCode: manifest.versionCode,
-      sizeBytes: this.resolveSize(assets, manifest.url),
-      manifest,
-    };
-  }
-
-  private resolveSize(assets: unknown[], manifestUrl: string): number | null {
-    const apkAsset = assets.find(asset => isRecord(asset) && asset.url === manifestUrl);
-    const size = apkAsset ? (apkAsset as Record<string, unknown>).size : undefined;
-    return typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : null;
   }
 
   // Confirmation gate #1: download only after explicit user confirmation from `available`.

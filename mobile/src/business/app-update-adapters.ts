@@ -1,7 +1,8 @@
-// Android-only native adapters for the frozen D405 update controller (D407, Issue #27).
-// app-update.ts and its tests are frozen; this file implements the six injected ports
-// plus assembly. Android-only native calls stay inside port invocations, which the UI
-// layer only reaches on Platform.OS === 'android' (iOS shared layer: zero behavior change).
+// Android-only native adapters for the update controller (D407, Issue #27; source chain
+// reworked by Issue #56 to github.com Releases downloads, bypassing api.github.com
+// anonymous REST rate limits). This file implements the injected ports plus assembly.
+// Android-only native calls stay inside port invocations, which the UI layer only reaches
+// on Platform.OS === 'android' (iOS shared layer: zero behavior change).
 import { fetch as expoFetch } from 'expo/fetch';
 import { File, Paths } from 'expo-file-system';
 import * as Application from 'expo-application';
@@ -9,6 +10,7 @@ import * as IntentLauncher from 'expo-intent-launcher';
 import {
   AppUpdateController,
   isAllowedRedirectUrl,
+  isPinnedLatestUrl,
   type AppUpdateConfig,
   type AppUpdatePorts,
   type UpdateRequestOptions,
@@ -97,9 +99,29 @@ async function readCapped(response: HopResponse, limit: number): Promise<Uint8Ar
   return merged;
 }
 
+function statusError(message: string, status: number): Error {
+  return Object.assign(new Error(message), { status });
+}
+
+// Issue #56 hop 1: single manual-redirect request to the pinned releases/latest URL.
+// Reads the Location without following it (the controller validates the pinned tag
+// regex). 404 (no release) and 200 (no tag redirect) resolve to null; other statuses
+// throw with `status` for diagnostics. First hop is guarded before any request.
+async function resolveLatestTag(url: string): Promise<string | null> {
+  if (!isPinnedLatestUrl(url)) throw urlForbidden();
+  const response = await expoFetch(url, { redirect: 'manual' });
+  if (response.status === 404 || response.status === 200) return null;
+  if (response.status >= 300 && response.status < 400) {
+    const location = resolveLocation(response, url);
+    if (location === null) throw new Error('redirect response without a valid Location header');
+    return location;
+  }
+  throw statusError(`update request failed with status ${response.status}`, response.status);
+}
+
 async function fetchJson(url: string, options?: UpdateRequestOptions): Promise<unknown> {
   const response = await guardedRequest(url, { ...options?.headers }, isAllowedRedirectUrl);
-  if (response.status !== 200) throw new Error(`update request failed with status ${response.status}`);
+  if (response.status !== 200) throw statusError(`update request failed with status ${response.status}`, response.status);
   const bytes = await readCapped(response, MAX_JSON_BYTES);
   return JSON.parse(new TextDecoder().decode(bytes));
 }
@@ -111,12 +133,13 @@ async function download(
   options?: UpdateRequestOptions,
 ): Promise<void> {
   // The controller passes Accept: application/octet-stream on the first hop; headers
-  // are kept verbatim on every hop so the GitHub API asset URL returns binary, not JSON.
+  // are kept verbatim on every hop (harmless on github.com download URLs, required for
+  // legacy api.github.com asset URLs to return binary, not JSON).
   const response = await guardedRequest(url, { ...options?.headers }, guard);
-  if (response.status !== 200) throw new Error(`update download failed with status ${response.status}`);
+  if (response.status !== 200) throw statusError(`update download failed with status ${response.status}`, response.status);
   const body = response.body;
   if (body === null) throw new Error('update download response has no body');
-  // Partial-file cleanup on failure is the frozen controller's job (cleanup port).
+  // Partial-file cleanup on failure is the controller's job (cleanup port).
   await body.pipeTo(new File(destPath).writableStream());
 }
 
@@ -155,7 +178,7 @@ async function deleteFile(path: string): Promise<void> {
 }
 
 export function createAppUpdatePorts(): AppUpdatePorts {
-  return { fetchJson, download, hashFile, apkCertSha256, installApk, deleteFile };
+  return { resolveLatestTag, fetchJson, download, hashFile, apkCertSha256, installApk, deleteFile };
 }
 
 export function createAppUpdateConfig(): AppUpdateConfig {
