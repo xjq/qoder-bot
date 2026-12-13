@@ -4,7 +4,7 @@
 - Issue：https://github.com/xjq/qoder-bot/issues/37 （已随 PR 合并关闭）
 - PR：https://github.com/xjq/qoder-bot/pull/43 （merge commit `b2bd29c`，2026-12-12 合入 master）
 - 类型：新增（共享数据能力）
-- 适用范围：共享业务核心 / server BFF（契约 v12 → v13）、桌面 IPC 透传、移动业务层类型；各端 UI 展示不在本片：Web 展示 U173 已合入（#38/PR #48，见 [U173 切片交付记录](2026-12-13-U173-bot-list-preview-web.md)，仅待桌面真机验收），Android/iOS 展示 U174 #39 / U175 #40 仍为候选
+- 适用范围：共享业务核心 / server BFF（契约 v12 → v13）、桌面 IPC 透传、移动业务层类型；各端 UI 展示不在本片：Web 展示 U173 已合入（#38/PR #48，见 [U173 切片交付记录](2026-12-13-U173-bot-list-preview-web.md)，仅待桌面真机验收），Android 展示 U174 已交付并通过真机验收（#39/PR #51，见 [U174 归档记录](2026-12-13-U174-bot-list-preview-android.md)），iOS 展示 U175 #40 仍为候选
 
 ## 实际交付范围
 
