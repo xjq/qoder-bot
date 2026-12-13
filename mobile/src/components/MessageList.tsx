@@ -1,8 +1,11 @@
+import { useRef } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Id, Message } from '../types';
 import { Mark } from '../ui/marks';
 import { radius, type, useTheme } from '../ui/tokens';
 import { Markdown } from './Markdown';
+
+const BOTTOM_STICK_THRESHOLD = 80;
 
 export interface MessageListProps {
   messages: readonly Message[];
@@ -12,11 +15,25 @@ export interface MessageListProps {
 }
 export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: MessageListProps) {
   const { dark, p } = useTheme();
+  const listRef = useRef<FlatList<Message>>(null);
+  const atBottomRef = useRef(true);
+  const stickToBottom = () => {
+    if (atBottomRef.current) listRef.current?.scrollToEnd({ animated: false });
+  };
   // Coordinator output must never reach the screen; the core already filters it,
   // the UI keeps the same red line defensively (C023).
   const visible = groupBotId === undefined ? messages
     : messages.filter(message => !(message.role === 'assistant' && message.speaker && message.speaker.botId === groupBotId));
-  return <FlatList data={visible} keyExtractor={message => message.id}
+  return <FlatList ref={listRef} data={visible} keyExtractor={message => message.id}
+    scrollEventThrottle={16}
+    onScroll={event => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      atBottomRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - BOTTOM_STICK_THRESHOLD;
+    }}
+    onContentSizeChange={stickToBottom}
+    // Keyboard padding shrinks the viewport without changing content size (F2);
+    // VirtualizedList updates visibleLength before onLayout, so the bottom offset is exact.
+    onLayout={stickToBottom}
     style={{ flex: 1, backgroundColor: p.main }} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8 }}
     ListEmptyComponent={<Text style={[type.small, { color: p.ink3, textAlign: 'center' }]}>暂无消息</Text>}
     ListHeaderComponent={nextPage !== null ? <Pressable accessibilityRole="button" accessibilityLabel="加载更早消息" onPress={() => onLoadOlder(nextPage)} style={styles.older}>
