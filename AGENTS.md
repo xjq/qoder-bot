@@ -72,7 +72,7 @@ stateDiagram-v2
 | `In review` | `CI gate` 失败或未完成 | — | test | 回报失败日志，停止验收 | `In review`（不变） |
 | `In review` | 人工打回设计 | 人工在 Issue 评论意见 | 人工（或 test 代执行） → arch | 关闭旧 PR 并删分支（评论记 `head` SHA），状态退回 `Backlog`，由 arch 重设计 | `Backlog` |
 | `In review` | 人工明确批准合入 | `CI gate` 已通过，测试报告已发布 | test | `gh pr merge`（策略由人工指定），Issue 由 `Closes` 自动关闭，再设 `Done` 并读回 | `Done`（关闭） |
-| `Done` / `Duplicate` / `Not planned` | Issue 关闭 | 归档分支用 `docs/archive-*` 或 `chore/archive-*` | product | 按「归档收尾」处置 plan、features 与索引 | 终态，不再流转 |
+| `Done` / `Duplicate` / `Not planned` | Issue 关闭 | 仅改动 `AGENTS.md` 与 `docs/` | product | 按「归档收尾」处置 plan、features 与索引，直接提交并推送 `master`（不再单独提 PR） | 终态，不再流转 |
 
 ### 产品规划
 
@@ -142,7 +142,7 @@ stateDiagram-v2
 
 独立自动化流程 [product-qoderwake-xcoding.yml](.github/workflows/product-qoderwake-xcoding.yml) 在功能 PR 合入 `master`（或 Issue 以 `Not planned` / `Duplicate` 关闭）后串行触发，专职承接文档归档与索引同步，避免功能 PR 并发冲突与“三不管”漏归档：
 
-1. **防循环与分支规范**：若以纯文档 PR 形式提交归档，分支名必须使用 `docs/archive-<编号或issueN>-<简短描述>`（或 `chore/archive-*`）且仅改动 `AGENTS.md` 与 `docs/`；`product-qoderwake-xcoding`、`test-qoderwake-xcoding` 与 `deploy-qoderwake-xcoding` 均自动跳过该前缀分支，防止递归触发测试、部署或二次归档。发往 Issue/PR 的归档说明评论末尾附 `Co-authored-by: qoder-bot-agent (product)`。
+1. **直接推送 `master` 与防循环规范**：归档收尾仅改动 `AGENTS.md` 与 `docs/`，完成后**直接提交并推送至 `master`**，不再为纯文档归档单独创建 PR；提交前先 `git pull --rebase origin master` 并确认无死链与索引滞后，提交信息附 `[skip ci]`（避免无谓触发四端全量 CI，格式如 `docs(archive): <编号或Issue> 归档收尾 [skip ci]`）。仅在遇到分支保护或直推受阻等例外情况时才回退为纯文档 PR，此时分支名须用 `docs/archive-<编号或issueN>-<简短描述>`（或 `chore/archive-*`），`product-qoderwake-xcoding`、`test-qoderwake-xcoding` 与 `deploy-qoderwake-xcoding` 均自动跳过该前缀分支，防止递归触发测试、部署或二次归档。发往 Issue/PR 的归档说明评论末尾附 `Co-authored-by: qoder-bot-agent (product)`。
 2. **两级归档口径（按完成判定分流）**：
    - **整片完结**（原 plan 约定的所有测试/验收已完成）：在 `docs/features/` 写入完整日期归档记录（原规划编号、Issue/PR 与 merge commit、实际交付范围、行为与边界、实现定位、测试与验收记录、未验证面）；从 `docs/plans/` **删除**对应 plan；更新本文件 `功能点文档` 索引与全仓所有指向该 plan 的相对链接。
    - **切片合入**（代码/部分平台已合入 `master`，但仍有真机/签名/首次 tag 实测等未完成验收）：**必须**在 `docs/features/` 写入切片交付记录（或追加至所属端 features 文档），如实标注已合入切片与未验证/剩余范围；**必须**同步本文件索引与上游 features，改为「已合入，待 `<具体待验项>`」（严禁继续保留「待 `<编号>`」或「仍为候选」）；若剩余范围已拆至后续独立 plan 则删除原 plan，否则保留原 plan 但强制将其头部状态更新为 `部分合入（PR #XX，merge <sha>），仅待 <具体待验项>`。
