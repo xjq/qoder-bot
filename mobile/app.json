@@ -12,6 +12,10 @@
       "package": "com.qoderbot.mobile",
       "versionCode": 3
     },
+    "ios": {
+      "bundleIdentifier": "com.qoderbot.mobile",
+      "supportsTablet": false
+    },
     "plugins": [
       ["expo-secure-store", { "configureAndroidBackup": true }],
       "expo-sqlite",
