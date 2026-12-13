@@ -234,6 +234,7 @@ test('separate Vite source and target builds have isolated complete visual modul
     'visual/target/index.html', 'visual/target/main.jsx', 'visual/reference/frame.css',
     'src/components/AvatarPicker.jsx', 'src/components/BotAvatar.jsx', 'src/components/ShapeRing.jsx',
     'src/components/MessageList.jsx', 'src/components/Composer.jsx', 'src/dsbot-ui/icons.jsx',
+    'src/components/MarkdownView.jsx', 'src/markdown.js',
     'src/avatar.js', 'src/dsbot-ui/characters.js', 'src/dsbot-ui/inks.js', 'src/styles.css',
   ].sort())
   for (const bundle of [sourceBuild, targetBuild]) {
@@ -273,7 +274,9 @@ test('target messages query renders the actual MessageList with an independent a
   assert.equal(flow.getAttribute('role'), 'log')
   assert.equal(flow.getAttribute('aria-label'), '聊天消息')
   assert.equal(flow.getAttribute('aria-live'), 'polite')
-  assert.equal(flow.querySelector('.bt-astack[data-message-id="visual-assistant"] > .bt-msg > .bt-msg-line > .bt-bubble > .md_markdown.qb-plaintext')?.textContent, '从一个小目标开始。')
+  // U121：assistant 走受控基础 Markdown 段落，qb-plaintext 只保留在 user 与超预算降级路径。
+  assert.equal(flow.querySelector('.bt-astack[data-message-id="visual-assistant"] > .bt-msg > .bt-msg-line > .bt-bubble > .md_markdown > p')?.textContent, '从一个小目标开始。')
+  assert.equal(flow.querySelector('.bt-astack[data-message-id="visual-assistant"] .md_markdown.qb-plaintext'), null)
   assert.equal(doc.body.textContent, '从一个小目标开始。')
   assert.equal(doc.querySelectorAll('.bt-shapes,.bt-urow,textarea,button,[data-reference],header,.qb-empty-chat,.qb-interrupted').length, 0)
   for (const selector of ['.reference-capture', '.dsb-main', '.dsb-chat', '.dsb-scroll', '.dsb-column', '.dsb-flow']) assert.equal(doc.querySelectorAll(selector).length, 1)

@@ -128,3 +128,11 @@ textarea { caret-color: var(--bt-accent); }
 @media (prefers-reduced-motion: no-preference){
   .dsb-side-list.bt-list::-webkit-scrollbar-thumb{transition:background-color .16s ease}
 }
+
+/* U121: assistant 受控基础 Markdown 排版；复用 frame.css 既有 .md_markdown 原语，不启用 .md-copy 与 table 样式。 */
+.md_markdown ul, .md_markdown ol { margin: 0; padding-left: 22px; }
+.md_markdown li + li { margin-top: 4px; }
+.md_markdown li > ul, .md_markdown li > ol { margin-top: 4px; }
+.md_markdown blockquote > * + * { margin-top: 6px; }
+.md_markdown pre { white-space: pre; overflow-wrap: normal; }
+.md-code-lang { display: block; margin-bottom: 4px; color: var(--bt-ink-2); font-size: 11px; line-height: 16px; }
