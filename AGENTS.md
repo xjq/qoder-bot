@@ -72,7 +72,7 @@ stateDiagram-v2
 | `In review` | `CI gate` 失败或未完成 | — | test | 回报失败日志，停止验收 | `In review`（不变） |
 | `In review` | 人工打回设计 | 人工在 Issue 评论意见 | 人工（或 test 代执行） → arch | 关闭旧 PR 并删分支（评论记 `head` SHA），状态退回 `Backlog`，由 arch 重设计 | `Backlog` |
 | `In review` | 人工明确批准合入 | `CI gate` 已通过，测试报告已发布 | test | `gh pr merge`（策略由人工指定），Issue 由 `Closes` 自动关闭，再设 `Done` 并读回 | `Done`（关闭） |
-| `Done` / `Duplicate` / `Not planned` | Issue 关闭 | 归档分支用 `docs/archive-*` 或 `chore/archive-*` | product | 按「归档收尾」处置 plan、features 与索引 | 终态，不再流转 |
+| `Done` / `Duplicate` / `Not planned` | Issue 关闭 | 仅改动 `AGENTS.md` 与 `docs/` | product | 按「归档收尾」处置 plan、features 与索引，直接提交并推送 `master`（不再单独提 PR） | 终态，不再流转 |
 
 ### 产品规划
 
@@ -142,7 +142,7 @@ stateDiagram-v2
 
 独立自动化流程 [product-qoderwake-xcoding.yml](.github/workflows/product-qoderwake-xcoding.yml) 在功能 PR 合入 `master`（或 Issue 以 `Not planned` / `Duplicate` 关闭）后串行触发，专职承接文档归档与索引同步，避免功能 PR 并发冲突与“三不管”漏归档：
 
-1. **防循环与分支规范**：若以纯文档 PR 形式提交归档，分支名必须使用 `docs/archive-<编号或issueN>-<简短描述>`（或 `chore/archive-*`）且仅改动 `AGENTS.md` 与 `docs/`；`product-qoderwake-xcoding`、`test-qoderwake-xcoding` 与 `deploy-qoderwake-xcoding` 均自动跳过该前缀分支，防止递归触发测试、部署或二次归档。发往 Issue/PR 的归档说明评论末尾附 `Co-authored-by: qoder-bot-agent (product)`。
+1. **直接推送 `master` 与防循环规范**：归档收尾仅改动 `AGENTS.md` 与 `docs/`，完成后**直接提交并推送至 `master`**，不再为纯文档归档单独创建 PR；提交前先 `git pull --rebase origin master` 并确认无死链与索引滞后，提交信息附 `[skip ci]`（避免无谓触发四端全量 CI，格式如 `docs(archive): <编号或Issue> 归档收尾 [skip ci]`）。仅在遇到分支保护或直推受阻等例外情况时才回退为纯文档 PR，此时分支名须用 `docs/archive-<编号或issueN>-<简短描述>`（或 `chore/archive-*`），`product-qoderwake-xcoding`、`test-qoderwake-xcoding` 与 `deploy-qoderwake-xcoding` 均自动跳过该前缀分支，防止递归触发测试、部署或二次归档。发往 Issue/PR 的归档说明评论末尾附 `Co-authored-by: qoder-bot-agent (product)`。
 2. **两级归档口径（按完成判定分流）**：
    - **整片完结**（原 plan 约定的所有测试/验收已完成）：在 `docs/features/` 写入完整日期归档记录（原规划编号、Issue/PR 与 merge commit、实际交付范围、行为与边界、实现定位、测试与验收记录、未验证面）；从 `docs/plans/` **删除**对应 plan；更新本文件 `功能点文档` 索引与全仓所有指向该 plan 的相对链接。
    - **切片合入**（代码/部分平台已合入 `master`，但仍有真机/签名/首次 tag 实测等未完成验收）：**必须**在 `docs/features/` 写入切片交付记录（或追加至所属端 features 文档），如实标注已合入切片与未验证/剩余范围；**必须**同步本文件索引与上游 features，改为「已合入，待 `<具体待验项>`」（严禁继续保留「待 `<编号>`」或「仍为候选」）；若剩余范围已拆至后续独立 plan 则删除原 plan，否则保留原 plan 但强制将其头部状态更新为 `部分合入（PR #XX，merge <sha>），仅待 <具体待验项>`。
@@ -242,13 +242,15 @@ qoder-bot/
 | GitHub Release 发布流水线 | D001 已交付并合入 master：推送合规 v* tag 自动构建 Windows 资产并发布 Release（含 latest.yml 更新 feed）；Android 资产段 D002 已交付归档（PR #32，v0.1.2 真实运行取证通过），mac 资产段已合入（#25/PR #44，未签名 universal zip，v0.1.2 首次实跑）；Windows 应用内更新已合入（D204，真实源升级验收待补），Android 应用内更新 D407 已合入（PR #36，真机验收待补） | [2026-12-05-D001-github-release-feed.md](docs/features/2026-12-05-D001-github-release-feed.md) |
 | 最老会话连接与合并时间线 | C019 已交付并合入 master（#29/PR #30）：最老可用复用 + Bot 级合并时间线，契约 v12；Web 真实浏览器与契约 QA 通过，Windows/macOS/Android/iOS 真机验收未执行 | [2026-12-08-C019-oldest-session-merged-timeline.md](docs/features/2026-12-08-C019-oldest-session-merged-timeline.md) |
 | Android 应用内更新纯逻辑核心 | D405 里程碑 C 先行切片已交付并合入 master（#11/PR #20）：更新编排状态机与 sha256+证书 pin 纯逻辑；原生适配与 UI D407 已合入（PR #36，真机 mechanics 与真实源全链路验收待补），Android 资产段 D002 已合入（PR #32），正式签名取证 D406 里程碑 B 仍待验收 | [2026-12-08-D405-android-app-update-core.md](docs/features/2026-12-08-D405-android-app-update-core.md) |
-| Bot 最近消息预览共享核心 | C020 已交付并合入 master（#37/PR #43）：列表级 previews 映射、首句 ≤100 码点、契约 v13、零新增云调用；各端展示待 U173–U175，真实云联调未验 | [2026-12-12-C020-bot-last-message-preview-core.md](docs/features/2026-12-12-C020-bot-last-message-preview-core.md) |
+| Bot 最近消息预览共享核心 | C020 已交付并合入 master（#37/PR #43）：列表级 previews 映射、首句 ≤100 码点、契约 v13、零新增云调用；Web 展示 U173 已合入（#38/PR #48，仅待桌面真机验收），Android/iOS 展示待 U174/U175；Web 真实云 previews 链路已随 U173 QA 取证 | [2026-12-12-C020-bot-last-message-preview-core.md](docs/features/2026-12-12-C020-bot-last-message-preview-core.md) |
 | 欢迎页品牌图标与标语 | U171 已交付并合入 master（#33/PR #35）：Web 欢迎空态品牌图标 + Just for fun 标语；Web 真实浏览器 QA 通过，桌面真实窗口验收待补 | [2026-12-12-U171-welcome-brand-icon-web.md](docs/features/2026-12-12-U171-welcome-brand-icon-web.md) |
 | 侧栏滚动条自动隐藏 | U172 已交付并合入 master（#34/PR #41）：静止隐藏、滚动显示、零布局位移；Chromium-only（Firefox 静止仍显为已知限制），桌面真实窗口验收待补 | [2026-12-12-U172-sidebar-autohide-scrollbar-web.md](docs/features/2026-12-12-U172-sidebar-autohide-scrollbar-web.md) |
+| Bot 列表最近消息预览 Web 展示 | U173 已合入（#38/PR #48）：副标题显示最后消息首句、选中 Bot 确认后更新、无数据回退「云端对话」、零新增 CSS；Web 真实云浏览器与 dev:mock QA 通过，仅待 Windows/macOS 真实桌面窗口验收（U173 plan 保留跟踪） | [2026-12-13-U173-bot-list-preview-web.md](docs/features/2026-12-13-U173-bot-list-preview-web.md) |
 | macOS 桌面端平台无关切片 | Issue #25 切片已交付并合入 master（PR #44）：mac 原生菜单、更新通道放开、universal zip 发布资产段（未签名）；mac 真机构建/GUI/签名公证待 D301–D303 | [2026-12-12-issue25-macos-platform-independent-slice.md](docs/features/2026-12-12-issue25-macos-platform-independent-slice.md) |
 | Release 流水线 Android 资产段 | D002 已交付并合入 master（#28/PR #32）：正式签名 APK + android-update.json 冻结清单 + 验签/指纹/递增门禁；v0.1.2 真实 CI 运行取证通过并归档，D407 真机全链路验收待补 | [2026-12-12-D002-release-android-assets.md](docs/features/2026-12-12-D002-release-android-assets.md) |
 | Windows 自动更新实施切片 | D204 里程碑 B 代码与本地/dev 矩阵已合入并随 v0.1.1/v0.1.2 发布（#10/PR #16）：electron-updater@6.8.10、受控 IPC、重定向白名单与双重确认；真实源升级与隔离安装验收待 Windows 真机执行（D204 plan 保留跟踪） | [2026-12-12-D204-windows-auto-update-slice.md](docs/features/2026-12-12-D204-windows-auto-update-slice.md) |
 | iOS 独立应用链路配置切片 | Issue #24 切片已交付并合入 master（PR #47）：app.json iOS 段（com.qoderbot.mobile、iPhone-only）、ios/prebuild:ios/export:ios 脚本与配置契约单测；Linux prebuild/export 预检通过，原生构建/模拟器/真机验收待 D501–D503 | [2026-12-13-issue24-ios-app-link-slice.md](docs/features/2026-12-13-issue24-ios-app-link-slice.md) |
+| Web 安全基础 Markdown 呈现 | U121 已交付并合入 master（#45/PR #50）：assistant 受控基础 Markdown（零依赖白名单 AST，超预算/异常降级纯文本）、user 保持纯文本，政策三处同步修订、契约 v13 不变；Web 真实浏览器 QA 22/22 通过，桌面/移动原生验收待 U122–U125，test:reference 与真实云联调未验 | [2026-12-13-U121-markdown-basic-web.md](docs/features/2026-12-13-U121-markdown-basic-web.md) |
 
 ## 参考依据
 

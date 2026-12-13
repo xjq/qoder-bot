@@ -1,8 +1,9 @@
 name: product-qoderwake-xcoding
 
 # 归档收尾阶段触发器：调用 QoderWake（xcoding）产品文档归档自动化。
+#   默认由归档阶段直接提交并推送纯文档改动（AGENTS.md 与 docs/，提交信息带 [skip ci]）至 master，不再单独提 PR。
 #   1) 功能 PR 合入 master -> pull_request.closed 且 merged=true、base=master
-#      自动跳过归档分支自身（docs/archive-* / chore/archive-*），防止归档 PR 合入触发死循环。
+#      仍保留对例外回退归档分支（docs/archive-* / chore/archive-*）的跳过逻辑，防止归档 PR 合入触发死循环。
 #   2) Issue 以 Not planned / Duplicate 关闭 -> issues.closed 且 state_reason 为 not_planned 或 duplicate
 #      用于同步清理或标记 docs/plans/ 对应候选规划状态（completed 关闭由 PR 合入事件承接，避免重复触发）。
 #   3) 手动补跑 -> workflow_dispatch（可指定 pr_number 或 issue_number；均留空时取最新合入 master 的非归档 PR）。

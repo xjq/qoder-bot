@@ -46,7 +46,7 @@
 - Composer 附件按钮与 chip 行放在输入卡片**上方新行**（卡片之外）：视觉回归冻结要求 idle 态 composer 卡片与助手气泡像素零变化、基线不可更新，卡片内不得新增可见元素。三个入口：附件按钮（文件选择器）、拖拽入卡片、剪贴板粘贴图片；chip 行图片本地缩略图（object URL）、文件名称+大小，逐项可移除；超限 inline 报错并禁用发送。新样式一律进 styles.css qb-* 区段，不改 dsbot-ui/ 冻结文件。
 - 发送条件：`(text 非空 或 有附件) && 校验通过 && ready && idle`，沿用 busy/canceling 互斥。
 - `api.js` 支持 FormData body；错误映射与 revision 核对不变。`useChatSession` draft 扩展 attachments；明确拒绝保留草稿与附件，`send.accepted` 清空；未知结果沿用「保留草稿、先同步核对」。
-- user 气泡渲染 `images`：data 非 null 用白名单 mediaType 拼装 data: URL 的受控 `<img>`；data:null 显示离线占位卡片。assistant 消息与纯文本安全渲染规则不变；通用文件附注按正文文本展示。
+- user 气泡渲染 `images`：data 非 null 用白名单 mediaType 拼装 data: URL 的受控 `<img>`；data:null 显示离线占位卡片。assistant 消息与纯文本安全渲染规则不变（2026-12-13 注：此为本片交付时点记录；assistant 呈现规则已由 U121 修订为受控基础 Markdown，见[消息历史](2026-11-29-message-history.md#行为与边界)与 [U121 归档](2026-12-13-U121-markdown-basic-web.md)，user 纯文本与本片附件渲染边界不变）；通用文件附注按正文文本展示。
 - 切 Bot/断开释放 object URL，旧回调不污染新视图。
 
 ## 缓存与历史

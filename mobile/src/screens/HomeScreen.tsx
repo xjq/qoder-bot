@@ -30,6 +30,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   const { dark, p } = useTheme();
   const insets = useSafeAreaInsets();
   const [bots, setBots] = useState<Bot[]>([]);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
   const [nextPage, setNextPage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<ErrorPayload | null>(null);
@@ -66,6 +67,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
       if (generation !== epoch.current) return;
       const data = result.data;
       setBots(before => append ? mergeBots(before, data.items) : data.items);
+      setPreviews(before => append ? { ...before, ...(data.previews ?? {}) } : (data.previews ?? {}));
       setNextPage(data.nextPage);
       setCache(data.cache ?? null);
       if (data.cache?.stale) setNotice('当前显示离线缓存，请恢复网络后刷新');
@@ -308,7 +310,8 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
                   <BotMark bot={item} dark={dark} size={42} />
                   <View style={{ flex: 1 }}>
                     <Text numberOfLines={1} style={[type.rowName, { color: p.ink }]}>{item.name}</Text>
-                    {blocked ? <Text style={[type.caption, { color: p.ink2 }]}>结果待确认，点击管理并核对</Text> : null}
+                    {blocked ? <Text style={[type.caption, { color: p.ink2 }]}>结果待确认，点击管理并核对</Text>
+                      : <Text numberOfLines={1} style={[type.caption, { color: p.ink3 }]}>{previews[item.id] || '云端对话'}</Text>}
                   </View>
                 </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={`管理 ${item.name}`} onPress={() => setMenuBot(item)} style={styles.more}>

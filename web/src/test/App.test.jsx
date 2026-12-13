@@ -61,6 +61,9 @@ async function connect() {
   await screen.findByRole('button', { name: '打开 Bot 测试助手' });
 }
 
+// U173 后副标题也渲染最近消息首句，聊天消息断言限定在聊天 log 内，保持原有去重语义。
+const chatLog = () => within(screen.getByRole('log', { name: '聊天消息' }));
+
 async function openBotAction(action = '删除 Bot') {
   await userEvent.click(screen.getByRole('button', { name: 'Bot 测试助手 操作' }));
   return within(screen.getByRole('menu')).getByRole('menuitem', { name: action, exact: true });
@@ -357,11 +360,11 @@ describe('完整前端流程', () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
-    expect(await screen.findByText('已有历史')).toBeInTheDocument();
+    expect(await chatLog().findByText('已有历史')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '你好{Enter}');
-    expect(await screen.findByText('云端回复')).toBeInTheDocument();
-    expect(screen.getAllByText('你好')).toHaveLength(1);
+    expect(await chatLog().findByText('云端回复')).toBeInTheDocument();
+    expect(chatLog().getAllByText('你好')).toHaveLength(1);
     expect(requests.filter(r => r.method === 'POST' && r.path.endsWith('/session'))).toHaveLength(0);
   });
   it('再次点击同Bot保留历史与当前流，不重新恢复或创建Session', async () => {
@@ -369,14 +372,14 @@ describe('完整前端流程', () => {
     await connect();
     const open = screen.getByRole('button', { name: '打开 Bot 测试助手' });
     await userEvent.click(open);
-    await screen.findByText('已有历史');
+    await chatLog().findByText('已有历史');
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     const stream = requests.find(request => request.path.endsWith('/stream'));
     await userEvent.click(open);
-    expect(screen.getByText('已有历史')).toBeInTheDocument();
+    expect(chatLog().getByText('已有历史')).toBeInTheDocument();
     expect(stream.signal.aborted).toBe(false);
     act(() => emit({ type: 'message.complete', message: { id: 'late', sessionId: 's', role: 'assistant', text: '同一条流继续', images: [], createdAt: null } }, 'late'));
-    expect(await screen.findByText('同一条流继续')).toBeInTheDocument();
+    expect(await chatLog().findByText('同一条流继续')).toBeInTheDocument();
     expect(requests.filter(request => request.path.endsWith('/stream'))).toHaveLength(1);
     expect(requests.filter(request => request.path.endsWith('/session'))).toHaveLength(1);
     expect(requests.filter(request => request.path.endsWith('/session') && request.method === 'POST')).toHaveLength(0);
@@ -466,7 +469,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
-    await screen.findByText('已有历史');
+    await chatLog().findByText('已有历史');
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     expect(screen.queryByText(/上次同步/)).toBeNull();
     expect(screen.queryByText('2026-11-03T10:00:00Z')).toBeNull();
@@ -486,7 +489,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
-    await screen.findByText('已有历史');
+    await chatLog().findByText('已有历史');
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     const stream = requests.find(request => request.path.endsWith('/stream'));
     let release;
@@ -527,7 +530,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
-    await screen.findByText('已有历史');
+    await chatLog().findByText('已有历史');
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     const stream = requests.find(request => request.path.endsWith('/stream'));
     const gets = requests.filter(request => request.path === '/api/config' && request.method === 'GET').length;
@@ -536,14 +539,14 @@ describe('完整前端流程', () => {
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/PAT 无效/);
     expect(stream.signal.aborted).toBe(false);
-    expect(screen.getByText('已有历史')).toBeInTheDocument();
+    expect(chatLog().getByText('已有历史')).toBeInTheDocument();
     expect(requests.filter(request => request.path === '/api/config' && request.method === 'GET')).toHaveLength(gets);
   });
   it('配置核对后忽略迟到候选POST成功，不回退revision', async () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
-    await screen.findByText('已有历史');
+    await chatLog().findByText('已有历史');
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     let release;
     const revisions = [];
@@ -583,7 +586,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
-    await screen.findByText('已有历史');
+    await chatLog().findByText('已有历史');
     await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
     await userEvent.click(screen.getByRole('button', { name: '断开连接' }));
     await screen.findByLabelText('Qoder PAT');
@@ -692,7 +695,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
-    await screen.findByText('已有历史');
+    await chatLog().findByText('已有历史');
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     const stream = requests.find(request => request.path.endsWith('/stream'));
     deleteUnknown = true;
@@ -710,7 +713,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
-    await screen.findByText('已有历史');
+    await chatLog().findByText('已有历史');
     const deleteAction = await openBotAction();
     await waitFor(() => expect(deleteAction).not.toBeDisabled());
     await userEvent.click(deleteAction);
