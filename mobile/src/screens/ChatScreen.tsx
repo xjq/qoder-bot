@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import { toUiError } from '../business/errors';
@@ -102,7 +102,8 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.main }}>
+    // Android edge-to-edge ignores adjustResize; keyboard-event padding lifts composer + @ picker (iOS unchanged).
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: p.main }}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 8), borderColor: p.line }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回 Bot 列表" onPress={onBack} style={styles.back}>
           <Text style={[type.rowName, { color: p.accent }]}>返回</Text>
