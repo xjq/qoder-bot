@@ -262,6 +262,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         }
         case 'error': {
           const error = event.error as ErrorPayload;
+          // A zero-member-reply turn is a turn-level notice: keep the live connection
+          // and never cache Coordinator text (C023 red line).
+          if (error.code === 'GROUP_NO_MEMBER_REPLY') return { ...next, error };
           return {
             ...next,
             error,
@@ -287,7 +290,7 @@ const delay = (milliseconds: number, signal: AbortSignal) => new Promise<void>((
 
 export interface ChatController {
   state: ChatState;
-  send: () => Promise<void>;
+  send: (mentions?: string[]) => Promise<void>;
   cancel: () => Promise<void>;
   loadOlder: () => Promise<void>;
   resync: () => void;
@@ -438,7 +441,7 @@ export function useChatSession(
     }
   }, [owner, session?.id, revision, active, restartToken, commit]);
 
-  const send = async () => {
+  const send = async (mentions?: string[]) => {
     const now = stateRef.current;
     const target = session;
     if (!target || blockedRef.current || now.readOnly || now.connection !== 'ready' || now.status !== 'idle'
@@ -446,9 +449,10 @@ export function useChatSession(
     const draft = now.draft;
     const text = draft.trim();
     if (!text || text.length > 20000) return;
+    const roster = mentions?.length ? [...new Set(mentions)] : undefined;
     commit({ type: 'send.started' });
     try {
-      const result = await owner.sendMessage(target.id, text);
+      const result = roster ? await owner.sendMessage(target.id, text, roster) : await owner.sendMessage(target.id, text);
       commit({ type: 'send.accepted', message: result.data.userMessage, draft });
       if (result.cacheWarning) {
         commit({ type: 'error.changed', error: toUiError(Object.assign(new Error('cache'), { code: 'CACHE_ERROR' })) });

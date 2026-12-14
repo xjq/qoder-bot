@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import { toUiError } from '../business/errors';
-import type { Bot, CacheInfo, ErrorPayload, Session, Welcome } from '../business/types';
+import type { Bot, CacheInfo, ErrorPayload, GroupMember, Session, Welcome } from '../business/types';
 import { useChatSession } from '../chat/useChatSession';
-import { Composer } from '../components/Composer';
+import { Composer, type MentionCandidate } from '../components/Composer';
 import { MessageList } from '../components/MessageList';
 import { BotMark } from '../ui/marks';
 import { radius, type, useTheme } from '../ui/tokens';
+import { GroupMembersScreen } from './GroupMembersScreen';
 
 export interface ChatScreenProps {
   owner: BusinessOwner;
@@ -22,6 +23,8 @@ export interface ChatScreenProps {
 export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }: ChatScreenProps) {
   const { dark, p } = useTheme();
   const insets = useSafeAreaInsets();
+  const [currentBot, setCurrentBot] = useState(bot);
+  const [showMembers, setShowMembers] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -29,6 +32,9 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   const [welcomeError, setWelcomeError] = useState<ErrorPayload | null>(null);
   const [cache, setCache] = useState<CacheInfo | null>(null);
   const epoch = useRef(0);
+
+  useEffect(() => { setCurrentBot(bot); setShowMembers(false); }, [bot]);
+  useEffect(() => { setShowMembers(false); }, [revision]);
 
   const applySession = useCallback((next: Session | null, confirmation?: Welcome) => {
     setSession(previous => next ? {
@@ -43,7 +49,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
     setLoading(true);
     setSessionError(null);
     try {
-      const result = await owner.findSession(bot.id);
+      const result = await owner.findSession(currentBot.id);
       if (generation !== epoch.current) return;
       const found = result.data.session;
       applySession(found);
@@ -56,7 +62,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
     } finally {
       if (generation === epoch.current) setLoading(false);
     }
-  }, [applySession, bot.id, owner]);
+  }, [applySession, currentBot.id, owner]);
 
   useEffect(() => {
     setSession(null); setCache(null); setWelcomeError(null);
@@ -69,7 +75,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
     setStarting(true);
     setSessionError(null);
     try {
-      const result = await owner.startSession(bot.id);
+      const result = await owner.startSession(currentBot.id);
       applySession(result.data.session);
       setWelcomeError(result.data.initializationError ?? null);
     } catch (error) {
@@ -83,7 +89,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
     if (starting || cache?.stale) return false;
     setStarting(true);
     try {
-      const result = retry ? await owner.startSession(bot.id) : await owner.findSession(bot.id);
+      const result = retry ? await owner.startSession(currentBot.id) : await owner.findSession(currentBot.id);
       applySession(result.data.session, retry ? result.data.session?.welcome : undefined);
       setWelcomeError('initializationError' in result.data ? result.data.initializationError ?? null : null);
       return true;
@@ -96,20 +102,25 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.main }}>
+    // Android edge-to-edge ignores adjustResize; keyboard-event padding lifts composer + @ picker (iOS unchanged).
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: p.main }}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 8), borderColor: p.line }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回 Bot 列表" onPress={onBack} style={styles.back}>
           <Text style={[type.rowName, { color: p.accent }]}>返回</Text>
         </Pressable>
         <View style={styles.title}>
-          <BotMark bot={bot} dark={dark} size={28} />
-          <Text numberOfLines={1} style={[type.headerTitle, { color: p.ink }]}>{bot.name}</Text>
+          <BotMark bot={currentBot} dark={dark} size={28} />
+          <Text numberOfLines={1} style={[type.headerTitle, { color: p.ink }]}>{currentBot.name}</Text>
         </View>
-        <View style={styles.back} />
+        {currentBot.kind === 'group' ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="群成员管理" onPress={() => setShowMembers(true)} style={styles.back}>
+            <Text style={[type.rowName, { color: p.accent }]}>成员</Text>
+          </Pressable>
+        ) : <View style={styles.back} />}
       </View>
 
       {session ? (
-        <ChatView owner={owner} bot={bot} session={session} revision={revision} blocked={blocked || cache?.stale === true}
+        <ChatView owner={owner} bot={currentBot} session={session} revision={revision} blocked={blocked || cache?.stale === true}
           cache={cache} welcomeError={welcomeError} recovering={starting}
           onWelcome={welcome => applySession(session, welcome)}
           onRotated={() => void load()}
@@ -118,8 +129,8 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
         <View style={styles.start}>
           {loading ? <ActivityIndicator color={p.ink2} /> : (
             <>
-              <BotMark bot={bot} dark={dark} size={72} />
-              <Text style={[type.largeTitle, { color: p.ink }]}>{bot.name}</Text>
+              <BotMark bot={currentBot} dark={dark} size={72} />
+              <Text style={[type.largeTitle, { color: p.ink }]}>{currentBot.name}</Text>
               <Text style={[type.small, { color: p.ink2, textAlign: 'center' }]}>
                 {sessionError ? sessionError.message : cache?.stale ? '当前显示离线缓存，请恢复网络后重试' : '尚未建立会话'}
               </Text>
@@ -136,6 +147,13 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
           )}
         </View>
       )}
+
+      {showMembers && currentBot.kind === 'group' ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: p.main }]}>
+          <GroupMembersScreen owner={owner} bot={currentBot} revision={revision}
+            onClose={() => setShowMembers(false)} onUpdated={updated => setCurrentBot(updated)} />
+        </View>
+      ) : null}
     </KeyboardAvoidingView>
   );
 }
@@ -157,6 +175,17 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
   const { p } = useTheme();
   const chat = useChatSession(owner, session, revision, blocked, onWelcome, onRotated);
   const state = chat.state;
+  const isGroup = bot.kind === 'group';
+  const [roster, setRoster] = useState<GroupMember[] | null>(null);
+  const refreshRoster = useCallback(() => {
+    if (!isGroup) return;
+    void owner.getGroupMembers(bot.id).then(result => setRoster(result.data.members)).catch(() => undefined);
+  }, [owner, bot.id, isGroup]);
+  useEffect(() => { setRoster(null); refreshRoster(); }, [refreshRoster, revision, bot.members]);
+  const candidates: MentionCandidate[] = roster
+    ? roster.map(member => ({ botId: member.botId, name: member.name ?? member.botId, avatar: member.avatar, archived: member.archived }))
+    : (bot.members ?? []).filter(member => member.state !== 'unknown')
+      .map(member => ({ botId: member.botId, name: member.name ?? member.botId, avatar: member.avatar, archived: member.state === 'archived' }));
   const welcome = state.welcome ?? session.welcome;
   const welcomeBlocked = welcome !== undefined && ['pending', 'unknown'].includes(welcome.status);
   const busy = state.submitting || state.turnPending || state.status === 'running';
@@ -184,7 +213,7 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
     <View style={{ flex: 1 }}>
       <View style={[styles.status, { borderColor: p.line }]}>
         <Text style={[type.caption, { color: p.ink2 }]}>
-          {connection}{state.readOnly || cache?.stale ? ' · 离线缓存只读' : ''}
+          {connection}{isGroup && busy ? ' · 成员回复中…' : ''}{state.readOnly || cache?.stale ? ' · 离线缓存只读' : ''}
         </Text>
         {state.error && state.connection !== 'ready' ? (
           <Pressable accessibilityRole="button" accessibilityLabel="同步历史与状态" onPress={chat.resync}>
@@ -221,11 +250,12 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
         </View>
       ) : null}
 
-      <MessageList messages={state.messages} nextPage={state.nextPage}
+      <MessageList messages={state.messages} nextPage={state.nextPage} groupBotId={isGroup ? bot.id : undefined}
         onLoadOlder={page => { if (page === state.nextPage) void chat.loadOlder(); }} />
 
-      <Composer draft={state.draft} onDraft={chat.setDraft} onSend={chat.send} onCancel={chat.cancel}
-        ready={ready} busy={busy} canceling={state.canceling} />
+      <Composer draft={state.draft} onDraft={chat.setDraft} onSend={(_text, mentions) => chat.send(mentions)} onCancel={chat.cancel}
+        ready={ready} busy={busy} canceling={state.canceling}
+        mentionCandidates={isGroup ? candidates : undefined} onMentionOpen={isGroup ? refreshRoster : undefined} />
     </View>
   );
 }

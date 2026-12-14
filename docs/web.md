@@ -19,6 +19,7 @@
 | 聊天生命周期 | [chat-state.js](../web/src/chat-state.js)、[useChatSession.js](../web/src/useChatSession.js) | reducer 管理消息与控制状态；hook 管理请求、订阅、重连和核对 |
 | 配置 | [ConfigDialog.jsx](../web/src/components/ConfigDialog.jsx) | 受控输入及等待/错误呈现，配置操作交给 App 回调 |
 | Bot 管理 | [BotSidebar.jsx](../web/src/components/BotSidebar.jsx)、[CreateBotDialog.jsx](../web/src/components/CreateBotDialog.jsx)、[DeleteBotDialog.jsx](../web/src/components/DeleteBotDialog.jsx) | 侧栏选择与分页、创建草稿、目标确认框；不自行切换其它会话 |
+| 群聊（C161） | [group-chat.js](../web/src/group-chat.js)、[CreateGroupDialog.jsx](../web/src/components/CreateGroupDialog.jsx)、[GroupMembersDialog.jsx](../web/src/components/GroupMembersDialog.jsx)、[useGroupMembers.js](../web/src/useGroupMembers.js) | 只消费契约 v17 群聊端点与 `speaker`/`mentions`；输入辅助与名录呈现，不复制共享核心名录权威、归属解析或接力排序 |
 | 会话与聊天 | [SessionStart.jsx](../web/src/components/SessionStart.jsx)、[MessageList.jsx](../web/src/components/MessageList.jsx)、[Composer.jsx](../web/src/components/Composer.jsx) | 会话入口、消息排版/滚动、键盘与按钮事件适配 |
 | 头像与提示词适配 | [avatar.js](../web/src/avatar.js)、[BotAvatar.jsx](../web/src/components/BotAvatar.jsx)、[AvatarPicker.jsx](../web/src/components/AvatarPicker.jsx)、[bot-prompt.js](../web/src/bot-prompt.js) | 归一化/受控 SVG、选择器与创建正文生成入口 |
 | 视觉数据与页面组合 | [dsbot-ui](../web/src/dsbot-ui/)、[styles.css](../web/src/styles.css) | 冻结源的视觉值、DOM 与状态样式，业务状态由本项目控制 |
@@ -93,6 +94,25 @@
 - [App.jsx](../web/src/App.jsx) 消费列表级 `previews` 映射：初始/刷新替换、loadMore 合并、配置切换清空；不为列表新增云端拉取。选中 Bot 预览在消息完成确认后更新，SSE delta 期间不逐字刷新。
 
 回归入口：[preview.test.js](../web/src/test/preview.test.js)、[bot-preview-ui.test.jsx](../web/src/test/bot-preview-ui.test.jsx)，覆盖首句规则矩阵、渲染回退、状态优先级、确认更新、delta 不更新与切换清空。Web 验收不代表桌面真机验收。
+
+### 群聊创建、多成员对话与成员管理（C161）
+
+**功能规则与验收：**上游共享核心 [C022 群聊 Bot 创建、列表投影与成员管理](./features/2026-12-13-C022-group-chat-bot-core.md)（契约 v16）与 [C023 群聊多成员对话流与发言归属投影](./features/2026-12-13-C023-group-chat-stream-core.md)（契约 v17）；本片只消费 [接口契约](./api-contract.md) v17，不定义或修改契约字段。桌面真实窗口验收归 C162/C163，移动原生归 C164/C165。
+
+**前端实施要点：**
+
+- [group-chat.js](../web/src/group-chat.js) 为表现层纯逻辑：`@` token 解析（仅开头或空白后触发、到空白/下一个 `@` 结束）、`@显示名 ` 插入、成员匹配、`mentionsForDraft`（只保留草稿中仍存在的已选成员，去重 ≤10）、成员集合比较与群名/候选校验。不复制共享核心的名录权威、归属解析或接力排序规则。
+- [CreateGroupDialog.jsx](../web/src/components/CreateGroupDialog.jsx) 复用 `Dialog`/`AvatarPicker` 与 `CreateBotDialog` 的受控表单、`operationId` 在途防重与未知结果只读核对模式，提交 `POST /api/bots/group`；候选只取已加载未归档普通 Bot（排除群聊），分页未完成提供「加载更多」而不断言未加载 Bot 不存在。群聊创建只返回 `{bot}`，[App.jsx](../web/src/App.jsx) 的 `createdGroup` 不写 `initializations`，因此走既有 `SessionStart` 显式开始路径而非欢迎恢复分支。
+- [BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 加号行为不变（仍只创建普通 Bot），并列新增独立「新建群聊」入口（展开态与折叠态各一）；群聊行以 `data-kind="group"` 与「群聊」徽记区分，与侧栏 Bot 分组正交，拖动/重命名/归档规则不变；群聊菜单新增「群成员…」。
+- [MessageList.jsx](../web/src/components/MessageList.jsx) 仅在 `message.speaker` 非 null 时于 assistant 气泡上方渲染发言者头栏（`BotAvatar` + 纯文本昵称 + 归档徽记）；`speaker:null`（user 与单聊 assistant）排版逐字不变。归属只来自权威投影，绝不从正文 `@` 字串推断。
+- [Composer.jsx](../web/src/components/Composer.jsx) 在群聊名录可用时提供 `@` 成员 listbox：上下移动、Enter/Tab 插入、Esc 关闭、点击插入，IME 组合期间不触发；[chat-state.js](../web/src/chat-state.js) 新增 `mentions` 草稿维度（随草稿清空），临时气泡显式 `speaker:null`。[useChatSession.js](../web/src/useChatSession.js) 发送时按草稿过滤已选成员并以 multipart `mentions` 字段提交，单聊恒不带。
+- [useGroupMembers.js](../web/src/useGroupMembers.js) 镜像 `useBotGroups` 的 revision/controller/代次隔离：打开时读取 `GET /api/bots/:botId/members` 权威名录，更新走声明式全量集合，`BOT_UPDATE_CONFLICT` 零自动重试，结果未知只走 `members/check`。[GroupMembersDialog.jsx](../web/src/components/GroupMembersDialog.jsx) 展示归档徽记；归档成员保留历史但不计入可提交集合，且「脏」判定需用户显式勾选，避免打开弹窗即被当作待移出。成员变更只对之后新建会话生效的快照语义在弹窗明示。
+- [App.jsx](../web/src/App.jsx) 选中群聊时按 epoch/controller/revision 读取权威名录供 `@` 补全（成员写成功后刷新），名录不可用时不弹层但仍可发送自动择员；成员 pending 纳入 `metadataBlockedIdsRef` 与重命名互斥集合。`GROUP_NO_MEMBER_REPLY` 按每轮脱敏提示处理（[chat-state.js](../web/src/chat-state.js) 保持连接、[useChatSession.js](../web/src/useChatSession.js) 不抛出停流），不进入 error 停流态。
+- [desktop-transport.js](../web/src/desktop-transport.js) 受限桥新增固定路由：`POST /api/bots/group`→`createGroupBot`（先于 botId 段判定）、`GET/POST members`→`getGroupMembers`/`updateGroupMembers`、`members/check`→`checkGroupMembers`，FormData `mentions` 解析为 botId 数组进入 `sendMessage`；损坏/非法 mentions 明确拒绝，失败不回退 HTTP。[sse.js](../web/src/sse.js) 对 `message.complete.speaker` 做严格形状校验（null 或 `{botId,name,avatar,archived}`，avatar 走形状/颜色白名单），缺省按 null 兼容读取。
+- [styles.css](../web/src/styles.css) 追加发言者头栏、群聊徽记、`@` 弹层与成员清单规则，不改冻结源；群名/昵称/发言文本只按纯文本或受控基础 Markdown 渲染。
+- Mock：[fixtures.js](../web/src/mocks/fixtures.js) 在 `group-chat`/`group-no-reply`/`group-member-conflict`/`group-member-unknown`/`group-slow-reply` 场景追加 Coordinator + 2 活跃成员 + 1 归档成员 + 1 群外普通 Bot 与多发言者历史；[handlers.js](../web/src/mocks/handlers.js) 模拟创建/名录/声明式增删/noWrite/OCC 冲突/未知核对/mentions 快照校验/成员接力与零发言兜底。`normal` 场景身份与列表分页不变，单聊夹具仅按批准的 v16/v17 加法补 `kind:'chat'` 与 `speaker:null`。
+
+回归入口：[group-chat.test.js](../web/src/test/group-chat.test.js)（纯逻辑）、[group-transport.test.js](../web/src/test/group-transport.test.js)（受限桥与 speaker 校验）、[group-chat-http.test.js](../web/src/test/group-chat-http.test.js)（MSW 契约级）、[group-chat-ui.test.jsx](../web/src/test/group-chat-ui.test.jsx)（真实组件端到端）。合成上游通过只证明 Web UI 与传输适配正确，不代表真实云 Multiagent 验收；Windows/macOS 真实窗口与 Android/iOS 真机验收不以本片浏览器证据替代。
 
 ## 6. 删除确认与目标视图清理（A4）
 

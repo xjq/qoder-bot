@@ -8,10 +8,13 @@ import { BotAvatar } from './components/BotAvatar.jsx';
 import { BotSidebar } from './components/BotSidebar.jsx';
 import { ConfigDialog } from './components/ConfigDialog.jsx';
 import { CreateBotDialog } from './components/CreateBotDialog.jsx';
+import { CreateGroupDialog } from './components/CreateGroupDialog.jsx';
+import { GroupMembersDialog } from './components/GroupMembersDialog.jsx';
 import { DeleteBotDialog } from './components/DeleteBotDialog.jsx';
 import { MoveBotDialog } from './components/MoveBotDialog.jsx';
 import { useBotGroups } from './useBotGroups.js';
 import { useBotRename } from './useBotRename.js';
+import { useGroupMembers } from './useGroupMembers.js';
 import { SessionStart } from './components/SessionStart.jsx';
 import { MessageList } from './components/MessageList.jsx';
 import { Composer } from './components/Composer.jsx';
@@ -30,7 +33,7 @@ function WelcomeRecovery({ status, error, busy, blocked, onRecover }) {
   </div>;
 }
 
-function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked, initializationError, recovering, onRecover, onWelcome, onRotated, restoreDraft, onRestoreDone }) {
+function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked, initializationError, recovering, onRecover, onWelcome, onRotated, restoreDraft, onRestoreDone, members, onOpenMembers }) {
   const chat = useChatSession(session, revision, blocked, {
     onRotated: newSessionId => onRotated?.(newSessionId, chat.draft), restoreDraft, onRestoreDone,
   });
@@ -45,16 +48,19 @@ function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked,
   useEffect(() => { onPreview(bot.id, preview); }, [bot.id, preview, onPreview]);
   useEffect(() => { if (chat.error) onError(chat.error, revision); }, [chat.error, revision, onError]);
   const connection = { loading: '正在读取历史', syncing: '正在同步会话状态', ready: '云端已连接', reconnecting: '连接中断，正在重新同步', error: '连接不可用' }[chat.connection];
-  return <><div className="dsb-head"><div className="bt-head"><div className="bt-pill"><BotAvatar avatar={bot.avatar} size={24} label={`${bot.name}头像`} /><span className="bt-pill-name">{bot.name}</span></div></div></div>
+  return <><div className="dsb-head"><div className="bt-head"><div className="bt-pill"><BotAvatar avatar={bot.avatar} size={24} label={`${bot.name}头像`} /><span className="bt-pill-name">{bot.name}</span>{bot.kind === 'group' && <span className="qb-kind-badge">群聊</span>}</div>{bot.kind === 'group' && <button type="button" className="qb-secondary qb-group-members" onClick={() => onOpenMembers?.(bot)}>群成员</button>}</div></div>
     <div className="qb-chat-status" role="status">{connection}{chat.cache?.stale && <> · 当前为离线缓存 · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt} title={chat.cache.syncedAt}>{relativeSyncTime(chat.cache.syncedAt)}</time></> : '尚未同步'}</>}</div>
-    {chat.error && <div className="qb-chat-error"><p role="alert" className="qb-error">{chat.error.message}</p><button type="button" className="qb-secondary" onClick={() => void chat.resync()}>同步历史与状态</button></div>}
+    {bot.kind === 'group' && !members?.length && <p className="qb-note qb-group-note" role="status">群成员名录暂不可用，可直接发送由群聊自动择员。</p>}
+    {chat.error?.code === 'GROUP_NO_MEMBER_REPLY'
+      ? <p className="qb-note qb-group-notice" role="status">{chat.error.message}</p>
+      : chat.error && <div className="qb-chat-error"><p role="alert" className="qb-error">{chat.error.message}</p><button type="button" className="qb-secondary" onClick={() => void chat.resync()}>同步历史与状态</button></div>}
     {welcomeBlocked && <WelcomeRecovery status={welcome.status} error={initializationError} busy={recovering} blocked={blocked || chat.cache?.stale || chat.status === 'unavailable'} onRecover={async retry => {
       const result = await onRecover(retry);
       if (!result) return;
       if (retry && result.initializationError && result.session?.welcome?.status === 'pending') chat.confirmWelcome(result.session.welcome);
       await chat.resync();
     }} />}
-    <div className="dsb-chat"><MessageList messages={chat.messages} nextPage={chat.nextPage} onLoadOlder={chat.loadOlder} /><Composer draft={chat.draft} onDraft={chat.setDraft} onSend={chat.send} onCancel={chat.cancel} ready={chat.connection === 'ready' && !blocked && !welcomeBlocked && !recovering && chat.status !== 'unavailable'} busy={busy} canceling={chat.canceling} attachments={chat.attachments} onAttach={files => chat.setAttachments([...chat.attachments, ...files.map(makeAttachment)])} onRemoveAttachment={id => { const target = chat.attachments.find(attachment => attachment.id === id); if (target) releaseAttachment(target); chat.setAttachments(chat.attachments.filter(attachment => attachment.id !== id)); }} attachError={attachmentsError(chat.attachments)} /></div>
+    <div className="dsb-chat"><MessageList messages={chat.messages} nextPage={chat.nextPage} onLoadOlder={chat.loadOlder} /><Composer draft={chat.draft} onDraft={chat.setDraft} members={members || []} mentions={chat.mentions} onMentions={chat.setMentions} onSend={chat.send} onCancel={chat.cancel} ready={chat.connection === 'ready' && !blocked && !welcomeBlocked && !recovering && chat.status !== 'unavailable'} busy={busy} canceling={chat.canceling} attachments={chat.attachments} onAttach={files => chat.setAttachments([...chat.attachments, ...files.map(makeAttachment)])} onRemoveAttachment={id => { const target = chat.attachments.find(attachment => attachment.id === id); if (target) releaseAttachment(target); chat.setAttachments(chat.attachments.filter(attachment => attachment.id !== id)); }} attachError={attachmentsError(chat.attachments)} /></div>
   </>;
 }
 
@@ -103,6 +109,11 @@ export default function App() {
   const [activeBusy, setActiveBusy] = useState(false);
   const [environmentError, setEnvironmentError] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [showCreateGroup, setShowCreateGroup] = useState(false);
+  const [groupRoster, setGroupRoster] = useState(null);
+  const [rosterRefresh, setRosterRefresh] = useState(0);
+  const rosterEpoch = useRef(0);
+  const rosterController = useRef(null);
   const [deleting, setDeleting] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -130,7 +141,7 @@ export default function App() {
     }
     listController.current?.abort(); sessionController.current?.abort(); listEpoch.current++; sessionEpoch.current++;
     configRef.current = value; setConfig(value); setBots([]); setPreviews({}); setNextPage(null); select(null);
-    setShowCreate(false); setDeleting(null); setDeletePendingId(null); setBlockedIds([]); setListError(null); setListCache(null);
+    setShowCreate(false); setShowCreateGroup(false); setDeleting(null); setDeletePendingId(null); setBlockedIds([]); setListError(null); setListCache(null);
     initializationsRef.current = {}; setInitializations({});
   }, [select]);
   const reconcileConfig = useCallback(async () => {
@@ -225,6 +236,24 @@ export default function App() {
     }).finally(() => { if (epoch === sessionEpoch.current) setSessionLoading(false); });
     return () => controller.abort();
   }, [selected?.id, config?.revision, config?.configured, sessionRefresh, businessError, applySessionResult]);
+
+  // C161: the authoritative roster (GET members) feeds the @ picker; the list projection is
+  // only a summary. Read-only, revision/epoch guarded, and refreshed after a member write.
+  useEffect(() => {
+    rosterController.current?.abort();
+    const epoch = ++rosterEpoch.current;
+    setGroupRoster(null);
+    if (!selected || selected.kind !== 'group' || !config?.configured) return undefined;
+    const controller = new AbortController(); rosterController.current = controller;
+    const revision = config.revision;
+    apiRequest(`/api/bots/${encodeURIComponent(selected.id)}/members`, { revision, signal: controller.signal }).then(value => {
+      if (epoch !== rosterEpoch.current || controller.signal.aborted || configRef.current?.revision !== revision) return;
+      if (Array.isArray(value?.members)) setGroupRoster(value.members);
+    }).catch(error => {
+      if (epoch === rosterEpoch.current && !controller.signal.aborted) businessError(error, revision);
+    });
+    return () => controller.abort();
+  }, [selected?.id, selected?.kind, config?.revision, config?.configured, rosterRefresh, businessError]);
 
   useEffect(() => {
     if (!import.meta.env.DEV || import.meta.env.MODE !== 'mock') return;
@@ -323,6 +352,13 @@ export default function App() {
     setInitializations(initializationsRef.current); applySessionResult(bot.id, result);
     if (cacheWarning) setListError({ message: 'Bot已创建，本地缓存写入失败，请刷新同步' });
   };
+  // Group creation returns only {bot}: no Session and no welcome flow, so the new group lands
+  // on the explicit SessionStart path instead of the welcome-recovery branch.
+  const createdGroup = (bot, cacheWarning) => {
+    listEpoch.current++; listController.current?.abort(); setListLoading(false);
+    setBots(before => [bot, ...before.filter(item => item.id !== bot.id)]); setShowCreateGroup(false); select(bot);
+    if (cacheWarning) setListError({ message: '群聊已创建，本地缓存写入失败，请刷新同步' });
+  };
   const deleteBot = async () => {
     if (!deleting || deleteGuard.current || blockedIds.includes(deleting.id) || renamePendingIdsRef.current.includes(deleting.id)) return;
     const target = deleting; const revision = config.revision;
@@ -373,20 +409,23 @@ export default function App() {
     if (selectedRef.current?.id === id) select(null);
   }, [select]);
   const grouping = useBotGroups(config?.configured ? config.revision : null, updateBot, businessError, archivedWhileUpdating);
-  const renaming = useBotRename(config?.configured ? config.revision : null, updateBot, businessError, archivedWhileUpdating, [...blockedIds, ...grouping.movingIds, ...(deleting ? [deleting.id] : []), ...(deletePendingId ? [deletePendingId] : [])]);
+  const membersUpdated = useCallback((bot, cacheWarning) => { updateBot(bot, cacheWarning); setRosterRefresh(value => value + 1); }, [updateBot]);
+  const groupMembers = useGroupMembers(config?.configured ? config.revision : null, membersUpdated, businessError, archivedWhileUpdating);
+  const renaming = useBotRename(config?.configured ? config.revision : null, updateBot, businessError, archivedWhileUpdating, [...blockedIds, ...grouping.movingIds, ...groupMembers.pendingIds, ...(deleting ? [deleting.id] : []), ...(deletePendingId ? [deletePendingId] : [])]);
   renamePendingIdsRef.current = renaming.pendingIds;
-  metadataBlockedIdsRef.current = [...blockedIds, ...grouping.movingIds, ...renaming.pendingIds];
+  metadataBlockedIdsRef.current = [...blockedIds, ...grouping.movingIds, ...renaming.pendingIds, ...groupMembers.pendingIds];
   const groups = [...new Map(bots.filter(bot => bot.group).map(bot => [bot.group.id, bot.group])).values()];
   const busyChanged = useCallback((sessionId, busy) => { setActiveBusy(busy); }, []);
   const previewChanged = useCallback((botId, text) => { setSelectedPreview(text ? { botId, text } : null); }, []);
-  const modal = !config?.configured || showConfig || showCreate || deleting || grouping.moving;
+  const openMembers = bot => { if (bot?.kind === 'group' && !renamePendingIdsRef.current.includes(bot.id)) groupMembers.open(bot); };
+  const modal = !config?.configured || showConfig || showCreate || showCreateGroup || deleting || grouping.moving || groupMembers.managing;
 
   if (!config) return <div className="qb-boot" role="status">正在检查并自动恢复连接…</div>;
   return <><main className="dsb-frame" data-rail={collapsed || undefined} inert={modal ? true : undefined}>
-    {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
+    {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
     <section className="dsb-main" aria-label="聊天区域">{environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
-        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} />
+        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} members={groupRoster} onOpenMembers={openMembers} />
         : initializations[selected.id] || selected.welcomeEnabled ? <div className="qb-session-start"><BotAvatar avatar={selected.avatar} size={72} /><h2>{selected.name}</h2><WelcomeRecovery status="pending" error={initializations[selected.id]?.error || sessionError || { message: '尚未建立欢迎会话', retryable: true }} busy={sessionStarting || sessionLoading} blocked={sessionStale || !!environmentError || blockedIds.includes(selected.id) || deleting?.id === selected.id} onRecover={recoverInitialization} /></div>
         : <SessionStart bot={selected} loading={sessionLoading} starting={sessionStarting} error={sessionError} onStart={startSession} onRetry={() => setSessionRefresh(value => value + 1)} cache={sessionCache} stale={sessionStale || !!environmentError} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} />
         : <div className="qb-welcome"><img className="qb-welcome-logo" src={brandIconUrl} alt="" width={72} height={72} /><h1>QoderBot</h1><p>Just for fun</p>{config.configured && <button type="button" className="qb-primary" onClick={() => setShowCreate(true)}>创建一个 Bot</button>}</div>}
@@ -394,6 +433,8 @@ export default function App() {
   </main>
   {(!config.configured || showConfig) && <ConfigDialog key={config.revision || 'unconfigured'} configured={config.configured} onSubmit={saveConfig} onDisconnect={disconnect} onClose={() => setShowConfig(false)} onRetry={!config.configured ? () => { setConfig(null); setConfigError(null); setBootRefresh(value => value + 1); } : undefined} error={configError} busy={configBusy} />}
   {showCreate && config.configured && <CreateBotDialog key={config.revision} revision={config.revision} onCreated={created} onChecked={checkedBots} onClose={() => setShowCreate(false)} onBusinessError={businessError} />}
+  {showCreateGroup && config.configured && <CreateGroupDialog key={config.revision} revision={config.revision} bots={bots} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} onCreated={createdGroup} onChecked={checkedBots} onClose={() => setShowCreateGroup(false)} onBusinessError={businessError} />}
+  {groupMembers.managing && config.configured && <GroupMembersDialog key={`${config.revision}:${groupMembers.managing.id}`} bot={groupMembers.managing} roster={groupMembers.roster} rosterLoading={groupMembers.rosterLoading} rosterError={groupMembers.rosterError} bots={bots} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} onUpdate={groupMembers.update} onCheck={groupMembers.check} onClose={groupMembers.close} onRetryRoster={groupMembers.reload} busy={groupMembers.busy} error={groupMembers.error} unknown={groupMembers.unknown} />}
   {deleting && config.configured && <DeleteBotDialog bot={deleting} busy={deleteBusy} error={deleteError} onConfirm={deleteBot} onCheck={checkDeletion} onClose={() => setDeleting(null)} />}
   {grouping.moving && config.configured && <MoveBotDialog key={`${config.revision}:${grouping.moving.id}`} bot={grouping.moving} groups={groups} onMove={grouping.move} onCheck={grouping.check} onClose={grouping.close} busy={grouping.busy} error={grouping.error} unknown={grouping.unknown} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} />}
   </>;
