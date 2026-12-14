@@ -3,6 +3,7 @@ import { apiRequest } from './api.js';
 import { chatReducer, initialChatState } from './chat-state.js';
 import { subscribeSession } from './sse.js';
 import { releaseAttachment } from './attachments.js';
+import { mentionsForDraft } from './group-chat.js';
 
 const delay = (milliseconds, signal) => new Promise(resolve => {
   const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
@@ -107,7 +108,7 @@ export function useChatSession(session, revision, blocked = false) {
                 if (event.type === 'error' && persistentError(event.error)) context.actionError = event.error;
                 commit({ type: 'stream.event', payload });
                 if (event.type === 'session.status' && event.status === 'idle' && stateRef.current.cancelHttp) void confirmCancellation(context);
-                if (event.type === 'error' && event.error.code !== 'CACHE_ERROR') throw Object.assign(new Error(event.error.message), event.error);
+                if (event.type === 'error' && !['CACHE_ERROR', 'GROUP_NO_MEMBER_REPLY'].includes(event.error.code)) throw Object.assign(new Error(event.error.message), event.error);
               },
             });
             await readyPromise;
@@ -162,6 +163,9 @@ export function useChatSession(session, revision, blocked = false) {
     try {
       const form = new FormData();
       form.append('text', text);
+      // v17: only group chats carry mentions; picked members whose `@名` was deleted are dropped.
+      const mentions = mentionsForDraft(now.mentions, text);
+      if (mentions.length) form.append('mentions', JSON.stringify(mentions));
       for (const attachment of attachments) form.append(attachment.kind === 'image' ? 'image' : 'file', attachment.file, attachment.name);
       const response = await request(context, `${sessionPath(context)}/messages`, { method: 'POST', body: form });
       if (active(context)) {
@@ -241,5 +245,5 @@ export function useChatSession(session, revision, blocked = false) {
       }
     } catch (error) { if (active(context) && context.statusEpoch === statusEpoch) commit({ type: 'error.changed', error }); }
   };
-  return { ...state, send, cancel, loadOlder, resync, confirmWelcome: welcome => commit({ type: 'welcome.synced', welcome, confirmed: true }), setDraft: draft => commit({ type: 'draft.changed', draft }), setAttachments: attachments => commit({ type: 'attachments.changed', attachments }) };
+  return { ...state, send, cancel, loadOlder, resync, confirmWelcome: welcome => commit({ type: 'welcome.synced', welcome, confirmed: true }), setDraft: draft => commit({ type: 'draft.changed', draft }), setMentions: mentions => commit({ type: 'mentions.changed', mentions }), setAttachments: attachments => commit({ type: 'attachments.changed', attachments }) };
 }

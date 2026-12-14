@@ -1,4 +1,5 @@
 import { subscribeDesktop } from './desktop-transport.js';
+import { AVATAR_COLORS, AVATAR_SHAPES } from './avatar.js';
 
 const MAX_FRAME_SIZE = 1024 * 1024;
 const failure = (message, code = 'CLOUD_ERROR', status = 502, retryable = true) => Object.assign(new Error(message), { code, status, retryable });
@@ -64,7 +65,15 @@ function checkedEvent(value, sessionId) {
         && (image.mediaType === null || ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.mediaType))
         && (image.sizeBytes === null || Number.isSafeInteger(image.sizeBytes))
         && (image.data === null || string(image.data)));
-      if (message && string(message.id) && message.id.length && message.sessionId === sessionId && ['user', 'assistant'].includes(message.role) && string(message.text) && (message.createdAt === null || string(message.createdAt)) && imagesOk) return value;
+      // v17 speaker is authoritative attribution: null, or a strict whitelist shape. Absent
+      // (legacy fixtures/cache rows) reads as null; a malformed speaker is never rendered.
+      const speaker = message?.speaker;
+      const speakerOk = speaker === undefined || speaker === null || (speaker && typeof speaker === 'object' && !Array.isArray(speaker)
+        && (speaker.botId === null || string(speaker.botId)) && string(speaker.name)
+        && typeof speaker.archived === 'boolean'
+        && (speaker.avatar === null || (speaker.avatar && typeof speaker.avatar === 'object'
+          && AVATAR_SHAPES.includes(speaker.avatar.shape) && AVATAR_COLORS.includes(speaker.avatar.color))));
+      if (message && string(message.id) && message.id.length && message.sessionId === sessionId && ['user', 'assistant'].includes(message.role) && string(message.text) && (message.createdAt === null || string(message.createdAt)) && imagesOk && speakerOk) return value;
       break;
     }
     case 'session.status':

@@ -1,5 +1,5 @@
 export const initialChatState = {
-  messages: [], draft: '', attachments: [], status: 'idle', connection: 'loading', error: null, welcome: null,
+  messages: [], draft: '', attachments: [], mentions: [], status: 'idle', connection: 'loading', error: null, welcome: null,
   cursor: null, recoveryAnchor: null, hasAnchor: false, anchors: {}, seenIds: [], terminatedIds: [],
   nextPage: null, timelineReady: false, cache: null, submitting: false, turnPending: false,
   canceling: false, cancelHttp: false, completedSinceSend: false, statusKnown: false,
@@ -59,6 +59,7 @@ export function chatReducer(state, action) {
     case 'welcome.synced': return { ...state, welcome: mergeWelcome(state.welcome, action.welcome, action.confirmed) };
     case 'draft.changed': return { ...state, draft: action.draft };
     case 'attachments.changed': return { ...state, attachments: action.attachments };
+    case 'mentions.changed': return { ...state, mentions: action.mentions };
     case 'history.loaded': {
       const page = action.payload;
       const messages = mergeHistory(state.messages, page.items, action.first, state.cache !== null);
@@ -103,6 +104,7 @@ export function chatReducer(state, action) {
         : upsert(state.messages, action.message),
       draft: state.draft === action.draft ? '' : state.draft,
       attachments: state.draft === action.draft ? [] : state.attachments,
+      mentions: state.draft === action.draft ? [] : state.mentions,
       turnPending: !state.completedSinceSend,
     };
     case 'send.failed': return { ...state, submitting: false, turnPending: action.unknown === true, error: action.error };
@@ -135,7 +137,7 @@ export function chatReducer(state, action) {
             : { ...state.anchors, [event.messageId]: state.hasAnchor ? state.recoveryAnchor : state.cursor };
           return {
             ...next, anchors, hasAnchor: true, recoveryAnchor: Object.values(anchors)[0],
-            messages: upsert(state.messages, { id: event.messageId, sessionId: event.sessionId, role: 'assistant', text, createdAt: null, streaming: true }),
+            messages: upsert(state.messages, { id: event.messageId, sessionId: event.sessionId, role: 'assistant', text, createdAt: null, speaker: null, streaming: true }),
             turnPending: true,
           };
         }
@@ -149,7 +151,12 @@ export function chatReducer(state, action) {
           turnPending: event.status === 'idle' ? false : state.turnPending,
           completedSinceSend: event.status === 'idle' && state.turnPending ? true : state.completedSinceSend,
         };
-        case 'error': return { ...next, error: event.error, connection: event.error.code === 'CACHE_ERROR' ? state.connection : event.error.retryable ? 'reconnecting' : 'error' };
+        case 'error': {
+          // v17 GROUP_NO_MEMBER_REPLY is a per-round sanitized notice written after the idle
+          // frame while the stream stays open: it must not stop reconnection or block sending.
+          const notice = event.error.code === 'CACHE_ERROR' || event.error.code === 'GROUP_NO_MEMBER_REPLY';
+          return { ...next, error: event.error, connection: notice ? state.connection : event.error.retryable ? 'reconnecting' : 'error' };
+        }
         default: return next;
       }
     }
