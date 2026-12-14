@@ -18,6 +18,8 @@ const messages: Record<string, string> = {
   BOT_ARCHIVED: 'Bot 已归档',
   BOT_UPDATE_CONFLICT: 'Bot 已被其他客户端更新，请核对 Bot 信息',
   BOT_DESCRIPTION_INVALID: 'Bot 描述无法安全合并，请先核对云端描述',
+  GROUP_MEMBER_INVALID: '群成员无效：须为存在且未归档的普通 Bot，不能重复或嵌套群聊',
+  GROUP_NO_MEMBER_REPLY: '本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试',
   UPDATE_OUTCOME_UNKNOWN: 'Bot 信息更新结果待确认，请先核对云端信息',
   CLOUD_RATE_LIMIT: '请求过于频繁，请稍后再试',
   CLOUD_ERROR: '服务暂时不可用',

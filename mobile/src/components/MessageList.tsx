@@ -1,28 +1,86 @@
+import { useEffect, useRef } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Id, Message } from '../types';
+import { Mark } from '../ui/marks';
 import { radius, type, useTheme } from '../ui/tokens';
 import { Markdown } from './Markdown';
+
+const BOTTOM_STICK_THRESHOLD = 80;
+// F4: on device the initial history can finish measuring after the last
+// contentSize/layout event, so event-driven sticks alone settle short with no
+// later correction. One post-settle terminal stick closes that gap.
+const INITIAL_ANCHOR_DELAY_MS = 400;
 
 export interface MessageListProps {
   messages: readonly Message[];
   nextPage: Id | null;
   onLoadOlder: (nextPage: Id) => void;
+  groupBotId?: Id;
 }
-export function MessageList({ messages, nextPage, onLoadOlder }: MessageListProps) {
-  const { p } = useTheme();
-  return <FlatList data={messages} keyExtractor={message => message.id}
+export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: MessageListProps) {
+  const { dark, p } = useTheme();
+  const listRef = useRef<FlatList<Message>>(null);
+  const atBottomRef = useRef(true);
+  // Only user drag/momentum may release the stick (F3): a programmatic scrollToEnd can
+  // settle short while tall bubbles measure late, and its onScroll must not self-lock.
+  const userScrollRef = useRef(false);
+  const stickToBottom = () => {
+    if (atBottomRef.current) listRef.current?.scrollToEnd({ animated: false });
+  };
+  // Coordinator output must never reach the screen; the core already filters it,
+  // the UI keeps the same red line defensively (C023).
+  const visible = groupBotId === undefined ? messages
+    : messages.filter(message => !(message.role === 'assistant' && message.speaker && message.speaker.botId === groupBotId));
+  const hasVisible = visible.length > 0;
+  useEffect(() => {
+    if (!hasVisible) return;
+    // One-shot per data arrival (boolean dep); user drag still wins via atBottomRef (T06).
+    const timer = setTimeout(() => {
+      if (atBottomRef.current) listRef.current?.scrollToEnd({ animated: false });
+    }, INITIAL_ANCHOR_DELAY_MS);
+    return () => { clearTimeout(timer); };
+  }, [hasVisible]);
+  return <FlatList ref={listRef} data={visible} keyExtractor={message => message.id}
+    scrollEventThrottle={16}
+    onScrollBeginDrag={() => { userScrollRef.current = true; }}
+    onMomentumScrollBegin={() => { userScrollRef.current = true; }}
+    onScroll={event => {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      const nearBottom = contentOffset.y + layoutMeasurement.height >= contentSize.height - BOTTOM_STICK_THRESHOLD;
+      if (nearBottom) {
+        atBottomRef.current = true;
+        userScrollRef.current = false;
+      } else if (userScrollRef.current) {
+        atBottomRef.current = false;
+      }
+    }}
+    onContentSizeChange={stickToBottom}
+    // Keyboard padding shrinks the viewport without changing content size (F2);
+    // VirtualizedList updates visibleLength before onLayout, so the bottom offset is exact.
+    onLayout={stickToBottom}
     style={{ flex: 1, backgroundColor: p.main }} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8 }}
     ListEmptyComponent={<Text style={[type.small, { color: p.ink3, textAlign: 'center' }]}>暂无消息</Text>}
     ListHeaderComponent={nextPage !== null ? <Pressable accessibilityRole="button" accessibilityLabel="加载更早消息" onPress={() => onLoadOlder(nextPage)} style={styles.older}>
       <Text style={[type.small, { color: p.accent }]}>加载更早消息</Text></Pressable> : undefined}
-    renderItem={({ item }) => <View testID={`bubble-${item.id}`} style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant, { backgroundColor: item.role === 'user' ? p.user : p.bubble }]}>
-      {item.role === 'assistant' ? <Markdown text={item.text} />
-        : <Text selectable style={[type.bubble, { color: p.userInk }]}>{item.text}</Text>}
-      {item.streaming ? <Text style={[type.caption, { color: item.role === 'user' ? p.userInk : p.ink2 }]}>生成中</Text> : null}
+    renderItem={({ item }) => <View style={styles.item}>
+      {item.role === 'assistant' && item.speaker ? (
+        <View testID={`speaker-${item.id}`} style={styles.speaker}>
+          <Mark look={item.speaker.avatar} dark={dark} size={18} />
+          <Text numberOfLines={1} style={[type.caption, { color: p.ink2, flexShrink: 1 }]}>{item.speaker.name}</Text>
+          {item.speaker.archived ? <Text style={[type.caption, { color: p.ink3 }]}>已归档</Text> : null}
+        </View>
+      ) : null}
+      <View testID={`bubble-${item.id}`} style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant, { backgroundColor: item.role === 'user' ? p.user : p.bubble }]}>
+        {item.role === 'assistant' ? <Markdown text={item.text} />
+          : <Text selectable style={[type.bubble, { color: p.userInk }]}>{item.text}</Text>}
+        {item.streaming ? <Text style={[type.caption, { color: item.role === 'user' ? p.userInk : p.ink2 }]}>生成中</Text> : null}
+      </View>
     </View>} />;
 }
 const styles = StyleSheet.create({
-  bubble: { borderRadius: radius.bubble, paddingHorizontal: 14, paddingVertical: 9, marginVertical: 2, maxWidth: '92%' },
+  item: { marginVertical: 2 },
+  speaker: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4, paddingBottom: 2, maxWidth: '92%' },
+  bubble: { borderRadius: radius.bubble, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '92%' },
   user: { alignSelf: 'flex-end' },
   assistant: { alignSelf: 'flex-start' },
   older: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },

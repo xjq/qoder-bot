@@ -8,6 +8,7 @@ import type { Bot, BotGroup, CacheInfo, ErrorPayload } from '../business/types';
 import { BotMark } from '../ui/marks';
 import { radius, type, useTheme } from '../ui/tokens';
 import { CreateBotScreen, type CreateBotInput } from './CreateBotScreen';
+import { CreateGroupScreen, type CreateGroupInput } from './CreateGroupScreen';
 import { Dialog } from '../components/Dialog';
 import { PromptDialog } from '../components/PromptDialog';
 
@@ -52,6 +53,9 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   const [showCreate, setShowCreate] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [showCreateGroup, setShowCreateGroup] = useState(false);
+  const [createGroupBusy, setCreateGroupBusy] = useState(false);
+  const [createGroupError, setCreateGroupError] = useState<string | null>(null);
   const epoch = useRef(0);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
@@ -96,6 +100,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
     setPending({});
     setMenuBot(null); setRenameTarget(null); setMoveTarget(null); setArchiveTarget(null);
     setShowCreate(false); setCreateError(null); setNotice(null);
+    setShowCreateGroup(false); setCreateGroupError(null);
   }, [revision]);
 
   const updateBot = (bot: Bot) => setBots(before => before.map(item => item.id === bot.id ? bot : item));
@@ -142,6 +147,23 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
       setCreateError(toUiError(error).message);
     } finally {
       setCreateBusy(false);
+    }
+  };
+
+  const createGroup = async (input: CreateGroupInput) => {
+    if (createGroupBusy) return;
+    setCreateGroupBusy(true);
+    setCreateGroupError(null);
+    try {
+      const result = await owner.createGroupBot(input.name, input.avatar, input.members, owner.newOperationId());
+      setShowCreateGroup(false);
+      setBots(before => [result.data.bot, ...before.filter(bot => bot.id !== result.data.bot.id)]);
+      if (result.cacheWarning) setNotice('群聊已创建，本地缓存写入失败，请刷新同步');
+      onOpenChat(result.data.bot);
+    } catch (error) {
+      setCreateGroupError(toUiError(error).message);
+    } finally {
+      setCreateGroupBusy(false);
     }
   };
 
@@ -280,10 +302,16 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           <Text style={[type.small, { color: p.danger }]}>{listError.message}（点按重试）</Text>
         </Pressable>
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="创建 Bot" onPress={() => { setCreateError(null); setShowCreate(true); }}
-        style={[styles.create, { backgroundColor: p.card, borderColor: p.line2 }]}>
-        <Text style={[type.rowName, { color: p.accent }]}>＋ 创建 Bot</Text>
-      </Pressable>
+      <View style={styles.createRow}>
+        <Pressable accessibilityRole="button" accessibilityLabel="创建 Bot" onPress={() => { setCreateError(null); setShowCreate(true); }}
+          style={[styles.create, { backgroundColor: p.card, borderColor: p.line2 }]}>
+          <Text style={[type.rowName, { color: p.accent }]}>＋ 创建 Bot</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="新建群聊" onPress={() => { setCreateGroupError(null); setShowCreateGroup(true); }}
+          style={[styles.create, { backgroundColor: p.card, borderColor: p.line2 }]}>
+          <Text style={[type.rowName, { color: p.accent }]}>＋ 新建群聊</Text>
+        </Pressable>
+      </View>
     </View>
   );
 
@@ -291,6 +319,10 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
     <View style={{ flex: 1, backgroundColor: p.sidebar }}>
       {showCreate ? (
         <CreateBotScreen canCreate busy={createBusy} error={createError} onClose={() => setShowCreate(false)} onCreate={create} />
+      ) : showCreateGroup ? (
+        <CreateGroupScreen busy={createGroupBusy} error={createGroupError} onClose={() => setShowCreateGroup(false)} onCreate={createGroup}
+          candidates={bots.filter(bot => bot.kind !== 'group')} hasMore={nextPage !== null} loadingMore={loading}
+          onLoadMore={() => { if (nextPage) void load(nextPage, true); }} />
       ) : (
         <SectionList
           sections={sections}
@@ -309,7 +341,14 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
                   onPress={() => openBot(item)} onLongPress={() => setMenuBot(item)} style={styles.select}>
                   <BotMark bot={item} dark={dark} size={42} />
                   <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={[type.rowName, { color: p.ink }]}>{item.name}</Text>
+                    <View style={styles.nameRow}>
+                      <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flexShrink: 1 }]}>{item.name}</Text>
+                      {item.kind === 'group' ? (
+                        <Text style={[type.caption, { color: p.tagInk, backgroundColor: p.tagBg, paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden' }]}>
+                          群聊{item.members ? ` · ${item.members.length} 成员` : ''}
+                        </Text>
+                      ) : null}
+                    </View>
                     {blocked ? <Text style={[type.caption, { color: p.ink2 }]}>结果待确认，点击管理并核对</Text>
                       : <Text numberOfLines={1} style={[type.caption, { color: p.ink3 }]}>{previews[item.id] || '云端对话'}</Text>}
                   </View>
@@ -412,7 +451,9 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerActions: { flexDirection: 'row', gap: 4 },
   headerButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  create: { minHeight: 48, borderRadius: radius.row, borderWidth: 0.5, alignItems: 'center', justifyContent: 'center' },
+  create: { flex: 1, minHeight: 48, borderRadius: radius.row, borderWidth: 0.5, alignItems: 'center', justifyContent: 'center' },
+  createRow: { flexDirection: 'row', gap: 8 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   row: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.row, marginHorizontal: 8, marginVertical: 2 },
   select: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8 },
   more: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
