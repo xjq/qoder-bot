@@ -33,8 +33,10 @@ function WelcomeRecovery({ status, error, busy, blocked, onRecover }) {
   </div>;
 }
 
-function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked, initializationError, recovering, onRecover, onWelcome, members, onOpenMembers }) {
-  const chat = useChatSession(session, revision, blocked);
+function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked, initializationError, recovering, onRecover, onWelcome, onRotated, restoreDraft, onRestoreDone, members, onOpenMembers }) {
+  const chat = useChatSession(session, revision, blocked, {
+    onRotated: newSessionId => onRotated?.(newSessionId, chat.draft), restoreDraft, onRestoreDone,
+  });
   const busy = chat.submitting || chat.turnPending || chat.status === 'running';
   const welcome = chat.welcome || session.welcome;
   const welcomeBlocked = ['pending', 'unknown'].includes(welcome?.status);
@@ -94,6 +96,13 @@ export default function App() {
   const [sessionStale, setSessionStale] = useState(false);
   const [sessionCache, setSessionCache] = useState(null);
   const [sessionRefresh, setSessionRefresh] = useState(0);
+  // C025: the draft survives the rotation remount; the ref is consumed once by the new ChatView.
+  const rotatedDraftRef = useRef(null);
+  const sessionRotated = useCallback((newSessionId, draft) => {
+    rotatedDraftRef.current = draft ?? '';
+    setSessionRefresh(value => value + 1);
+  }, []);
+  const restoreDone = useCallback(() => { rotatedDraftRef.current = null; }, []);
   const sessionEpoch = useRef(0);
   const sessionController = useRef(null);
   const sessionGuard = useRef(false);
@@ -416,7 +425,7 @@ export default function App() {
     {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
     <section className="dsb-main" aria-label="聊天区域">{environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
-        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} members={groupRoster} onOpenMembers={openMembers} />
+        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} members={groupRoster} onOpenMembers={openMembers} />
         : initializations[selected.id] || selected.welcomeEnabled ? <div className="qb-session-start"><BotAvatar avatar={selected.avatar} size={72} /><h2>{selected.name}</h2><WelcomeRecovery status="pending" error={initializations[selected.id]?.error || sessionError || { message: '尚未建立欢迎会话', retryable: true }} busy={sessionStarting || sessionLoading} blocked={sessionStale || !!environmentError || blockedIds.includes(selected.id) || deleting?.id === selected.id} onRecover={recoverInitialization} /></div>
         : <SessionStart bot={selected} loading={sessionLoading} starting={sessionStarting} error={sessionError} onStart={startSession} onRetry={() => setSessionRefresh(value => value + 1)} cache={sessionCache} stale={sessionStale || !!environmentError} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} />
         : <div className="qb-welcome"><img className="qb-welcome-logo" src={brandIconUrl} alt="" width={72} height={72} /><h1>QoderBot</h1><p>Just for fun</p>{config.configured && <button type="button" className="qb-primary" onClick={() => setShowCreate(true)}>创建一个 Bot</button>}</div>}

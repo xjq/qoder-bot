@@ -15,7 +15,7 @@ import { createRoutinesRouter } from './routes/routines.mjs';
 import { createSkillsRouter } from './routes/skills.mjs';
 import { createSessionsRouter } from './routes/sessions.mjs';
 
-export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins,
+export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotationTiming,
   cacheDir = process.env.QODERBOT_CACHE_DIR ?? join(homedir(), '.qoderbot', 'cache', 'pats') } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -26,8 +26,9 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins,
     openCache: pat => openPatCache({ cacheDir, pat }),
     clientFor: (pat, signal, timeoutMs = 30000) => createQcaClient({ fetchImpl, baseUrl, pat, signal, timeoutMs }),
     randomUUID, hashPrompt: text => createHash('sha256').update(text).digest('hex'),
+    rotationTiming,
   });
-  const { configStore, botService, sessionService, routineService, skillService } = runtime;
+  const { configStore, botService, sessionService, routineService, skillService, rotationService } = runtime;
   app.use((req, res, next) => {
     if (['POST', 'DELETE'].includes(req.method) && req.path.toLowerCase().replace(/\/$/, '') === '/api/config') {
       const candidate = runtime.beginConfiguration(req.method);
@@ -55,7 +56,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins,
   app.use('/api/bots', createBotsRouter({ business, botService, sessionService, runtime }));
   app.use('/api/bots', createRoutinesRouter({ business, runtime }));
   app.use('/api/bots', createSkillsRouter({ business, runtime }));
-  app.use('/api/sessions', createSessionsRouter({ business, botService, sessionService, routineService, skillService }));
+  app.use('/api/sessions', createSessionsRouter({ business, botService, sessionService, routineService, skillService, rotationService }));
   app.use((req, res) => res.status(404).json(errorEnvelope(new AppError('INVALID_INPUT'))));
   app.use(async (error, req, res, next) => {
     if (res.headersSent) { res.end(); return; }

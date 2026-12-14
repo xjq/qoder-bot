@@ -304,6 +304,7 @@ export function useChatSession(
   revision: string | null,
   blocked: boolean,
   onWelcome: (welcome: Welcome) => void,
+  onRotated?: (newSessionId: string) => void,
 ): ChatController {
   const [state, dispatch] = useReducer(chatReducer, initial);
   const stateRef = useRef(state);
@@ -312,6 +313,10 @@ export function useChatSession(
   blockedRef.current = blocked;
   const welcomeListener = useRef(onWelcome);
   welcomeListener.current = onWelcome;
+  const rotatedListener = useRef(onRotated);
+  rotatedListener.current = onRotated;
+  // C025: the draft survives the seamless session rotation.
+  const rotatedDraft = useRef<string | null>(null);
   const [restartToken, rerun] = useReducer((value: number) => value + 1, 0);
   const active = useStateActive();
 
@@ -323,6 +328,10 @@ export function useChatSession(
   // Draft and already loaded messages survive background/foreground restarts.
   useEffect(() => {
     dispatch({ type: 'reset', status: session?.status, welcome: session?.welcome ?? null });
+    if (rotatedDraft.current !== null) {
+      dispatch({ type: 'draft.changed', draft: rotatedDraft.current });
+      rotatedDraft.current = null;
+    }
   }, [session?.id, revision]);
 
   useEffect(() => {
@@ -347,6 +356,7 @@ export function useChatSession(
     async function run() {
       let attempt = 0;
       let cursorReset = false;
+      let rotated = false;
       // Foreground/resync revalidates history and session state before sending.
       commit({ type: 'connection.changed', connection: 'loading' });
       while (!controller.signal.aborted) {
@@ -380,6 +390,14 @@ export function useChatSession(
             onEvent(frame) {
               if (controller.signal.aborted) return false;
               const event = frame.event;
+              if (event.type === 'session.rotated' && typeof event.newSessionId === 'string' && event.newSessionId) {
+                // C025: the server ends this stream; the screen reloads the rotated session.
+                rotated = true;
+                rotatedDraft.current = stateRef.current.draft;
+                rotatedListener.current?.(event.newSessionId);
+                owner.abortSubscription();
+                return false;
+              }
               if (event.type === 'ready') {
                 commit({ type: 'connection.changed', connection: 'syncing' });
                 void owner.getSession(sessionId).then((result) => {
@@ -403,10 +421,10 @@ export function useChatSession(
             },
           });
           if (readyError) throw readyError;
-          if (controller.signal.aborted) return;
+          if (rotated || controller.signal.aborted) return;
           commit({ type: 'connection.changed', connection: 'reconnecting' });
         } catch (error) {
-          if (controller.signal.aborted) return;
+          if (rotated || controller.signal.aborted) return;
           const ui = toUiError(readyError ?? error);
           if (!cursorReset && ['INVALID_INPUT', 'SESSION_NOT_FOUND'].includes(ui.code) && stateRef.current.cursor) {
             cursorReset = true;

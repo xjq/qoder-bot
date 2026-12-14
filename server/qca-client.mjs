@@ -13,6 +13,7 @@ const unknownCode = (operation) => ({
   archiveDeployment: 'DELETE_OUTCOME_UNKNOWN', createSkill: 'SKILL_CREATE_OUTCOME_UNKNOWN',
   createGroupAgent: 'CREATE_OUTCOME_UNKNOWN', updateAgentMultiagent: 'UPDATE_OUTCOME_UNKNOWN',
   createMemoryStore: 'MEMORY_STORE_CREATE_UNKNOWN',
+  createDream: 'DREAM_CREATE_OUTCOME_UNKNOWN', archiveSession: 'SESSION_ARCHIVE_OUTCOME_UNKNOWN',
 })[operation];
 
 function segment(value) {
@@ -40,12 +41,13 @@ function httpError(response, operation, resource) {
   }
   if (status === 404) return new AppError(resource === 'agent' ? 'BOT_NOT_FOUND'
     : resource === 'session' ? 'SESSION_NOT_FOUND' : resource === 'deployment' ? 'ROUTINE_NOT_FOUND'
-      : resource === 'file' || resource === 'skill' || resource === 'memory_store' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
+      : resource === 'file' || resource === 'skill' || resource === 'memory_store' || resource === 'dream' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
   if (status === 429) return new AppError('CLOUD_RATE_LIMIT', { retryAfter: response.headers?.get('retry-after') });
   if (status === 400) return new AppError('INVALID_INPUT');
   // A skill package over the upstream size limit is a definite rejection, not an unknown outcome.
   if (status === 413 && operation === 'createSkill') return new AppError('INVALID_INPUT');
   if (status === 409) return new AppError(operation === 'sendMessage' ? 'SESSION_BUSY'
+    : operation === 'createDream' ? 'DREAM_BUSY'
     : operation === 'updateAgent' || operation === 'updateAgentMultiagent' ? 'BOT_UPDATE_CONFLICT'
       : operation === 'archiveAgent' ? 'BOT_BUSY'
         : ['updateDeployment', 'pauseDeployment', 'unpauseDeployment'].includes(operation) ? 'UPDATE_OUTCOME_UNKNOWN'
@@ -200,6 +202,12 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     getMemoryStore: async (id) => request('/memory_stores/' + segment(id), { resource: 'memory_store' }),
     updateAgentMetadata: async (id, metadata, version) => request('/agents/' + segment(id),
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { metadata, version } }),
+    // C025: Dreams require exactly one memory_store input; workspace-level mutex surfaces as 409.
+    createDream: (input) => request('/dreams', { operation: 'createDream', resource: 'dream', method: 'POST', input }),
+    getDream: async (id) => request('/dreams/' + segment(id), { resource: 'dream' }),
+    listDreams: async (page) => request('/dreams' + pagination(page), { resource: 'dream' }),
+    archiveSession: async (id) => request('/sessions/' + segment(id) + '/archive',
+      { operation: 'archiveSession', resource: 'session', method: 'POST' }),
     openStream: async (sessionId, cursor) => request('/sessions/' + segment(sessionId) + '/events/stream?'
       + new URLSearchParams({ 'event_deltas[]': 'agent.message' }),
       { resource: 'session', stream: true, cursor }),

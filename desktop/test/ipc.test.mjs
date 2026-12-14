@@ -673,3 +673,23 @@ test('configuration revision changes do not abort in-flight update requests', as
   assert.equal(result.ok, true);
   assert.equal(result.data.state, 'up-to-date');
 });
+
+test('session.rotated frames pass the strict whitelist; malformed rotations are rejected', async t => {
+  const f = await setup(t); const subscriptionId = randomUUID();
+  await f.subscribe({ sessionId: 'session-one' }, { subscriptionId }); await pause();
+  const s = f.subscriptions[0];
+  const frame = { event: { type: 'session.rotated', sessionId: 'session-one', botId: 'agent_demo', newSessionId: 'sess_new' }, frameId: null };
+  const pending = s.onEvent(frame); await pause();
+  const output = f.window.webContents.sent.at(-1).payload;
+  assert.equal(output.kind, 'frame'); assert.deepEqual(output.frame, frame);
+  assert.equal((await f.invoke('acknowledge', { subscriptionId, sequence: output.sequence })).ok, true);
+  await pending;
+  const badFrames = [
+    { event: { type: 'session.rotated', sessionId: 'session-one', botId: 'agent_demo' }, frameId: null },
+    { event: { type: 'session.rotated', sessionId: 'session-one', botId: 'agent_demo', newSessionId: 'session-one' }, frameId: null },
+    { event: { type: 'session.rotated', sessionId: 'session-one', botId: 'agent_demo', newSessionId: 'sess_new', extra: 'x' }, frameId: null },
+    { event: { type: 'session.rotated', sessionId: 'session-one', botId: '', newSessionId: 'sess_new' }, frameId: null },
+  ];
+  for (const bad of badFrames) await assert.rejects(s.onEvent(bad));
+  s.resolve();
+});

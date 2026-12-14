@@ -122,6 +122,7 @@ function normalizedFrame(value, sessionId) {
     'message.delta': ['type', 'sessionId', 'messageId', 'text'],
     'message.complete': ['type', 'sessionId', 'message'],
     'session.status': ['type', 'sessionId', 'status', 'archived'],
+    'session.rotated': ['type', 'sessionId', 'botId', 'newSessionId'],
     'routine.result': ['type', 'sessionId', 'eventId', 'status', 'routine', 'error'],
     'skill.result': ['type', 'sessionId', 'eventId', 'status', 'skill', 'error'],
     error: ['type', 'sessionId', 'error'],
@@ -158,6 +159,11 @@ function normalizedFrame(value, sessionId) {
     }
   }
   if (event.type === 'session.status' && (!['idle', 'running', 'canceling', 'unavailable'].includes(event.status) || typeof event.archived !== 'boolean')) invalid();
+  if (event.type === 'session.rotated') {
+    text(event.botId); id(event.botId);
+    text(event.newSessionId); cursor(event.newSessionId);
+    if (event.newSessionId === sessionId) invalid();
+  }
   if (event.type === 'routine.result') {
     text(event.eventId); cursor(event.eventId);
     if (!['created', 'failed', 'unknown'].includes(event.status)) invalid();

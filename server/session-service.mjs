@@ -23,6 +23,11 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     return sessions.get(key);
   };
   const isCanceling = (context, id) => controlFor(context, id).cancel !== null;
+  // C025: internal rotation guard — any in-flight send or cancel defers session rotation.
+  const isSessionBusy = (context, id) => {
+    const control = controlFor(context, id);
+    return Boolean(control.sending) || control.cancel !== null;
+  };
   // C023: read-only thread roster → authoritative speaker context for group history/timeline.
   const groupProjection = async (context, sessionId, groupBotId) => {
     const raw = await collectPages(page => context.client.listSessionThreads(sessionId, page), context);
@@ -459,6 +464,6 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     return result;
   };
   return { findSession, startSession, getHistory, getTimeline, getSessionState, sendMessage, cancelSession,
-    beginStatusObservation, observeSessionStatus, isCanceling,
+    beginStatusObservation, observeSessionStatus, isCanceling, isSessionBusy,
     shutdown() { for (const control of sessions.values()) control.cancel?.release?.(); sessions.clear(); starts.clear(); uncertainStarts.clear(); } };
 }

@@ -105,4 +105,26 @@ describe('本地 SSE 解析', () => {
     await pending;
     expect(cancel).toHaveBeenCalledOnce();
   });
+  it('契约v18的session.rotated帧通过校验且不携带恢复游标', async () => {
+    const rotated = { type: 'session.rotated', sessionId: 's', botId: 'agent_demo', newSessionId: 'sess_new' };
+    vi.stubGlobal('fetch', async () => new Response(`event: qoderbot\ndata: ${JSON.stringify(rotated)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
+    const events = [];
+    await subscribeSession('s', { revision: 'r', onEvent: value => events.push(value) });
+    expect(events).toEqual([{ event: rotated, frameId: '' }]);
+  });
+  it('拒绝非法session.rotated帧：缺失字段、同会话或带SSE id', async () => {
+    const bad = [
+      { type: 'session.rotated', sessionId: 's', botId: 'agent_demo' },
+      { type: 'session.rotated', sessionId: 's', botId: 'agent_demo', newSessionId: 's' },
+      { type: 'session.rotated', sessionId: 's', botId: '', newSessionId: 'sess_new' },
+    ];
+    for (const value of bad) {
+      vi.stubGlobal('fetch', async () => new Response(`event: qoderbot\ndata: ${JSON.stringify(value)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
+      await expect(subscribeSession('s', { revision: 'r', onEvent: vi.fn() })).rejects.toMatchObject({ code: 'CLOUD_ERROR' });
+    }
+    vi.stubGlobal('fetch', async () => new Response(`id: evt_x\nevent: qoderbot\ndata: ${JSON.stringify({ type: 'session.rotated', sessionId: 's', botId: 'agent_demo', newSessionId: 'sess_new' })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }));
+    const events = [];
+    await subscribeSession('s', { revision: 'r', onEvent: value => events.push(value) });
+    expect(events).toEqual([{ event: { type: 'session.rotated', sessionId: 's', botId: 'agent_demo', newSessionId: 'sess_new' }, frameId: '' }]);
+  });
 });
