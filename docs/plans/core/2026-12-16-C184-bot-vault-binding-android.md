@@ -4,7 +4,7 @@
 编号：C184
 类别：core
 目标端：Android 移动端（Expo React Native + App 内共享业务层直连 QCA）
-状态：已发布 Issue（#95，Backlog + blocked，待前置 #91 解锁）
+状态：已发布 Issue（#95，前置 #91 已合入（PR #97）并自动解锁，待架构设计）
 Issue：[#95](https://github.com/xjq/qoder-bot/issues/95)
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31
@@ -23,7 +23,7 @@ Issue：[#95](https://github.com/xjq/qoder-bot/issues/95)
     - 明确展示「仅对新建会话生效」提示，处理 OCC 冲突（保留勾选草稿）、未知结果只读核对与失效 `vaultId` 解绑。
   - **独立 fixture 与自动化验证**：补充移动组件测试、业务层独立 fixture 测试与 TypeScript 类型检查。
 - **本次不做**：
-  - 不在 `mobile/` 复制 `server/` 共享纯核心逻辑（归 [C028](2026-12-16-C028-bot-vault-binding-core.md)）。
+  - 不在 `mobile/` 复制 `server/` 共享纯核心逻辑（归 [C028](../../features/2026-12-16-C028-bot-vault-binding-core.md)）。
   - 不提供新建/删除 Vault、录入 secret 或 OAuth 授权入口；不提供 MCP server 绑定；不修改创建 Bot 弹窗。
   - 不替代 iOS 原生构建与验收（归 [C185](2026-12-16-C185-bot-vault-binding-ios.md)）；不涉及 Android 发布签名流水线改造。
 
@@ -34,7 +34,7 @@ Issue：[#95](https://github.com/xjq/qoder-bot/issues/95)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C028 Bot 绑定 QCA Vault 共享核心](2026-12-16-C028-bot-vault-binding-core.md) 合入。
+- **强依赖**：[C028 Bot 绑定 QCA Vault 共享核心](../../features/2026-12-16-C028-bot-vault-binding-core.md) 已合入 master（PR #97，merge `999a56f`）。
 - **既有交互与触控兼容**：打开/关闭或保存 Vault 绑定不得重建当前聊天 Session、清空草稿或打断 SSE；适配 Android 窄屏、系统返回键与长列表滚动。
 
 ## 独立验证

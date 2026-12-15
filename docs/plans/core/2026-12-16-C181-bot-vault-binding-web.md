@@ -4,7 +4,7 @@
 编号：C181
 类别：core
 目标端：Web（服务器版浏览器界面；同时作为桌面壳复用的前端源码，但桌面验收归 C182/C183）
-状态：已发布 Issue（#92，Backlog + blocked，待前置 #91 解锁）
+状态：已发布 Issue（#92，前置 #91 已合入（PR #97）并自动解锁，待架构设计）
 Issue：[#92](https://github.com/xjq/qoder-bot/issues/92)
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31
@@ -24,7 +24,7 @@ Issue：[#92](https://github.com/xjq/qoder-bot/issues/92)
     - 已绑定但不在当前列表中的失效 `vaultId` 如实标记为未知/已移除并允许用户主动解绑。
   - **独立 HTTP fixture 与回归**：在 `web/src/mocks/` 补充 Vault 列表与绑定更新独立 fixture，补齐 Web 单测与 mock 边界校验。
 - **本次不做**：
-  - 不在 Web 端复制共享核心逻辑（归 [C028](2026-12-16-C028-bot-vault-binding-core.md)）或直连 QCA API。
+  - 不在 Web 端复制共享核心逻辑（归 [C028](../../features/2026-12-16-C028-bot-vault-binding-core.md)）或直连 QCA API。
   - 不提供新建/删除 Vault、录入 token/secret 或 OAuth 授权入口；不提供 MCP server 选择或配置（留待后续 MCP 候选）。
   - 不修改创建 Bot 弹窗（维持仅名字与可选头像）；不自动新建或打断当前聊天 Session。
   - 不替代 Windows/macOS 桌面真实窗口验收（归 [C182](2026-12-16-C182-bot-vault-binding-windows.md)、[C183](2026-12-16-C183-bot-vault-binding-macos.md)）或移动端原生实现（归 [C184](2026-12-16-C184-bot-vault-binding-android.md)、[C185](2026-12-16-C185-bot-vault-binding-ios.md)）。
@@ -36,7 +36,7 @@ Issue：[#92](https://github.com/xjq/qoder-bot/issues/92)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C028 Bot 绑定 QCA Vault 共享核心](2026-12-16-C028-bot-vault-binding-core.md) 完成共享核心与 BFF 契约。
+- **强依赖**：[C028 Bot 绑定 QCA Vault 共享核心](../../features/2026-12-16-C028-bot-vault-binding-core.md) 已合入 master（PR #97，merge `999a56f`），共享核心与 BFF 契约 v19 已就绪。
 - **既有交互保护**：打开/关闭 Vault 弹窗或保存绑定不得重建当前 Session、清除草稿、打断运行中的 SSE 流或破坏 Bot 重命名/分组/归档交互；切 PAT 或切 Bot 时立即丢弃旧弹窗请求与迟到回执。
 - **安全渲染**：Vault 名称与 `mcp_server_url` 必须按纯文本安全渲染，禁止 HTML/脚本注入，DOM 与控制台日志不得出现任何凭据原文。
 

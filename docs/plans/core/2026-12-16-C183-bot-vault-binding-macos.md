@@ -4,7 +4,7 @@
 编号：C183
 类别：core
 目标端：macOS 桌面端（Electron 受限 IPC + 受信任业务层）
-状态：已发布 Issue（#94，Backlog + blocked，待前置 #91/#92/#93 解锁）
+状态：已发布 Issue（#94，Backlog + blocked，前置 #91 已合入（PR #97），待前置 #92/#93 解锁）
 Issue：[#94](https://github.com/xjq/qoder-bot/issues/94)
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31
@@ -19,7 +19,7 @@ Issue：[#94](https://github.com/xjq/qoder-bot/issues/94)
   - **macOS 桌面运行时验证**：确认 macOS 打包与本地启动正确加载 C028 共享核心、受限 IPC 白名单与 C181 Web 表现层，不依赖外部服务器版 BFF。
   - **macOS 真实桌面窗口验收**：在 macOS 真机 Electron 窗口中操作打开 Bot Vault 管理、查看列表、勾选/解绑保存、验证生效边界提示、键盘快捷键（Cmd/Esc 等）与原生菜单兼容、当前聊天不重建及重启恢复；检查主进程/渲染进程日志无异常，本地截图留证。
 - **本次不做**：
-  - 不重复实现共享核心（归 [C028](2026-12-16-C028-bot-vault-binding-core.md)）或另起桌面专用 UI（复用 [C181](2026-12-16-C181-bot-vault-binding-web.md)）。
+  - 不重复实现共享核心（归 [C028](../../features/2026-12-16-C028-bot-vault-binding-core.md)）或另起桌面专用 UI（复用 [C181](2026-12-16-C181-bot-vault-binding-web.md)）。
   - 不替代 Windows 桌面验收（归 [C182](2026-12-16-C182-bot-vault-binding-windows.md)）或 macOS 正式签名/公证发布流程（归 [D301](../deployment/2026-12-05-D301-macos-build.md)–[D303](../deployment/2026-12-05-D303-macos-native-smoke.md)）。
 
 ## 现状交叉核验
@@ -29,7 +29,7 @@ Issue：[#94](https://github.com/xjq/qoder-bot/issues/94)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C028](2026-12-16-C028-bot-vault-binding-core.md)、[C181](2026-12-16-C181-bot-vault-binding-web.md) 及桌面 IPC 联调（[C182](2026-12-16-C182-bot-vault-binding-windows.md)）合入。
+- **强依赖**：[C028](../../features/2026-12-16-C028-bot-vault-binding-core.md) 已合入 master（PR #97，merge `999a56f`）；仍待 [C181](2026-12-16-C181-bot-vault-binding-web.md) 及桌面 IPC 联调（[C182](2026-12-16-C182-bot-vault-binding-windows.md)）合入。
 - **环境前置**：需具备 macOS 真机环境运行 Electron 窗口；缺环境时如实标注未验证，不得以单元测试或 Windows 截图替代。
 
 ## 独立验证

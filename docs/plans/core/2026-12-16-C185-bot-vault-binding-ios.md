@@ -4,7 +4,7 @@
 编号：C185
 类别：core
 目标端：iOS 移动端（Expo React Native + App 内共享业务层直连 QCA）
-状态：已发布 Issue（#96，Backlog + blocked，待前置 #91/#95 解锁）
+状态：已发布 Issue（#96，Backlog + blocked，前置 #91 已合入（PR #97），待前置 #95 解锁）
 Issue：[#96](https://github.com/xjq/qoder-bot/issues/96)
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31
@@ -19,7 +19,7 @@ Issue：[#96](https://github.com/xjq/qoder-bot/issues/96)
   - **iOS 原生兼容与交互核对**：验证 Vault 管理页面/抽屉在 iOS 安全区（SafeArea）、手势返回、触控反馈与长列表滚动下的展示与交互一致，不依赖服务器版 BFF。
   - **iOS 真机或模拟器验收**：在 iOS 真机或模拟器完整走通打开 Bot Vault 管理、加载列表与脱敏摘要、勾选/解绑保存、确认当前聊天零重建、处理冲突/未知核对及切 PAT/重启恢复，本地截图留证。
 - **本次不做**：
-  - 不重复实现共享核心（归 [C028](2026-12-16-C028-bot-vault-binding-core.md)）或另写一套独立移动端 UI（复用 [C184](2026-12-16-C184-bot-vault-binding-android.md)）。
+  - 不重复实现共享核心（归 [C028](../../features/2026-12-16-C028-bot-vault-binding-core.md)）或另写一套独立移动端 UI（复用 [C184](2026-12-16-C184-bot-vault-binding-android.md)）。
   - 不替代 iOS 签名/分发流水线（归 [D501](../deployment/2026-12-05-D501-ios-build.md)–[D503](../deployment/2026-12-05-D503-ios-native-chat.md)）或 Android 验收。
 
 ## 现状交叉核验
@@ -28,7 +28,7 @@ Issue：[#96](https://github.com/xjq/qoder-bot/issues/96)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C028 Bot 绑定 QCA Vault 共享核心](2026-12-16-C028-bot-vault-binding-core.md) 与 [C184 Android/共享移动 UI](2026-12-16-C184-bot-vault-binding-android.md) 合入。
+- **强依赖**：[C028 Bot 绑定 QCA Vault 共享核心](../../features/2026-12-16-C028-bot-vault-binding-core.md) 已合入 master（PR #97，merge `999a56f`）；仍待 [C184 Android/共享移动 UI](2026-12-16-C184-bot-vault-binding-android.md) 合入。
 - **环境前置**：需具备 macOS + Xcode / iOS 真机或模拟器环境；缺环境时如实标注未验证，不得以 Jest 或 Android 截图替代。
 
 ## 独立验证

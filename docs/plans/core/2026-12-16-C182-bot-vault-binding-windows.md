@@ -4,7 +4,7 @@
 编号：C182
 类别：core
 目标端：Windows 桌面端（Electron 受限 IPC + 受信任业务层）
-状态：已发布 Issue（#93，Backlog + blocked，待前置 #91/#92 解锁）
+状态：已发布 Issue（#93，Backlog + blocked，前置 #91 已合入（PR #97），待前置 #92 解锁）
 Issue：[#93](https://github.com/xjq/qoder-bot/issues/93)
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31
@@ -20,7 +20,7 @@ Issue：[#93](https://github.com/xjq/qoder-bot/issues/93)
   - **桌面打包与运行时回归**：确保 `desktop` 构建将 Vault 核心模块与 Web 产物正确打入独立运行时，不依赖外部服务器版 BFF。
   - **Windows 桌面单测与真实窗口验收**：在 Windows 真实 Electron 窗口中操作打开 Bot Vault 管理、查看列表、勾选绑定/解绑、验证冲突/核对与当前聊天不重建，检查主进程/渲染进程日志无异常与无敏感键泄漏，截图本地留证。
 - **本次不做**：
-  - 不重复实现共享核心逻辑（归 [C028](2026-12-16-C028-bot-vault-binding-core.md)）或另起一套桌面专用 UI（复用 [C181](2026-12-16-C181-bot-vault-binding-web.md)）。
+  - 不重复实现共享核心逻辑（归 [C028](../../features/2026-12-16-C028-bot-vault-binding-core.md)）或另起一套桌面专用 UI（复用 [C181](2026-12-16-C181-bot-vault-binding-web.md)）。
   - 不替代 macOS 桌面验收（归 [C183](2026-12-16-C183-bot-vault-binding-macos.md)）或移动端验收（归 [C184](2026-12-16-C184-bot-vault-binding-android.md)、[C185](2026-12-16-C185-bot-vault-binding-ios.md)）；不涉及 Windows 安装包签名或自动更新改造。
 
 ## 现状交叉核验
@@ -30,7 +30,7 @@ Issue：[#93](https://github.com/xjq/qoder-bot/issues/93)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C028 Bot 绑定 QCA Vault 共享核心](2026-12-16-C028-bot-vault-binding-core.md) 与 [C181 Web 端 Bot Vault 管理](2026-12-16-C181-bot-vault-binding-web.md) 合入。
+- **强依赖**：[C028 Bot 绑定 QCA Vault 共享核心](../../features/2026-12-16-C028-bot-vault-binding-core.md) 已合入 master（PR #97，merge `999a56f`）；仍待 [C181 Web 端 Bot Vault 管理](2026-12-16-C181-bot-vault-binding-web.md) 合入。
 - **安全边界**：Vault IPC 通道严禁放宽 `PRIVATE_KEYS` 防护，严禁透传上游 `token`/`access_token`/`rawResponse`/`description`/PAT 等敏感键；跨 PAT 切换与窗口关闭时必须正确中止在途请求。
 
 ## 独立验证
