@@ -27,7 +27,10 @@ concurrency:
 jobs:
   package:
     name: Build iOS simulator .app (unsigned)
-    runs-on: macos-latest
+    # TEMPORARY evidence override (reverted to macos-latest before merge):
+    # hosted macOS arm64 pool repeatedly cancelled queued jobs on capacity
+    # ("job was not acquired by Runner of type hosted"); use the x64 pool.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
