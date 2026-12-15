@@ -160,3 +160,9 @@ textarea { caret-color: var(--bt-accent); }
 .qb-member-choice[data-archived] { cursor: default; color: var(--bt-ink-3); }
 .qb-member-choice input { flex: none; width: 15px; height: 15px; accent-color: var(--bt-accent); }
 .qb-member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* C181: vault rows reuse the member-choice layout; summaries render as plain text only. */
+.qb-vault-item { display: flex; flex-direction: column; gap: 4px; }
+.qb-vault-id { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bt-ink-3); font-size: 12px; }
+.qb-vault-summary-toggle { align-self: flex-start; }
+.qb-vault-summary { display: flex; flex-direction: column; gap: 4px; padding: 2px 6px 4px 29px; }
+.qb-vault-entry { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 12px; color: var(--bt-ink-2); overflow-wrap: anywhere; }

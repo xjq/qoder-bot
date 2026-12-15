@@ -104,6 +104,18 @@ export function createIdentity(identity, scenario = 'normal') {
     ]],
     [`vault_mock_${identity}_personal`, []],
   ]);
+  // C181: the multipage scenario adds a third vault whose displayName/mcpServerUrl carry
+  // HTML/script payloads for plain-text rendering assertions. Whitelisted keys only —
+  // secret fields never exist at this layer, and the default fixture stays byte-identical.
+  if (scenario === 'vault-multipage') {
+    const hostileVault = `vault_mock_${identity}_hostile`;
+    vaults.push({ id: hostileVault, displayName: '<script>alert(1)</script>保险库', createdAt: MOCK_TIME, updatedAt: MOCK_TIME });
+    vaultEntries.set(hostileVault, [
+      { id: `cred_mock_${identity}_hostile_a`, displayName: '<img src=x onerror=alert(1)>凭据', authKind: 'api_key', mcpServerUrl: 'https://mcp.example.com/<script>alert(1)</script>' },
+      { id: `cred_mock_${identity}_hostile_b`, displayName: '第二条凭据', authKind: 'oauth', mcpServerUrl: null },
+      { id: `cred_mock_${identity}_hostile_c`, displayName: '第三条凭据', authKind: 'pat', mcpServerUrl: 'https://mcp.example.com/c' },
+    ]);
+  }
   return {
     bots, sessions, history, vaults, vaultEntries,
     environment: scenario === 'no-environment' ? null : { id: `env_mock_${identity}_default`, name: 'qoder-bot-env' },

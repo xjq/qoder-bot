@@ -10,11 +10,13 @@ import { ConfigDialog } from './components/ConfigDialog.jsx';
 import { CreateBotDialog } from './components/CreateBotDialog.jsx';
 import { CreateGroupDialog } from './components/CreateGroupDialog.jsx';
 import { GroupMembersDialog } from './components/GroupMembersDialog.jsx';
+import { BotVaultsDialog } from './components/BotVaultsDialog.jsx';
 import { DeleteBotDialog } from './components/DeleteBotDialog.jsx';
 import { MoveBotDialog } from './components/MoveBotDialog.jsx';
 import { useBotGroups } from './useBotGroups.js';
 import { useBotRename } from './useBotRename.js';
 import { useGroupMembers } from './useGroupMembers.js';
+import { useBotVaults } from './useBotVaults.js';
 import { SessionStart } from './components/SessionStart.jsx';
 import { MessageList } from './components/MessageList.jsx';
 import { Composer } from './components/Composer.jsx';
@@ -411,18 +413,20 @@ export default function App() {
   const grouping = useBotGroups(config?.configured ? config.revision : null, updateBot, businessError, archivedWhileUpdating);
   const membersUpdated = useCallback((bot, cacheWarning) => { updateBot(bot, cacheWarning); setRosterRefresh(value => value + 1); }, [updateBot]);
   const groupMembers = useGroupMembers(config?.configured ? config.revision : null, membersUpdated, businessError, archivedWhileUpdating);
-  const renaming = useBotRename(config?.configured ? config.revision : null, updateBot, businessError, archivedWhileUpdating, [...blockedIds, ...grouping.movingIds, ...groupMembers.pendingIds, ...(deleting ? [deleting.id] : []), ...(deletePendingId ? [deletePendingId] : [])]);
+  const botVaults = useBotVaults(config?.configured ? config.revision : null, updateBot, businessError, archivedWhileUpdating);
+  const renaming = useBotRename(config?.configured ? config.revision : null, updateBot, businessError, archivedWhileUpdating, [...blockedIds, ...grouping.movingIds, ...groupMembers.pendingIds, ...botVaults.pendingIds, ...(deleting ? [deleting.id] : []), ...(deletePendingId ? [deletePendingId] : [])]);
   renamePendingIdsRef.current = renaming.pendingIds;
-  metadataBlockedIdsRef.current = [...blockedIds, ...grouping.movingIds, ...renaming.pendingIds, ...groupMembers.pendingIds];
+  metadataBlockedIdsRef.current = [...blockedIds, ...grouping.movingIds, ...renaming.pendingIds, ...groupMembers.pendingIds, ...botVaults.pendingIds];
   const groups = [...new Map(bots.filter(bot => bot.group).map(bot => [bot.group.id, bot.group])).values()];
   const busyChanged = useCallback((sessionId, busy) => { setActiveBusy(busy); }, []);
   const previewChanged = useCallback((botId, text) => { setSelectedPreview(text ? { botId, text } : null); }, []);
   const openMembers = bot => { if (bot?.kind === 'group' && !renamePendingIdsRef.current.includes(bot.id)) groupMembers.open(bot); };
-  const modal = !config?.configured || showConfig || showCreate || showCreateGroup || deleting || grouping.moving || groupMembers.managing;
+  const openVaults = bot => { if (bot && !renamePendingIdsRef.current.includes(bot.id)) botVaults.open(bot); };
+  const modal = !config?.configured || showConfig || showCreate || showCreateGroup || deleting || grouping.moving || groupMembers.managing || botVaults.managing;
 
   if (!config) return <div className="qb-boot" role="status">正在检查并自动恢复连接…</div>;
   return <><main className="dsb-frame" data-rail={collapsed || undefined} inert={modal ? true : undefined}>
-    {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
+    {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onOpenVaults={openVaults} vaultsIds={botVaults.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
     <section className="dsb-main" aria-label="聊天区域">{environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
         ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} members={groupRoster} onOpenMembers={openMembers} />
@@ -435,6 +439,7 @@ export default function App() {
   {showCreate && config.configured && <CreateBotDialog key={config.revision} revision={config.revision} onCreated={created} onChecked={checkedBots} onClose={() => setShowCreate(false)} onBusinessError={businessError} />}
   {showCreateGroup && config.configured && <CreateGroupDialog key={config.revision} revision={config.revision} bots={bots} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} onCreated={createdGroup} onChecked={checkedBots} onClose={() => setShowCreateGroup(false)} onBusinessError={businessError} />}
   {groupMembers.managing && config.configured && <GroupMembersDialog key={`${config.revision}:${groupMembers.managing.id}`} bot={groupMembers.managing} roster={groupMembers.roster} rosterLoading={groupMembers.rosterLoading} rosterError={groupMembers.rosterError} bots={bots} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} onUpdate={groupMembers.update} onCheck={groupMembers.check} onClose={groupMembers.close} onRetryRoster={groupMembers.reload} busy={groupMembers.busy} error={groupMembers.error} unknown={groupMembers.unknown} />}
+  {botVaults.managing && config.configured && <BotVaultsDialog key={`${config.revision}:${botVaults.managing.id}`} bot={botVaults.managing} vaultItems={botVaults.vaultItems} nextPage={botVaults.nextPage} listLoading={botVaults.listLoading} listError={botVaults.listError} entriesByVaultId={botVaults.entriesByVaultId} onLoadEntries={botVaults.loadEntries} onLoadMore={botVaults.loadMore} onReloadList={botVaults.reloadList} onUpdate={botVaults.update} onCheck={botVaults.check} onReloadBinding={botVaults.reloadBinding} bindingLoading={botVaults.bindingLoading} onClose={botVaults.close} busy={botVaults.busy} error={botVaults.error} unknown={botVaults.unknown} />}
   {deleting && config.configured && <DeleteBotDialog bot={deleting} busy={deleteBusy} error={deleteError} onConfirm={deleteBot} onCheck={checkDeletion} onClose={() => setDeleting(null)} />}
   {grouping.moving && config.configured && <MoveBotDialog key={`${config.revision}:${grouping.moving.id}`} bot={grouping.moving} groups={groups} onMove={grouping.move} onCheck={grouping.check} onClose={grouping.close} busy={grouping.busy} error={grouping.error} unknown={grouping.unknown} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} />}
   </>;

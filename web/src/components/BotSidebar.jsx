@@ -3,7 +3,7 @@ import { StackIcon, GearIcon, PlusIcon, SidebarIcon, DotsIcon, PeopleIcon } from
 import { BotAvatar } from './BotAvatar.jsx';
 import { relativeSyncTime } from '../sync-time.js';
 
-export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup, onOpenMembers, onDelete, onMove, onOpenMove, onSettings, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], membersIds = [], activeBusy = false, renaming, previews = {}, selectedPreview = null }) {
+export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup, onOpenMembers, onOpenVaults, onDelete, onMove, onOpenMove, onSettings, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], membersIds = [], vaultsIds = [], activeBusy = false, renaming, previews = {}, selectedPreview = null }) {
   const [menu, setMenu] = useState(null);
   const [folded, setFolded] = useState([]);
   const [dropTarget, setDropTarget] = useState(null);
@@ -21,7 +21,7 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup
   const cancelEdit = () => renaming?.cancel();
   const renameLocked = id => renaming?.pendingIds.includes(id);
   const canDrag = bot => !collapsed && !blockedIds.includes(bot.id) && !movingIds.includes(bot.id)
-    && !membersIds.includes(bot.id) && !renameLocked(bot.id) && renaming?.editing?.bot.id !== bot.id;
+    && !membersIds.includes(bot.id) && !vaultsIds.includes(bot.id) && !renameLocked(bot.id) && renaming?.editing?.bot.id !== bot.id;
   const closeMenu = () => { setMenu(null); menuTrigger.current?.focus(); };
   const pokeScroll = () => {
     setScrolling(true);
@@ -82,10 +82,11 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup
           : <span className="bt-row-title">{bot.name}</span>}{bot.kind === 'group' && <span className="qb-kind-badge" title="群聊">群聊</span>}</span><span className="bt-row-preview">{blockedIds.includes(bot.id) ? '结果待确认' : renameLocked(bot.id) ? state.status === 'pending' ? '正在保存名字' : '重命名待核对' : movingIds.includes(bot.id) ? '分组更新待核对' : selectedId === bot.id && activeBusy ? '正在处理' : (selectedId === bot.id && selectedPreview?.botId === bot.id && selectedPreview.text) || (Object.hasOwn(previews, bot.id) ? previews[bot.id] : '') || '云端对话'}</span></span>}
       </Row>{!collapsed && <button type="button" className="qb-bot-menu" aria-label={`Bot ${bot.name} 操作`} aria-haspopup="menu" aria-expanded={menu === bot.id} onClick={event => { menuTrigger.current = event.currentTarget; setMenu(menu === bot.id ? null : bot.id); }}><DotsIcon /></button>}
       {menu === bot.id && !collapsed && <div ref={menuElement} className="qb-bot-actions" role="menu" aria-label={`Bot ${bot.name} 菜单`} onKeyDown={menuKey}>
-        <button type="button" role="menuitem" disabled={blockedIds.includes(bot.id) || movingIds.includes(bot.id) || membersIds.includes(bot.id) || renameLocked(bot.id) || renaming?.blockedIds.includes(bot.id)} onClick={() => { closeMenu(); renaming?.open(bot); }}>重命名</button>
-        <button type="button" role="menuitem" disabled={blockedIds.includes(bot.id) || renameLocked(bot.id) || membersIds.includes(bot.id)} onClick={() => { closeMenu(); onOpenMove(bot); }}>{movingIds.includes(bot.id) ? '核对分组…' : '移至…'}</button>
-        {bot.kind === 'group' && <button type="button" role="menuitem" disabled={blockedIds.includes(bot.id) || movingIds.includes(bot.id) || membersIds.includes(bot.id) || renameLocked(bot.id)} onClick={() => { closeMenu(); onOpenMembers?.(bot); }}>{membersIds.includes(bot.id) ? '核对群成员…' : '群成员…'}</button>}
-        <button type="button" role="menuitem" disabled={renameLocked(bot.id) || movingIds.includes(bot.id) || membersIds.includes(bot.id) || (!blockedIds.includes(bot.id) && selectedId === bot.id && activeBusy)} onClick={() => { closeMenu(); onDelete(bot); }}>{blockedIds.includes(bot.id) ? '核对归档状态' : '删除 Bot'}</button>
+        <button type="button" role="menuitem" disabled={blockedIds.includes(bot.id) || movingIds.includes(bot.id) || membersIds.includes(bot.id) || vaultsIds.includes(bot.id) || renameLocked(bot.id) || renaming?.blockedIds.includes(bot.id)} onClick={() => { closeMenu(); renaming?.open(bot); }}>重命名</button>
+        <button type="button" role="menuitem" disabled={blockedIds.includes(bot.id) || renameLocked(bot.id) || membersIds.includes(bot.id) || vaultsIds.includes(bot.id)} onClick={() => { closeMenu(); onOpenMove(bot); }}>{movingIds.includes(bot.id) ? '核对分组…' : '移至…'}</button>
+        {bot.kind === 'group' && <button type="button" role="menuitem" disabled={blockedIds.includes(bot.id) || movingIds.includes(bot.id) || membersIds.includes(bot.id) || vaultsIds.includes(bot.id) || renameLocked(bot.id)} onClick={() => { closeMenu(); onOpenMembers?.(bot); }}>{membersIds.includes(bot.id) ? '核对群成员…' : '群成员…'}</button>}
+        <button type="button" role="menuitem" disabled={blockedIds.includes(bot.id) || movingIds.includes(bot.id) || membersIds.includes(bot.id) || renameLocked(bot.id)} onClick={() => { closeMenu(); onOpenVaults?.(bot); }}>{vaultsIds.includes(bot.id) ? '核对 Vaults…' : '管理 Vaults…'}</button>
+        <button type="button" role="menuitem" disabled={renameLocked(bot.id) || movingIds.includes(bot.id) || membersIds.includes(bot.id) || vaultsIds.includes(bot.id) || (!blockedIds.includes(bot.id) && selectedId === bot.id && activeBusy)} onClick={() => { closeMenu(); onDelete(bot); }}>{blockedIds.includes(bot.id) ? '核对归档状态' : '删除 Bot'}</button>
       </div>}
       {!collapsed && failure && <div className="qb-rename-feedback"><p id={`rename-error-${bot.id}`} role="alert" className="qb-error">{failure.message}</p>
         {state?.name && !editor && <p className="qb-note">目标名字：{state.name}</p>}
