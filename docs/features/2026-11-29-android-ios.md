@@ -101,7 +101,7 @@ fi
 
 - Issue #24 按人工裁定（2026-12-12：视觉收敛为「iOS 渲染当前共享 tokens 无偏差」；先编码，构建验证后续再说）交付 Linux 可完成的配置切片，PR #47（merge `5b7672d`）合入 master：`mobile/app.json` 新增 `expo.ios` 段（`bundleIdentifier: com.qoderbot.mobile`、`supportsTablet: false`，iPhone-only、portrait、无新增权限/ATS 例外）；`mobile/package.json` 新增 `ios`/`prebuild:ios`/`export:ios` 脚本；新增配置契约单测 `mobile/src/test/ios-app-config.test.ts`。Android 段、共享核心、业务层、视觉 tokens 与接口契约零改动。
 - 验收：Linux 下 `prebuild:ios` 工程生成核对（bundle id/仅 iPhone/portrait/权限面）与 `export:ios` JS 打包预检通过，移动全量 16 套件 295/295 与 typecheck 通过（CI run 49003692802）；详见[切片交付记录](./2026-12-13-issue24-ios-app-link-slice.md)与 Issue #24 测试报告评论。
-- 未验证：iOS 原生编译、模拟器取证（D501）、真机签名安装（D502）、真机完整业务验收（D503 及超出其两轮聊天范围的 Issue #24 清单项）、Keychain/SQLite 真机生命周期与独立可用性。prebuild/export 成功不替代原生验收；产物证据回填待原生验收产出后执行。
+- 未验证：真机签名安装（D502）、真机完整业务验收（D503 及超出其两轮聊天范围的 Issue #24 清单项）、Keychain/SQLite 真机生命周期与独立可用性。iOS 原生编译与模拟器构建取证已由 D501 交付合入（#83/PR #99，merge `4b89e1c`，见[切片交付记录](./2026-12-16-D501-ios-simulator-build.md)，仅待最终态 arm64 runner 全绿复核）。prebuild/export 成功不替代原生验收；真机产物证据回填待原生验收产出后执行。
 
 ## 验收要求
 

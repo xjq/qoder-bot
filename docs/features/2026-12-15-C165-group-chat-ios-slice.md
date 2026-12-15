@@ -34,7 +34,7 @@
 
 ## 未验证面与剩余范围
 
-- **iOS 模拟器/真机端到端验收未执行**（原 plan 完成判定的必要条件）：执行环境为 Linux，无获批 macOS + Xcode。设计 §6 的 iOS 原生逐项验收——创建群聊 → 列表区分与切换 → 软键盘/中文 IME `@` 补全与发送 → 多成员互相 `@` 回复渲染 → 成员增删 → 打断当前轮 → 杀进程重启恢复、刘海/灵动岛机型 SafeArea 目视核对——全部未验；Jest/Android 证据不替代 iOS 原生验收。环境前置对应 [D501 iOS 原生编译](../plans/deployment/2026-12-05-D501-ios-build.md)；真机路线另需 [D502 签名分发](../plans/deployment/2026-12-05-D502-ios-distribution.md)。
+- **iOS 模拟器/真机端到端验收未执行**（原 plan 完成判定的必要条件）：执行环境为 Linux，无获批 macOS + Xcode。设计 §6 的 iOS 原生逐项验收——创建群聊 → 列表区分与切换 → 软键盘/中文 IME `@` 补全与发送 → 多成员互相 `@` 回复渲染 → 成员增删 → 打断当前轮 → 杀进程重启恢复、刘海/灵动岛机型 SafeArea 目视核对——全部未验；Jest/Android 证据不替代 iOS 原生验收。环境前置 D501 iOS 模拟器构建流水线已合入（#83/PR #99，见[切片交付记录](./2026-12-16-D501-ios-simulator-build.md)，仅待 arm64 全绿复核），可产出模拟器包供后续验收；真机路线另需 [D502 签名分发](../plans/deployment/2026-12-05-D502-ios-distribution.md)。
 - **Android 真机 tap 语义复验未执行**：MessageList `keyboardShouldPersistTaps` 变更对 Android 真机键盘交互的影响待复验（C164 既有 Android 12 真机结论不外推到本改动后状态）。
 - 真实云 Multiagent 群聊联调未验（沿 C022/C023/C164 既有未验证面，不在本片完成条件内）。
 - 剩余范围未拆独立 plan，由原 plan [C165](../plans/core/2026-12-13-C165-group-chat-ios.md) 保留跟踪（头部状态已更新为部分合入）；Issue #65 已随合并关闭，剩余验收完成后按切片补齐口径回填本记录，不宣称 iOS 群聊已完成原生验收。

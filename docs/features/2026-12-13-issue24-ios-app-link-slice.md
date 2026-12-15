@@ -33,7 +33,7 @@
 
 ## 未验证面与剩余范围
 
-- **iOS 原生编译（CocoaPods/Xcode）与模拟器运行取证**：本环境 Linux，无获批 macOS/Xcode，未执行；对应候选 plan [D501](../plans/deployment/2026-12-05-D501-ios-build.md)。
+- **iOS 原生编译（CocoaPods/Xcode）与模拟器运行取证**：本切片当时（Linux 环境）未执行；后续已由 D501 交付合入（#83/PR #99，merge `4b89e1c`，真实 CI 构建与产物取证通过，仅待最终态 arm64 runner 全绿复核），见 [D501 切片交付记录](./2026-12-16-D501-ios-simulator-build.md)。
 - **真机签名安装与受控分发**：无 Apple 团队/证书与 iOS 真机；`bundleIdentifier` 已定案，但签名身份与分发方式仍待批准；对应候选 plan [D502](../plans/deployment/2026-12-05-D502-ios-distribution.md)。
 - **真机完整业务验收**：Issue #24 正文验收清单（真机安装启动、PAT 配置、Bot 创建/欢迎/分组/重命名/归档、历史分页、两轮聊天、打断后同 Session 继续、Wi-Fi/蜂窝切换、后台/前台切换、杀进程恢复、Keychain/SQLite 真机生命周期、电脑与服务器版均关闭时独立可用）全部未验；两轮聊天部分对应候选 plan [D503](../plans/deployment/2026-12-05-D503-ios-native-chat.md)，**超出 D503 两轮聊天范围的其余清单项暂无独立 plan 承接，需后续规划补充或人工裁定扩展 D503**。
 - 产物路径/哈希/验收记录回填 `docs/mobile.md` 与移动功能文档：待原生验收产出后执行。
