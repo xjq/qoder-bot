@@ -1,8 +1,9 @@
 import * as Crypto from 'expo-crypto';
 import type { UiPrefs } from './ui-prefs';
 import type {
-  BotGroup, BotPage, BotState, ConfigState, CreateBotResult, CreateGroupBotResult, Envelope, GroupMembersCheck,
-  GroupMembersResult, GroupMembersUpdate, HistoryPage, SendResult, SessionLookup, SessionStart, StreamFrame, TimelinePage,
+  AuthEntryPage, BotGroup, BotPage, BotState, BotVaultsCheck, BotVaultsUpdate, ConfigState, CreateBotResult, CreateGroupBotResult,
+  Envelope, GroupMembersCheck, GroupMembersResult, GroupMembersUpdate, HistoryPage, SendResult, SessionLookup, SessionStart,
+  StreamFrame, TimelinePage, VaultPage,
 } from './types';
 
 export interface SubscriptionHandlers {
@@ -137,6 +138,20 @@ export class BusinessOwner {
 
   checkGroupMembers(botId: string, members: string[]) {
     return this.run<GroupMembersCheck>('checkGroupMembers', { botId, members });
+  }
+
+  listVaults(page?: string) { return this.run<VaultPage>('listVaults', page ? { page } : {}); }
+
+  listVaultAuthEntries(vaultId: string, page?: string) {
+    return this.run<AuthEntryPage>('listVaultAuthEntries', page ? { vaultId, page } : { vaultId });
+  }
+
+  updateBotVaults(botId: string, vaultIds: string[]) {
+    return this.run<BotVaultsUpdate>('updateBotVaults', { botId, vaultIds });
+  }
+
+  checkBotVaults(botId: string, vaultIds: string[]) {
+    return this.run<BotVaultsCheck>('checkBotVaults', { botId, vaultIds });
   }
 
   findSession(botId: string) { return this.run<SessionLookup>('findSession', { botId }); }

@@ -92,8 +92,20 @@ export function createIdentity(identity, scenario = 'normal') {
     sessions.clear();
     history.clear();
   }
+  // C028/v19: cloud-authoritative read-only vault discovery fixtures. The mock BFF returns
+  // whitelisted projections only — secret fields never exist at this layer.
+  const vaults = [
+    { id: `vault_mock_${identity}_team`, displayName: `团队凭据 ${suffix}`, createdAt: MOCK_TIME, updatedAt: MOCK_TIME },
+    { id: `vault_mock_${identity}_personal`, displayName: `个人凭据 ${suffix}`, createdAt: MOCK_TIME, updatedAt: MOCK_TIME },
+  ];
+  const vaultEntries = new Map([
+    [`vault_mock_${identity}_team`, [
+      { id: `cred_mock_${identity}_github`, displayName: 'GitHub MCP', authKind: 'oauth', mcpServerUrl: 'https://mcp.example.com/github' },
+    ]],
+    [`vault_mock_${identity}_personal`, []],
+  ]);
   return {
-    bots, sessions, history,
+    bots, sessions, history, vaults, vaultEntries,
     environment: scenario === 'no-environment' ? null : { id: `env_mock_${identity}_default`, name: 'qoder-bot-env' },
     operations: new Map(), pages: new Map(), runs: new Map(), hiddenMessageIds: new Set(), syncedAt: MOCK_TIME,
   };

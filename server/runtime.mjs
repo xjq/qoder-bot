@@ -5,6 +5,7 @@ import { createSessionService } from './session-service.mjs';
 import { createRoutineService } from './routine-service.mjs';
 import { createSkillService } from './skill-service.mjs';
 import { createMemoryStoreService } from './memory-store-service.mjs';
+import { createVaultService } from './vault-service.mjs';
 import { createContextRotationService } from './context-rotation-service.mjs';
 import { ensureDefaultEnvironment } from './environment-service.mjs';
 import { syncMetadata, cloudPage } from './sync-service.mjs';
@@ -47,6 +48,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
   const sessionService = createSessionService({ botService, hashPrompt, memoryStoreService });
   const routineService = createRoutineService({ botService });
   const skillService = createSkillService({ botService });
+  const vaultService = createVaultService();
   const rotationService = createContextRotationService({ botService, sessionService, memoryStoreService,
     createContext: ({ revision } = {}) => createContext({ revision }), timing: rotationTiming });
   const environmentOwner = {};
@@ -232,6 +234,10 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     checkRoutine: (ctx, { botId, routineId, ...input }) => routineService.checkRoutine(ctx, botId, routineId, input),
     checkRoutineCreate: (ctx, { botId, operationId, name }) => routineService.checkRoutineCreate(ctx, botId, operationId, name),
     checkSkillCreate: (ctx, { botId, operationId, name }) => skillService.checkSkillCreate(ctx, botId, operationId, name),
+    listVaults: (ctx, input) => vaultService.listVaults(ctx, validatePage(input.page)),
+    listVaultAuthEntries: (ctx, { vaultId, page }) => vaultService.listVaultAuthEntries(ctx, vaultId, validatePage(page)),
+    updateBotVaults: (ctx, { botId, ...body }) => botService.updateBotVaults(ctx, botId, body),
+    checkBotVaults: (ctx, { botId, ...body }) => botService.checkBotVaults(ctx, botId, body),
   };
   const fields = {
     listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId'],
@@ -246,6 +252,8 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     checkRoutine: ['botId', 'routineId', 'operation', 'content', 'cron', 'timezone', 'baselineUpdatedAt'],
     checkRoutineCreate: ['botId', 'operationId', 'name'],
     checkSkillCreate: ['botId', 'operationId', 'name'],
+    listVaults: ['page'], listVaultAuthEntries: ['vaultId', 'page'],
+    updateBotVaults: ['botId', 'vaultIds'], checkBotVaults: ['botId', 'vaultIds'],
   };
   const executeInContext = (method, input, context) => {
     if (typeof method !== 'string' || !Object.hasOwn(operations, method)) throw new AppError('INVALID_INPUT');
@@ -253,6 +261,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     if (fields[method].includes('botId')) validateId(input.botId);
     if (fields[method].includes('sessionId')) validateId(input.sessionId);
     if (fields[method].includes('routineId')) validateId(input.routineId);
+    if (fields[method].includes('vaultId')) validateId(input.vaultId);
     context.assertCurrent();
     return operations[method](context, input);
   };
@@ -298,12 +307,12 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     if (!shutdownPromise) {
       closed = true; ++configurationVersion; restorationError = null;
       const cleared = configStore.clear(undefined, { forget: false });
-      sessionService.shutdown(); botService.shutdown(); routineService.shutdown(); skillService.shutdown(); memoryStoreService.shutdown();
+      sessionService.shutdown(); botService.shutdown(); routineService.shutdown(); skillService.shutdown(); memoryStoreService.shutdown(); vaultService.shutdown();
       shutdownPromise = Promise.allSettled([cleared, rotationService.shutdown(), ...configurationTasks, ...subscriptions]).then(() => undefined);
     }
     return shutdownPromise;
   };
   restoreSavedConfig();
   return { execute, getRevision: () => configStore.snapshot().revision, subscribe, shutdown,
-    configStore, botService, sessionService, routineService, skillService, memoryStoreService, rotationService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
+    configStore, botService, sessionService, routineService, skillService, memoryStoreService, vaultService, rotationService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
 }

@@ -23,6 +23,7 @@ const faults = {
   GROUP_MEMBER_INVALID: [400, '群成员无效：须为当前账号下存在且未归档的普通 Bot，不能重复或嵌套群聊', false],
   BOT_UPDATE_CONFLICT: [409, 'Bot 已被其他客户端更新，请核对 Bot 信息', false],
   GROUP_NO_MEMBER_REPLY: [409, '本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试', false],
+  VAULT_UNAVAILABLE: [409, 'Vault 不可用，请核对 Bot 的 Vault 绑定与云端状态', false],
   UPDATE_OUTCOME_UNKNOWN: [502, 'Bot 信息更新结果待确认，请先核对云端信息', false],
   CLOUD_RATE_LIMIT: [429, '请求过于频繁', true],
   CLOUD_ERROR: [502, '服务暂时不可用', true],
@@ -218,6 +219,15 @@ function assertMembers(store, ids) {
     const record = store.bots.get(id);
     if (!record || isGroup(record) || isArchived(record)) reject('GROUP_MEMBER_INVALID');
   }
+}
+// C028/v19: declarative full vault binding list — duplicates and over-limit are rejected,
+// empty array clears the binding (idempotent no-write when already unbound).
+function vaultIdsInput(value) {
+  if (!Array.isArray(value) || value.length > 20) reject('INVALID_INPUT');
+  if (value.some(id => typeof id !== 'string' || !id)) reject('INVALID_INPUT');
+  if (new Set(value).size !== value.length) reject('INVALID_INPUT');
+  if ([...JSON.stringify(value)].length > 512) reject('INVALID_INPUT');
+  return [...value];
 }
 function rosterOf(store, record) {
   return (record.roster ?? []).map(botId => {
@@ -667,6 +677,35 @@ export const handlers = [
       && JSON.stringify(record.groupObservation) === JSON.stringify(target) && JSON.stringify(record.bot.group) === JSON.stringify(target);
     return reply({ bot: record.bot, archived, confirmed }, 200, revision);
   }),
+  parameterRoute('post', '/api/bots/[^/?]+/vaults', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['vaultIds']);
+    requireCurrent(revision);
+    const vaultIds = vaultIdsInput(body.vaultIds);
+    const record = findBot(store, id, true);
+    const current = record.bot.vaultIds ?? [];
+    const noWrite = JSON.stringify(current) === JSON.stringify(vaultIds);
+    const baseVersion = record.version ?? 1;
+    record.vaultsObservation = { vaultIds, noWrite, baseVersion };
+    if (!noWrite) {
+      record.version = baseVersion + 1;
+      record.bot = { ...record.bot };
+      if (vaultIds.length) record.bot.vaultIds = vaultIds; else delete record.bot.vaultIds;
+    }
+    return reply({ bot: record.bot }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/vaults/check', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['vaultIds']);
+    requireCurrent(revision);
+    const vaultIds = vaultIdsInput(body.vaultIds);
+    const record = findBot(store, id);
+    const archived = isArchived(record);
+    const observation = record.vaultsObservation;
+    const confirmed = !archived && observation !== undefined
+      && JSON.stringify(observation.vaultIds) === JSON.stringify(vaultIds)
+      && JSON.stringify(record.bot.vaultIds ?? []) === JSON.stringify(vaultIds)
+      && (observation.noWrite || (record.version ?? 1) > observation.baseVersion);
+    return reply({ bot: record.bot, archived, confirmed }, 200, revision);
+  }),
   parameterRoute('get', '/api/bots/[^/?]+', ({ id, store, revision }) => {
     const record = findBot(store, id);
     return reply({ bot: record.bot, archived: isArchived(record) }, 200, revision);
@@ -767,5 +806,12 @@ export const handlers = [
     cancelRun(store, session);
     if (getScenario() === 'cancel-unknown') reject('CANCEL_OUTCOME_UNKNOWN');
     return reply({ sessionId: id, status: 'canceling' }, 202, revision, true);
+  }),
+  // C028/v19: read-only vault discovery — cloud-authoritative whitelisted projections,
+  // no local cache and no stale fallback at this layer.
+  route('get', '/api/vaults', ({ store, revision }) => reply({ vaultItems: store.vaults.map(vault => ({ ...vault })), nextPage: null }, 200, revision)),
+  parameterRoute('get', '/api/vaults/[^/?]+/entries', ({ id, store, revision }) => {
+    if (!store.vaults.some(vault => vault.id === id)) reject('VAULT_UNAVAILABLE');
+    return reply({ authEntries: (store.vaultEntries.get(id) ?? []).map(entry => ({ ...entry })), nextPage: null }, 200, revision);
   }),
 ];

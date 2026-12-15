@@ -126,6 +126,13 @@ export function cloudThread(id, agentId, name, overrides = {}) {
     stats: { active_seconds: 0, duration_seconds: 0, startup_seconds: 0 }, usage: { total_credits: 0 }, ...overrides };
 }
 
+// C028: QCA vault object. Secret-bearing credential entries are seeded per test to prove
+// the shared-core whitelist projection strips them even when upstream leaks them.
+export function cloudVault(id = 'vault_demo', overrides = {}) {
+  return { id, type: 'vault', display_name: 'TEST ONLY vault', archived_at: null,
+    created_at: '2026-12-15T00:00:00Z', updated_at: '2026-12-15T00:00:00Z', ...overrides };
+}
+
 export function cloudDeployment(id = 'dep_demo', botId = 'agent_demo', overrides = {}) {
   const { text = 'TEST ONLY routine content', ...rest } = overrides;
   return {
@@ -149,6 +156,7 @@ export function mockCloud() {
     deployments: [], deploymentSequence: 0,
     skills: [], skillSequence: 0,
     memoryStores: [], memoryStoreSequence: 0,
+    vaults: [], vaultEntries: new Map(),
     dreams: [], dreamSequence: 0,
     files: new Map(), fileSeq: 0, resourceSeq: 0,
   };
@@ -269,12 +277,15 @@ export function mockCloud() {
       if (body.resources !== undefined && (!Array.isArray(body.resources)
         || body.resources.some(resource => !resource || resource.type !== 'memory_store'
           || !state.memoryStores.some(store => store.id === resource.memory_store_id && !store.archived_at)))) return error(400);
+      // C028: referencing a missing/archived vault rejects the create (well-formed body → 400).
+      if (body.vault_ids !== undefined && (!Array.isArray(body.vault_ids)
+        || body.vault_ids.some(id => typeof id !== 'string' || !state.vaults.some(vault => vault.id === id && !vault.archived_at)))) return error(400);
       const agent = state.agents.find(item => item.id === body.agent);
       const resources = (body.resources ?? []).map(resource => ({
         type: 'memory_store', memory_store_id: resource.memory_store_id, access: null, description: '', instructions: null, mount_path: null,
         name: state.memoryStores.find(store => store.id === resource.memory_store_id)?.name ?? '',
       }));
-      const session = cloudSession(`sess_${state.sessions.length + 1}`, body.agent, { agent: structuredClone(agent), environment_id: body.environment_id, metadata: structuredClone(body.metadata ?? {}), resources });
+      const session = cloudSession(`sess_${state.sessions.length + 1}`, body.agent, { agent: structuredClone(agent), environment_id: body.environment_id, metadata: structuredClone(body.metadata ?? {}), resources, vault_ids: structuredClone(body.vault_ids ?? []) });
       state.sessions.push(session); state.events.set(session.id, []); return json(session);
     }
     const threadsMatch = path.match(/^\/sessions\/([^/]+)\/threads$/);
@@ -465,6 +476,13 @@ export function mockCloud() {
     if (skillMatch && method === 'GET') {
       const skill = state.skills.find(item => item.id === decodeURIComponent(skillMatch[1]));
       return skill ? json(skill) : error(404);
+    }
+    if (path === '/vaults' && method === 'GET') return page(state.vaults.filter(vault => !vault.archived_at), url);
+    const vaultEntriesMatch = path.match(/^\/vaults\/([^/]+)\/credentials$/);
+    if (vaultEntriesMatch && method === 'GET') {
+      const id = decodeURIComponent(vaultEntriesMatch[1]);
+      if (!state.vaults.some(vault => vault.id === id)) return error(404);
+      return page(state.vaultEntries.get(id) ?? [], url);
     }
     if (path === '/memory_stores' && method === 'GET') return page(state.memoryStores.filter(store => !store.archived_at), url);
     if (path === '/memory_stores' && method === 'POST') {

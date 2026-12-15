@@ -7,6 +7,7 @@ const origin = 'http://127.0.0.1:8088';
 const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage', 'cancelSession', 'ensureEnvironment',
   'createGroupBot', 'getGroupMembers', 'updateGroupMembers', 'checkGroupMembers',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
+  'listVaults', 'listVaultAuthEntries', 'updateBotVaults', 'checkBotVaults',
   'getUpdateState', 'checkForUpdates', 'installUpdate'];
 const pause = () => new Promise(resolve => setImmediate(resolve));
 function windowFixture() {

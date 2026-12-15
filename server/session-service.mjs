@@ -209,9 +209,11 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
           // C023: group Bots are routers, not speakers — never seed a welcome prompt that the
           // Coordinator would answer as itself (禁言 red line). Chat Bots keep the welcome flow.
           const isGroup = bot.kind === 'group';
+          // C028: only newly created sessions receive the bot's bound vault_ids; existing-session
+          // reuse above never rebuilds or re-injects anything.
           const created = await context.client.createSession(botId, environment.id, isGroup ? {} : {
             qoderbot_welcome_v1: JSON.stringify({ status: 'pending', messageId: null }), qoderbot_welcome_name: bot.name,
-          }, [{ type: 'memory_store', memory_store_id: storeId }]);
+          }, [{ type: 'memory_store', memory_store_id: storeId }], bot.vaultIds);
           assertCurrent(context);
           try { session = normalizeSession(created); } catch { throw new AppError('CREATE_OUTCOME_UNKNOWN'); }
           if (session.botId !== botId || session.environmentId !== environment.id

@@ -1,6 +1,6 @@
 import { AppError, asAppError, errorEnvelope } from '../../server/errors.mjs';
 import { IMAGE_MAX, FILE_MAX, TOTAL_MAX } from '../../server/attachments.mjs';
-import { SHAPES, COLORS } from '../../server/bot-format.mjs';
+import { SHAPES, COLORS, VAULT_IDS_MAX } from '../../server/bot-format.mjs';
 
 const BUSINESS = Object.freeze({
   getConfig: [], configure: ['pat'], disconnect: [], listBots: ['page'],
@@ -18,6 +18,8 @@ const BUSINESS = Object.freeze({
   checkRoutine: ['botId', 'routineId', 'operation', 'content', 'cron', 'timezone', 'baselineUpdatedAt'],
   checkRoutineCreate: ['botId', 'operationId', 'name'],
   checkSkillCreate: ['botId', 'operationId', 'name'],
+  listVaults: ['page'], listVaultAuthEntries: ['vaultId', 'page'],
+  updateBotVaults: ['botId', 'vaultIds'], checkBotVaults: ['botId', 'vaultIds'],
   getUpdateState: [], checkForUpdates: [], installUpdate: [],
 });
 const CONFIG = new Set(['getConfig', 'configure', 'disconnect']);
@@ -56,7 +58,7 @@ function inputFor(method, input) {
   object(input, BUSINESS[method]);
   for (const key of BUSINESS[method]) {
     const value = input[key];
-    if (['botId', 'sessionId', 'routineId'].includes(key)) id(value);
+    if (['botId', 'sessionId', 'routineId', 'vaultId'].includes(key)) id(value);
     else if (['pat', 'name', 'system', 'text', 'content', 'cron', 'timezone', 'operation', 'baselineUpdatedAt'].includes(key)) {
       if (value !== undefined) text(value);
     } else if (key === 'operationId') { if (method === 'checkRoutineCreate' || method === 'checkSkillCreate') { if (value !== undefined) text(value); } else uuid(value); }
@@ -71,6 +73,13 @@ function inputFor(method, input) {
         if (!Array.isArray(value) || value.length > 10) invalid();
         for (const entry of value) id(entry);
       }
+    }
+    else if (key === 'vaultIds') {
+      // C028: declarative full binding list; duplicates and over-limit are rejected here
+      // exactly as in the shared core, never silently deduped at the bridge.
+      if (!Array.isArray(value) || value.length > VAULT_IDS_MAX) invalid();
+      const seen = new Set();
+      for (const entry of value) { id(entry); if (seen.has(entry)) invalid(); seen.add(entry); }
     }
     else if (key === 'group' && value !== null) { object(value, ['id', 'name']); uuid(value.id); text(value.name); }
   }

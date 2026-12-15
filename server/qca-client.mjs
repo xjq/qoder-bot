@@ -30,10 +30,13 @@ function pagination(page, extra = {}) {
   return `?${params}`;
 }
 
-function httpError(response, operation, resource) {
+function httpError(response, operation, resource, vaultBound = false) {
   const status = response.status;
   if (status === 401) return new AppError('PAT_INVALID');
   if (status === 403) return new AppError('CLOUD_FORBIDDEN');
+  // C028: a well-formed session create carrying vault_ids that upstream rejects with 400/404 is
+  // attributed to an unavailable vault (heuristic: error bodies are never read). Bindings stay intact.
+  if (vaultBound && operation === 'createSession' && (status === 400 || status === 404)) return new AppError('VAULT_UNAVAILABLE');
   // C001 real-cloud evidence: referencing a missing/archived member in a multiagent
   // create/update returns 404 not_found_error (official docs wrongly say 400).
   if (status === 404 && (operation === 'createGroupAgent' || operation === 'updateAgentMultiagent')) {
@@ -41,7 +44,8 @@ function httpError(response, operation, resource) {
   }
   if (status === 404) return new AppError(resource === 'agent' ? 'BOT_NOT_FOUND'
     : resource === 'session' ? 'SESSION_NOT_FOUND' : resource === 'deployment' ? 'ROUTINE_NOT_FOUND'
-      : resource === 'file' || resource === 'skill' || resource === 'memory_store' || resource === 'dream' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
+      : resource === 'vault' ? 'VAULT_UNAVAILABLE'
+        : resource === 'file' || resource === 'skill' || resource === 'memory_store' || resource === 'dream' ? 'CLOUD_ERROR' : 'DEFAULT_ENVIRONMENT_UNAVAILABLE');
   if (status === 429) return new AppError('CLOUD_RATE_LIMIT', { retryAfter: response.headers?.get('retry-after') });
   if (status === 400) return new AppError('INVALID_INPUT');
   // A skill package over the upstream size limit is a definite rejection, not an unknown outcome.
@@ -72,7 +76,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     if (typeof fetchImpl !== 'function' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error();
   } catch { throw new AppError('INVALID_INPUT'); }
 
-  async function request(path, { operation, resource, method = 'GET', input, formData, operationId, stream = false, cursor, timeoutMs: perRequestTimeout } = {}) {
+  async function request(path, { operation, resource, method = 'GET', input, formData, operationId, stream = false, cursor, vaultBound = false, timeoutMs: perRequestTimeout } = {}) {
     if (typeof pat !== 'string' || !pat.trim()) throw new AppError('PAT_REQUIRED');
     if (signal?.aborted) throw new AppError('CONFIG_CHANGED');
     const controller = new AbortController();
@@ -105,7 +109,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
         }
         if (!response.ok) {
           // Never read or retain error bodies; they may contain credentials or user payloads.
-          const error = httpError(response, operation, resource);
+          const error = httpError(response, operation, resource, vaultBound);
           try { Promise.resolve(response.body?.cancel()).catch(() => {}); } catch { /* The safe HTTP error wins. */ }
           throw error;
         }
@@ -149,8 +153,13 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       return request('/sessions' + pagination(page, { agent_id: agentId, order: 'desc', include_archived: String(includeArchived === true) }),
         { resource: 'session' });
     },
-    createSession: (agentId, environmentId, metadata, resources) => request('/sessions', { operation: 'createSession', resource: 'session', method: 'POST',
-      input: { agent: agentId, environment_id: environmentId, ...(metadata ? { metadata } : {}), ...(resources ? { resources } : {}) } }),
+    createSession: (agentId, environmentId, metadata, resources, vaultIds) => {
+      if (vaultIds !== undefined && (!Array.isArray(vaultIds) || vaultIds.some(id => typeof id !== 'string' || !id))) throw new AppError('INVALID_INPUT');
+      return request('/sessions', { operation: 'createSession', resource: 'session', method: 'POST',
+        vaultBound: Array.isArray(vaultIds) && vaultIds.length > 0,
+        input: { agent: agentId, environment_id: environmentId, ...(metadata ? { metadata } : {}), ...(resources ? { resources } : {}),
+          ...(vaultIds?.length ? { vault_ids: vaultIds } : {}) } });
+    },
     updateSessionMetadata: (id, metadata) => request('/sessions/' + segment(id),
       { operation: 'updateSession', resource: 'session', method: 'POST', input: { metadata } }),
     getSession: async (id) => request('/sessions/' + segment(id), { resource: 'session' }),
@@ -202,6 +211,10 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     getMemoryStore: async (id) => request('/memory_stores/' + segment(id), { resource: 'memory_store' }),
     updateAgentMetadata: async (id, metadata, version) => request('/agents/' + segment(id),
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { metadata, version } }),
+    // C028: read-only vault discovery. Whitelisted non-sensitive projections happen in
+    // vault-service; raw upstream items (which may carry secret fields) never escape.
+    listVaults: async (page) => request('/vaults' + pagination(page), { resource: 'vault' }),
+    listVaultAuthEntries: async (vaultId, page) => request('/vaults/' + segment(vaultId) + '/credentials' + pagination(page), { resource: 'vault' }),
     // C025: Dreams require exactly one memory_store input; workspace-level mutex surfaces as 409.
     createDream: (input) => request('/dreams', { operation: 'createDream', resource: 'dream', method: 'POST', input }),
     getDream: async (id) => request('/dreams/' + segment(id), { resource: 'dream' }),

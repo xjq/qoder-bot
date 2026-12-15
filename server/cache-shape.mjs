@@ -1,5 +1,5 @@
 import { AppError } from './errors.mjs';
-import { SHAPES, COLORS, normalizeBotGroup } from './bot-format.mjs';
+import { SHAPES, COLORS, normalizeBotGroup, VAULT_IDS_MAX } from './bot-format.mjs';
 
 export const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 export function string(value) {
@@ -22,16 +22,25 @@ function projectMembers(value) {
       avatar: avatar === null ? null : { shape: avatar.shape, color: avatar.color }, state: entry.state };
   });
 }
+// C028: legacy rows without vaultIds read as unbound; no forced cache rebuild.
+function projectVaultIds(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > VAULT_IDS_MAX
+    || value.some(id => typeof id !== 'string' || !id) || new Set(value).size !== value.length) throw new AppError('CACHE_ERROR');
+  return [...value];
+}
 export function projectBot(value) {
   if (!object(value) || typeof value.name !== 'string') throw new AppError('CACHE_ERROR');
   const avatar = value.avatar;
   // Legacy rows without kind read as single chats; no forced cache rebuild.
   const kind = value.kind === 'group' ? 'group' : 'chat';
+  const vaultIds = projectVaultIds(value.vaultIds);
   return { id: string(value.id), name: value.name,
     avatar: object(avatar) && SHAPES.includes(avatar.shape) && COLORS.includes(avatar.color)
       ? { shape: avatar.shape, color: avatar.color } : { shape: 'star', color: 'blue' },
     group: normalizeBotGroup(value.group), kind,
     ...(kind === 'group' ? { members: projectMembers(value.members) } : {}),
+    ...(vaultIds.length ? { vaultIds } : {}),
     ...(value.welcomeEnabled === true ? { welcomeEnabled: true } : {}) };
 }
 export function projectSession(value) {
