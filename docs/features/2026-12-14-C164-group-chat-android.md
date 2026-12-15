@@ -39,4 +39,4 @@ PR：[#75](https://github.com/xjq/qoder-bot/pull/75)，merge commit `e237264`（
 - GROUP_NO_MEMBER_REPLY / BOT_UPDATE_CONFLICT / UPDATE_OUTCOME_UNKNOWN 真机未构造（CI 合成覆盖）；400ms 窗口内有效用户 drag 的真机精确时序为 RunCommand 通道限制（窗口内逻辑由 Jest 覆盖）；长历史（数百条）滚底性能未压测。
 - 真实云 multiagent 大规模接力、429/配额与费用未系统实测（授权 PAT 小回合取证）。
 - 评审披露（非阻断）：重名成员按名字匹配的 mention 残留由 Coordinator 名录校验兜底；浮层打开后先编辑文本的插入位置最坏偏差（有 draft[index]==='@' 守卫）；refreshRoster 依赖 owner revision 隔离兜底迟到结果。
-- Windows 桌面群聊已由 C162 交付并通过真实窗口验收（#62/PR #79，见 [C162 归档](2026-12-15-C162-group-chat-windows.md)）；macOS 归 C163（#63）；Web 群聊已由 C161 交付（见 [C161 归档](2026-12-14-C161-group-chat-web.md)）。
+- Windows 桌面群聊已由 C162 交付并通过真实窗口验收（#62/PR #79，见 [C162 归档](2026-12-15-C162-group-chat-windows.md)）；macOS 核验切片已合入（#63/PR #82，真机验收未执行，见 [C163 切片交付记录](2026-12-15-C163-group-chat-macos-slice.md)）；Web 群聊已由 C161 交付（见 [C161 归档](2026-12-14-C161-group-chat-web.md)）。

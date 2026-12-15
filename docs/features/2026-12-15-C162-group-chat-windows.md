@@ -39,4 +39,4 @@ PR：[#79](https://github.com/xjq/qoder-bot/pull/79)，merge commit `9fea494`（
 - Windows 10/11 消费者版体验（SmartScreen 等）未覆盖（本次为 Server 2022）。
 - 成员互 @ 文本上屏未直接观察到（PARTIAL，低风险残留）。
 - 真实云 429/配额、半成功组合故障：上游 C022/C023 边界，未测。
-- macOS 归 C163（#63）；Android 已由 C164 交付并真机验收（见 [C164 归档](2026-12-14-C164-group-chat-android.md)）；iOS 归 C165（#65）。归档不等于产品发布。
+- macOS 核验切片已合入（#63/PR #82，真机验收未执行，见 [C163 切片交付记录](2026-12-15-C163-group-chat-macos-slice.md)）；Android 已由 C164 交付并真机验收（见 [C164 归档](2026-12-14-C164-group-chat-android.md)）；iOS 归 C165（#65）。归档不等于产品发布。

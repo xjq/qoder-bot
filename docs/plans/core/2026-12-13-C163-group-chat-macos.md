@@ -4,8 +4,8 @@
 编号：C163
 类别：core
 目标端：macOS 桌面端（Electron 受限 IPC + 受信任业务层）
-状态：已发布 Issue（#63，Backlog，待架构设计）
-Issue：[#63](https://github.com/xjq/qoder-bot/issues/63)
+状态：部分合入（PR #82，merge `58fb56d`），仅待 macOS 真机端到端验收（真实窗口群聊全流程、中文/日文 IME、Cmd 快捷键、Dock activate 恢复、`data-mac` 布局、滚动锚定、未签名 universal zip 安装与 Gatekeeper）；核验切片交付记录见 [2026-12-15-C163-group-chat-macos-slice.md](../../features/2026-12-15-C163-group-chat-macos-slice.md)
+Issue：[#63](https://github.com/xjq/qoder-bot/issues/63)（已随 PR #82 合并关闭，剩余真机验收由本 plan 跟踪）
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31
 
