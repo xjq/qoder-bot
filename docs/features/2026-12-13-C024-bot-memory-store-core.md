@@ -71,7 +71,7 @@ Issue：[#66](https://github.com/xjq/qoder-bot/issues/66)（原生状态 Done）
 
 - **O1 观察项（低风险，非阻塞，待开发/架构裁定）**：「上次指针写回失败残留 + 本次核对列表读恰好失败」双重故障叠加时，`readbackByAgent` 非显式错误返回 null 被当作未命中继续创建，可能产生孤儿 Store（确定性复现，证据 `qa-pr70-m16-edge.json`）。设计明列的半成功验收项（核对读可用前提）全部通过。建议核对读失败时按未知/临时错误中止不盲创建，或在 C025 一并处理孤儿回收。
 - 真实云 429/配额边界未触发（无授权压测配额）。
-- Memory Store 条目读写与 Dream 整理归 C004/C025，未测。
+- Memory Store 条目读写归 C004，未测；Dream 整理与无感轮换已由 [C025](2026-12-14-C025-context-dream-session-rotation-core.md) 交付（合成上游 + 真实浏览器验收，真实云 Dream 质量/费用未验）。
 - 桌面/移动真机窗口回归未在本片执行（无 UI 变更，共享核心已经真实云 BFF 验证，打包闭包/typecheck 由 CI 覆盖）；沿用各端既有待验项。
 - 老 Session 不补挂载为设计明确行为；存量记忆迁移归 C025。
 - code-review M1（ensureBinding 检出云归档未 markArchived，零云写拒绝语义正确）/M2（switchBinding 写回未知经共用原语间接覆盖）与 QA 复核一致，非缺陷。
@@ -80,6 +80,6 @@ Issue：[#66](https://github.com/xjq/qoder-bot/issues/66)（原生状态 Done）
 ## 关联
 
 - [Issue #66](https://github.com/xjq/qoder-bot/issues/66) · [PR #70](https://github.com/xjq/qoder-bot/pull/70) · [架构设计评论](https://github.com/xjq/qoder-bot/issues/66#issuecomment-7670779980) · [人工授权评论](https://github.com/xjq/qoder-bot/issues/66#issuecomment-7672969814) · [接口契约 v15](../api-contract.md)
-- 下游：[C025 上下文水位监测、Dream 整理与无感会话轮换](../plans/core/2026-12-13-C025-context-dream-session-rotation-core.md)（#67）依赖本片绑定指针、`switchBinding` 与自动挂载，能力已就绪。
+- 下游：[C025 上下文水位监测、Dream 整理与无感会话轮换](2026-12-14-C025-context-dream-session-rotation-core.md)（#67/PR #76，已交付合入）消费本片绑定指针、`switchBinding` 与自动挂载。
 - 同范式先例：[C021 对话创建 Skill 共享核心](2026-12-13-C021-create-skill-core.md)（metadataMutation 互斥 + OCC + 只读核对不重放）。
 - [会话规则](2026-11-29-session-lifecycle.md)记忆边界表述已随本归档同步修订（新 Session 自动挂载专属 Memory Store，老 Session 不补挂载）。
