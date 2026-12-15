@@ -21,6 +21,8 @@ function fakeOwner() {
     archiveBot: jest.fn(),
     getBot: jest.fn(),
     createBot: jest.fn(),
+    loadCollapsedGroups: jest.fn().mockResolvedValue([]),
+    saveCollapsedGroups: jest.fn().mockResolvedValue(undefined),
   };
   return owner as unknown as BusinessOwner & typeof owner;
 }
@@ -155,5 +157,169 @@ describe('HomeScreen bot preview subtitle (U174)', () => {
     await waitFor(() => expect(owner.listBots).toHaveBeenCalledWith('p2'));
     await screen.findByText('第二页预览');
     expect(screen.getByText('第一页预览')).toBeTruthy();
+  });
+});
+
+describe('HomeScreen 分组折叠与展开 (Issue #78)', () => {
+  const workGroup = { id: 'g-work', name: '工作' };
+  const lifeGroup = { id: 'g-life', name: '生活' };
+  const groupedItems = [
+    { id: 'bot-w1', name: '周报助手', avatar, group: workGroup, kind: 'chat' as const },
+    { id: 'bot-w2', name: '会议纪要', avatar, group: workGroup, kind: 'chat' as const },
+    { id: 'bot-l1', name: '旅行规划', avatar, group: lifeGroup, kind: 'chat' as const },
+    bot,
+  ];
+  const groupedOwner = (page?: Partial<{ items: unknown[]; nextPage: string | null }>) => {
+    const owner = fakeOwner();
+    owner.listBots.mockResolvedValue({
+      data: { items: groupedItems, nextPage: null, cache, previews: {}, ...page }, revision: 'r1',
+    });
+    return owner;
+  };
+  const renderAt = (owner: BusinessOwner, revision: string) => render(
+    <SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 34, left: 0 }}>
+      <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>
+        <HomeScreen owner={owner} revision={revision} onOpenChat={jest.fn()} onOpenConfig={jest.fn()} />
+      </ThemeContext.Provider>
+    </SafeAreaInsetsContext.Provider>,
+  );
+
+  test('collapses and expands one group without affecting other groups or ungrouped', async () => {
+    const owner = groupedOwner();
+    renderHome(owner);
+    await screen.findByText('周报助手');
+    fireEvent.press(screen.getByLabelText('展开或收起分组 工作'));
+    expect(screen.queryByText('周报助手')).toBeNull();
+    expect(screen.queryByText('会议纪要')).toBeNull();
+    expect(screen.getByText('旅行规划')).toBeTruthy();
+    expect(screen.getByText('小星')).toBeTruthy();
+    expect(screen.getByLabelText('展开或收起分组 工作')).toBeTruthy();
+    await waitFor(() => expect(owner.saveCollapsedGroups).toHaveBeenCalledWith(['g-work']));
+    fireEvent.press(screen.getByLabelText('展开或收起分组 工作'));
+    expect(screen.getByText('周报助手')).toBeTruthy();
+    expect(screen.getByText('会议纪要')).toBeTruthy();
+    await waitFor(() => expect(owner.saveCollapsedGroups).toHaveBeenLastCalledWith([]));
+  });
+
+  test('keeps multiple groups independent while collapsed', async () => {
+    const owner = groupedOwner();
+    renderHome(owner);
+    await screen.findByText('周报助手');
+    fireEvent.press(screen.getByLabelText('展开或收起分组 工作'));
+    fireEvent.press(screen.getByLabelText('展开或收起分组 生活'));
+    expect(screen.queryByText('周报助手')).toBeNull();
+    expect(screen.queryByText('旅行规划')).toBeNull();
+    expect(screen.getByText('小星')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('展开或收起分组 工作'));
+    expect(screen.getByText('周报助手')).toBeTruthy();
+    expect(screen.queryByText('旅行规划')).toBeNull();
+    await waitFor(() => expect(owner.saveCollapsedGroups).toHaveBeenLastCalledWith(['g-life']));
+  });
+
+  test('collapses the ungrouped section under the sentinel key', async () => {
+    const owner = groupedOwner();
+    renderHome(owner);
+    await screen.findByText('小星');
+    fireEvent.press(screen.getByLabelText('展开或收起分组 未分组'));
+    expect(screen.queryByText('小星')).toBeNull();
+    expect(screen.getByText('周报助手')).toBeTruthy();
+    await waitFor(() => expect(owner.saveCollapsedGroups).toHaveBeenCalledWith(['__ungrouped__']));
+  });
+
+  test('flips the arrow and accessibilityState with the collapse state', async () => {
+    renderHome(groupedOwner());
+    await screen.findByText('周报助手');
+    expect(screen.getByLabelText('展开或收起分组 工作').props.accessibilityState).toEqual({ expanded: true });
+    expect(screen.getByText(/▾ 工作 · 2/)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('展开或收起分组 工作'));
+    expect(screen.getByLabelText('展开或收起分组 工作').props.accessibilityState).toEqual({ expanded: false });
+    expect(screen.getByText(/▸ 工作 · 2/)).toBeTruthy();
+  });
+
+  test('restores persisted collapse state on mount and keeps the header visible', async () => {
+    const owner = groupedOwner();
+    owner.loadCollapsedGroups.mockResolvedValue(['g-work']);
+    renderHome(owner);
+    await screen.findByText('旅行规划');
+    expect(screen.queryByText('周报助手')).toBeNull();
+    expect(screen.getByLabelText('展开或收起分组 工作')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('展开或收起分组 工作'));
+    expect(screen.getByText('周报助手')).toBeTruthy();
+    await waitFor(() => expect(owner.saveCollapsedGroups).toHaveBeenLastCalledWith([]));
+  });
+
+  test('degrades to fully expanded when loading prefs fails', async () => {
+    const owner = groupedOwner();
+    owner.loadCollapsedGroups.mockRejectedValue(new Error('prefs unavailable'));
+    renderHome(owner);
+    await screen.findByText('周报助手');
+    expect(screen.getByText('旅行规划')).toBeTruthy();
+    expect(screen.getByText('小星')).toBeTruthy();
+    expect(screen.queryByText(/点按关闭/)).toBeNull();
+  });
+
+  test('keeps the collapse interaction working when saving prefs fails', async () => {
+    const owner = groupedOwner();
+    owner.saveCollapsedGroups.mockRejectedValue(new Error('prefs unavailable'));
+    renderHome(owner);
+    await screen.findByText('周报助手');
+    fireEvent.press(screen.getByLabelText('展开或收起分组 工作'));
+    expect(screen.queryByText('周报助手')).toBeNull();
+    expect(screen.queryByText(/点按关闭/)).toBeNull();
+  });
+
+  test('resets in-memory collapse state and reloads prefs on revision change', async () => {
+    const owner = groupedOwner();
+    const view = renderAt(owner, 'r1');
+    await screen.findByText('周报助手');
+    fireEvent.press(screen.getByLabelText('展开或收起分组 工作'));
+    expect(screen.queryByText('周报助手')).toBeNull();
+    owner.loadCollapsedGroups.mockResolvedValue([]);
+    view.rerender(
+      <SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 34, left: 0 }}>
+        <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>
+          <HomeScreen owner={owner} revision="r2" onOpenChat={jest.fn()} onOpenConfig={jest.fn()} />
+        </ThemeContext.Provider>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    await waitFor(() => expect(screen.getByText('周报助手')).toBeTruthy());
+    expect(owner.loadCollapsedGroups).toHaveBeenCalledTimes(2);
+  });
+
+  test('cleans stale group keys on write only when the list is fully loaded', async () => {
+    const owner = groupedOwner();
+    owner.loadCollapsedGroups.mockResolvedValue(['g-work', 'g-gone']);
+    renderHome(owner);
+    await screen.findByText('旅行规划');
+    fireEvent.press(screen.getByLabelText('展开或收起分组 生活'));
+    await waitFor(() => expect(owner.saveCollapsedGroups).toHaveBeenLastCalledWith(['g-work', 'g-life']));
+  });
+
+  test('keeps unknown-page group keys while pagination is incomplete', async () => {
+    const owner = groupedOwner({ nextPage: 'p2' });
+    owner.loadCollapsedGroups.mockResolvedValue(['g-work', 'g-gone']);
+    renderHome(owner);
+    await screen.findByText('旅行规划');
+    fireEvent.press(screen.getByLabelText('展开或收起分组 生活'));
+    await waitFor(() => expect(owner.saveCollapsedGroups).toHaveBeenLastCalledWith(['g-work', 'g-gone', 'g-life']));
+  });
+
+  test('bot selection and management menu still work in expanded groups', async () => {
+    const owner = groupedOwner();
+    const onOpenChat = jest.fn();
+    render(
+      <SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 34, left: 0 }}>
+        <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>
+          <HomeScreen owner={owner} revision="r1" onOpenChat={onOpenChat} onOpenConfig={jest.fn()} />
+        </ThemeContext.Provider>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    await screen.findByText('周报助手');
+    fireEvent.press(screen.getByLabelText('选择 周报助手'));
+    expect(onOpenChat).toHaveBeenCalledWith(groupedItems[0]);
+    fireEvent.press(screen.getByLabelText('管理 周报助手'));
+    expect(screen.getByLabelText('重命名')).toBeTruthy();
+    expect(screen.getByLabelText('移动分组')).toBeTruthy();
+    expect(screen.getByLabelText('归档')).toBeTruthy();
   });
 });

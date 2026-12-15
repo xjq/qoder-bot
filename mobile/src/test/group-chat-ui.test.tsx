@@ -40,6 +40,8 @@ function fakeOwner() {
     createBot: jest.fn(),
     createGroupBot: jest.fn(),
     renameBot: jest.fn(), checkBotName: jest.fn(), moveBot: jest.fn(), checkBotGroup: jest.fn(), archiveBot: jest.fn(), getBot: jest.fn(),
+    loadCollapsedGroups: jest.fn().mockResolvedValue([]),
+    saveCollapsedGroups: jest.fn().mockResolvedValue(undefined),
     getGroupMembers: jest.fn().mockResolvedValue({ data: { members: [
       { botId: 'bot-1', name: '小星', avatar, archived: false },
       { botId: 'bot-2', name: '阿月', avatar, archived: true },
