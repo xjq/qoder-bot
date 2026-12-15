@@ -27,6 +27,7 @@
 - 布局/交互适配涉及安全区、键盘避让、触控/长按、旋转及字体缩放，不以桌面 DOM/CSS 尺寸覆盖 RN。
 - 2026-12-13 U174（Issue #39/PR #51）：HomeScreen 列表项名字下方单行副标题显示最近消息首句（消费 C020 列表级 `previews` 映射，分页 append 合并），优先级 pending「结果待确认」→ 预览 → 兜底「云端对话」；当前聊天 Bot 预览经互斥路由 remount 重读更新。Android 云手机真机验收通过，iOS 独立验收待 U175，见 [U174 归档记录](./features/2026-12-13-U174-bot-list-preview-android.md)。
 - 2026-12-13 U124（Issue #46/PR #49）：`assistant` 消息经 `Markdown.tsx` 原生组件树渲染安全基础 Markdown（共享零依赖解析器 [server/markdown.mjs](../server/markdown.mjs)，白名单 AST，超预算/异常降级纯文本），`user` 保持纯文本；围栏代码卡显式高度 = 行数 × 20dp × fontScale（D1 修复 Android Fabric 误测量）。Android 云手机真机复测通过，iOS 独立验收待 U125，见 [U124 归档记录](./features/2026-12-13-U124-markdown-basic-android.md)。
+- 2026-12-15 Issue #78（PR #80，merge `301d845`）：HomeScreen 分组标题（含「未分组」）点击独立折叠/展开，文本箭头 ▸/▾ + 成员数 + a11y 状态；折叠态经 [ui-prefs.ts](../mobile/src/business/ui-prefs.ts) 存独立偏好库 `qoderbot-ui-prefs.sqlite`（scope=PAT sha256，独立于每 PAT 业务缓存，缓存重建不丢），杀进程重开恢复，读写失败静默降级默认展开；折叠仅影响展示不改分页语义，残留 key 清理仅在分页完结时执行。Android 云手机真机验收 A01–A09 通过，iOS 共享表现层随动、独立验收另立候选，见 [Issue #78 归档记录](./features/2026-12-15-issue78-android-group-collapse.md)。
 
 ## 5. 本机编译与回归入口
 
@@ -34,7 +35,7 @@
 
 移动业务与界面回归入口：
 
-- 业务层：[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[credentials.test.ts](../mobile/src/test/credentials.test.ts)、[sha256.test.ts](../mobile/src/test/sha256.test.ts)。
+- 业务层：[owner.test.ts](../mobile/src/test/owner.test.ts)、[sqlite-cache.test.ts](../mobile/src/test/sqlite-cache.test.ts)、[credentials.test.ts](../mobile/src/test/credentials.test.ts)、[sha256.test.ts](../mobile/src/test/sha256.test.ts)、[ui-prefs.test.ts](../mobile/src/test/ui-prefs.test.ts)（折叠态偏好 PAT scope 隔离、读写失败降级、未配置 PAT no-op）。
 - 聊天与界面：[chat-reducer.test.ts](../mobile/src/test/chat-reducer.test.ts)、[use-chat-session.test.tsx](../mobile/src/test/use-chat-session.test.tsx)、[home-screen.test.tsx](../mobile/src/test/home-screen.test.tsx)、[ui.test.tsx](../mobile/src/test/ui.test.tsx)、[app-startup.test.tsx](../mobile/src/test/app-startup.test.tsx)。
 - 工程配置契约：[ios-app-config.test.ts](../mobile/src/test/ios-app-config.test.ts)（iOS 身份/iPhone-only/portrait、iOS 脚本与 Android 脚本不变、无额外 iOS 权限面）。
 - 应用内更新：[app-update.test.ts](../mobile/src/test/app-update.test.ts)、[app-update-adapters.test.ts](../mobile/src/test/app-update-adapters.test.ts)（github.com 两跳检查、双形态清单与 tag 交叉校验、重定向越界拒绝矩阵、404 优雅无更新、pin/sha256 fail-closed、双重确认与残留清理）；发布侧门禁见 [release-android-gates.test.mjs](../desktop/test/release-android-gates.test.mjs)、[release-config.test.mjs](../desktop/test/release-config.test.mjs)。

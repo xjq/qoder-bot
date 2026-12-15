@@ -45,6 +45,8 @@
 
 Vite mock 预览已启动，内置浏览器读取配置页成功，但实际交互因 `NATIVE_BROWSER_VIEWPORT_UNAVAILABLE` 尚未验收。真实云更新及 Windows/macOS Electron、Android/iOS 原生操作未验证；合成测试不能替代这些验收。
 
+2026-12-15 增补：Android 客户端分组折叠与展开已交付（Issue #78/PR #80，merge `301d845`）——分组标题（含「未分组」）点击独立折叠/展开，折叠态按 PAT 本地持久化并于重启后恢复，Android 12 云手机真机验收通过；上文「移动表现层仅同步分组字段类型」为 2026-11-29 当时状态，移动分组移动/管理 UI 与本次折叠能力见 [Issue #78 归档记录](2026-12-15-issue78-android-group-collapse.md)。iOS 独立验收另立候选；Web 侧栏折叠仍为组件内状态、不持久化（两端行为差异属预期）。
+
 ## 定位
 
 - [后端映射](../../server/bot-format.mjs)、[Bot 服务](../../server/bot-service.mjs)、[云适配](../../server/qca-client.mjs)、[缓存](../../server/cache-store.mjs)、[路由](../../server/routes/bots.mjs)。
