@@ -8,6 +8,7 @@ const methods = [
   'cancelSession', 'ensureEnvironment', 'stageAttachment',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine',
   'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
+  'listVaults', 'listVaultAuthEntries', 'updateBotVaults', 'checkBotVaults',
   'getUpdateState', 'checkForUpdates', 'installUpdate',
 ];
 const bridge = {};

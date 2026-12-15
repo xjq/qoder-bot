@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 
 const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'createGroupBot', 'getGroupMembers', 'updateGroupMembers', 'checkGroupMembers', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage', 'cancelSession', 'ensureEnvironment', 'stageAttachment',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
+  'listVaults', 'listVaultAuthEntries', 'updateBotVaults', 'checkBotVaults',
   'getUpdateState', 'checkForUpdates', 'installUpdate'];
 const plain = value => JSON.parse(JSON.stringify(value));
 function load(platform = 'win32') {

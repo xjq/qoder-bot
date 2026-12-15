@@ -2,7 +2,8 @@ import { AppError, isTransient } from './errors.mjs';
 import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel, buildAgentBody,
   validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate,
   isGroupAgent, groupRosterIds, assertGroupMemberEligible, validateGroupBotInput, validateGroupMembersInput, buildGroupAgentBody,
-  parseMemoryStorePointer, mergeMemoryStorePointer, validateMemoryStoreId, MEMORY_STORE_POINTER_KEY } from './bot-format.mjs';
+  parseMemoryStorePointer, mergeMemoryStorePointer, validateMemoryStoreId, MEMORY_STORE_POINTER_KEY,
+  parseVaultIds, mergeVaultIds, validateVaultIdsInput, VAULT_IDS_KEY } from './bot-format.mjs';
 import { buildGroupSystemPrompt, groupPromptMemberIds } from './group-prompt.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 import { botPreviews } from './bot-preview.mjs';
@@ -371,6 +372,88 @@ export function createBotService() {
       return updated;
     } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
   };
+  // C028: authoritative per-bot vault binding write. Same metadata mutex as rename/group/skill/
+  // memory-store: never blocks Session creation, sending or live streams. Existing Sessions keep
+  // their creation-time snapshot; only sessions created afterwards receive vault_ids.
+  const sameVaultIds = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+  const matchesVaultsObservation = (agent, id, observation) => {
+    if (!observation || agent?.id !== id || agent.archived_at || !Number.isSafeInteger(agent.version)
+      || agent.version < observation.version || !observation.noWrite && agent.version === observation.version) return false;
+    try { normalizeAgent(agent); } catch { return false; }
+    return sameVaultIds(parseVaultIds(agent.metadata), observation.vaultIds);
+  };
+  const updateBotVaults = async (context, id, input) => {
+    const vaultIds = validateVaultIdsInput(input);
+    assertCurrent(context);
+    const guard = guardFor(context, id);
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) throw new AppError('BOT_UPDATE_CONFLICT');
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    try {
+      const raw = await getRawAgent(context, id);
+      assertCurrent(context);
+      if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+      if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+      if (!Number.isSafeInteger(raw.version) || raw.version <= 0) throw new AppError('CLOUD_ERROR');
+      const persist = confirmed => {
+        assertCurrent(context);
+        const bot = resolveMembers(context, normalizeAgent(confirmed));
+        try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+        return { bot };
+      };
+      const observation = { version: raw.version, vaultIds, noWrite: sameVaultIds(parseVaultIds(raw.metadata), vaultIds) };
+      guard.vaultsObservation = observation;
+      // Already bound to the exact ordered list (including the empty unbound state): no-write success.
+      if (observation.noWrite) return persist(raw);
+      const metadata = mergeVaultIds(raw.metadata, vaultIds);
+      const projectionFields = ['description', 'metadata', 'archived_at'].filter(key => Object.hasOwn(raw, key));
+      const confirmed = agent => agent?.id === id && !agent.archived_at
+        && sameVaultIds(parseVaultIds(agent.metadata), vaultIds)
+        && Object.entries(raw.metadata ?? {}).every(([key, value]) => key === VAULT_IDS_KEY || agent.metadata?.[key] === value)
+        && projectionFields.every(key => Object.hasOwn(agent, key))
+        && Number.isSafeInteger(agent.version) && agent.version > raw.version;
+      let updated;
+      try {
+        assertCurrent(context);
+        updated = await context.client.updateAgentMetadata(id, metadata, raw.version);
+        assertCurrent(context);
+        if (!confirmed(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      } catch (error) {
+        assertCurrent(context);
+        if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
+        try {
+          updated = context.withFreshClient
+            ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+          assertCurrent(context);
+        } catch (confirmationError) {
+          assertCurrent(context);
+          if (confirmationError.code === 'PAT_INVALID') throw confirmationError;
+          updated = null;
+        }
+        if (!confirmed(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      }
+      return persist(updated);
+    } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
+  };
+  const checkBotVaults = async (context, id, input) => {
+    const vaultIds = validateVaultIdsInput(input);
+    const guard = guardFor(context, id);
+    const observation = guard.vaultsObservation;
+    const generation = cacheGeneration(context);
+    const raw = await getRawAgent(context, id);
+    if (raw.archived_at && !guard.archived) markArchived(context, id, raw.archived_at);
+    const archived = Boolean(raw.archived_at) || archivedLocally(context, id);
+    const confirmed = !archived && guard.vaultsObservation === observation && observation !== undefined
+      && sameVaultIds(observation.vaultIds, vaultIds)
+      && (generation === null || cacheGeneration(context) === generation)
+      && matchesVaultsObservation(raw, id, observation);
+    const bot = resolveMembers(context, normalizeAgent(raw));
+    if (confirmed) {
+      try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+    }
+    return { bot, archived, confirmed };
+  };
   const deleteBot = async (context, id) => {
     const guard = guardFor(context, id);
     if (guard.mutation || guard.metadataMutation || guard.blockers.size) throw new AppError('BOT_BUSY');
@@ -610,7 +693,7 @@ export function createBotService() {
     return { bot, archived, confirmed };
   };
   return {
-    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
+    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
     createGroupBot, getGroupMembers, updateGroupMembers, checkGroupMembers,
     reserveSession, isSessionPending,
     registerBotStream(context, id, stop) {

@@ -99,6 +99,47 @@ export function mergeMemoryStorePointer(metadata, storeId) {
   return { ...(object(metadata) ? metadata : {}), [MEMORY_STORE_POINTER_KEY]: JSON.stringify({ id: storeId }) };
 }
 
+// C028: per-bot bound QCA Vault IDs live in cloud Agent metadata as a JSON-encoded flat
+// string array (<=512 code points), same full-merge paradigm as the memory-store pointer.
+export const VAULT_IDS_KEY = 'qoderbot_vault_ids_v1';
+export const VAULT_IDS_MAX = 20;
+
+export function parseVaultIds(metadata) {
+  if (!object(metadata) || typeof metadata[VAULT_IDS_KEY] !== 'string') return [];
+  try {
+    const parsed = JSON.parse(metadata[VAULT_IDS_KEY]);
+    if (!Array.isArray(parsed) || parsed.length > VAULT_IDS_MAX) return [];
+    const ids = [];
+    for (const entry of parsed) {
+      validateId(entry);
+      if (ids.includes(entry)) return [];
+      ids.push(entry);
+    }
+    return ids;
+  } catch { return []; }
+}
+
+// Full-merge write: keep every existing key (including unknown ones), replace only the vault list.
+export function mergeVaultIds(metadata, vaultIds) {
+  return { ...(object(metadata) ? metadata : {}), [VAULT_IDS_KEY]: JSON.stringify(vaultIds) };
+}
+
+export function validateVaultIdsInput(input) {
+  if (!object(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'vaultIds')) {
+    throw new AppError('INVALID_INPUT');
+  }
+  if (!Array.isArray(input.vaultIds) || input.vaultIds.length > VAULT_IDS_MAX) throw new AppError('INVALID_INPUT');
+  const ids = [];
+  for (const entry of input.vaultIds) {
+    try { validateId(entry); } catch { throw new AppError('INVALID_INPUT'); }
+    if (ids.includes(entry)) throw new AppError('INVALID_INPUT');
+    ids.push(entry);
+  }
+  // Cloud metadata values are flat strings of at most 512 code points.
+  if (characterCount(JSON.stringify(ids)) > 512) throw new AppError('INVALID_INPUT');
+  return ids;
+}
+
 export function validateBotGroupInput(input) {
   if (!object(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'group')) {
     throw new AppError('INVALID_INPUT');
@@ -143,9 +184,12 @@ export function normalizeAgent(agent) {
     throw new AppError('CLOUD_ERROR');
   }
   const kind = isGroupAgent(agent) ? 'group' : 'chat';
+  const vaultIds = parseVaultIds(agent.metadata);
   return { id: agent.id, name: agent.name.startsWith(PREFIX) ? agent.name.slice(PREFIX.length) : agent.name,
     avatar: parseAvatarDescription(agent.description), group: parseGroupDescription(agent.description), kind,
     ...(kind === 'group' ? { members: groupRosterIds(agent).map(botId => ({ botId, name: null, avatar: null, state: 'unknown' })) } : {}),
+    // C028: only non-empty bindings emit the key; legacy cache rows read as unbound.
+    ...(vaultIds.length ? { vaultIds } : {}),
     ...(agent.metadata?.qoderbot_welcome_v1 === 'enabled' ? { welcomeEnabled: true } : {}) };
 }
 

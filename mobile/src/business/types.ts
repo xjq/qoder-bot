@@ -2,7 +2,7 @@ export interface Avatar { shape: string; color: string }
 export interface BotGroup { id: string; name: string }
 export type BotKind = 'chat' | 'group';
 export interface GroupMemberSummary { botId: string; name: string | null; avatar: Avatar | null; state: 'active' | 'archived' | 'unknown' }
-export interface Bot { id: string; name: string; avatar: Avatar; group: BotGroup | null; kind: BotKind; members?: GroupMemberSummary[]; welcomeEnabled?: boolean }
+export interface Bot { id: string; name: string; avatar: Avatar; group: BotGroup | null; kind: BotKind; members?: GroupMemberSummary[]; vaultIds?: string[]; welcomeEnabled?: boolean }
 export interface Welcome { status: 'pending' | 'unknown' | 'sent'; messageId: string | null }
 export interface Session {
   id: string;
@@ -71,6 +71,12 @@ export interface RoutineArchive { routineId: string; archived: true }
 export interface RoutineCheck { status: 'confirmed' | 'unknown'; routine: Routine | null }
 export interface Skill { id: string; name: string }
 export interface SkillCheck { status: 'confirmed' | 'created_unbound' | 'unknown'; skill: Skill | null }
+export interface Vault { id: string; displayName: string | null; createdAt: string | null; updatedAt: string | null }
+export interface AuthEntry { id: string; displayName: string | null; authKind: string | null; mcpServerUrl: string | null }
+export interface VaultPage { vaultItems: Vault[]; nextPage: string | null }
+export interface AuthEntryPage { authEntries: AuthEntry[]; nextPage: string | null }
+export interface BotVaultsUpdate { bot: Bot }
+export interface BotVaultsCheck { bot: Bot; archived: boolean; confirmed: boolean }
 export interface StreamFrame {
   event: {
     type: string;

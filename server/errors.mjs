@@ -20,6 +20,7 @@ const DEFINITIONS = Object.freeze({
   GROUP_MEMBER_INVALID: [400, '群成员无效：须为当前账号下存在且未归档的普通 Bot，不能重复或嵌套群聊'],
   GROUP_NO_MEMBER_REPLY: [409, '本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试'],
   FILE_TOOLS_UNAVAILABLE: [409, '该 Bot 不支持文件读取'],
+  VAULT_UNAVAILABLE: [409, 'Vault 不可用，请核对 Bot 的 Vault 绑定与云端状态'],
   FILE_TOO_LARGE: [413, '附件超过大小限制'],
   FILE_TYPE_UNSUPPORTED: [415, '不支持的附件类型'],
   CLOUD_RATE_LIMIT: [429, '云端请求过于频繁，请稍后再试'],

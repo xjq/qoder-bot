@@ -1,6 +1,6 @@
 import { AppError, asAppError } from './errors.mjs';
 import { assertCurrent, cloudPage, normalizeSession } from './sync-service.mjs';
-import { parseMemoryStorePointer } from './bot-format.mjs';
+import { parseMemoryStorePointer, parseVaultIds } from './bot-format.mjs';
 import { computeWatermark, measureMessages, WATERMARK_THRESHOLD } from './context-watermark.mjs';
 import { ensureDefaultEnvironment as defaultEnsure } from './environment-service.mjs';
 
@@ -154,11 +154,17 @@ export function createContextRotationService({ botService, sessionService, memor
       if (!created) {
         const environment = await ensureDefaultEnvironment(context);
         assertCurrent(context);
+        // C028: the replacement is a brand-new session — inject the bot's current vault binding
+        // read fresh at creation time (bindings may have changed since the dream started).
+        const agentRaw = await context.client.getAgent(botId);
+        assertCurrent(context);
+        if (agentRaw?.id !== botId) throw new AppError('CLOUD_ERROR');
+        const vaultIds = parseVaultIds(agentRaw.metadata);
         let raw;
         try {
           // Rotated sessions never carry a welcome marker (session-lifecycle exception).
           raw = await context.client.createSession(botId, environment.id, {},
-            [{ type: 'memory_store', memory_store_id: record.newStoreId }]);
+            [{ type: 'memory_store', memory_store_id: record.newStoreId }], vaultIds);
           assertCurrent(context);
           created = normalizeSession(raw);
           if (created.botId !== botId || created.environmentId !== environment.id || created.welcome !== undefined) {
