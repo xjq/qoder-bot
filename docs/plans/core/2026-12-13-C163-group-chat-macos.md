@@ -29,7 +29,7 @@ Issue：[#63](https://github.com/xjq/qoder-bot/issues/63)
 
 ## 前置依赖与冲突
 
-- **强依赖**：依赖 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73）、[C023](../../features/2026-12-13-C023-group-chat-stream-core.md)（已合入，#60/PR #74）、[C161](../../features/2026-12-14-C161-group-chat-web.md)（已合入，#61/PR #77） 及 [C162 桌面受限 IPC 联调](2026-12-13-C162-group-chat-windows.md) 合入。
+- **强依赖**：依赖 [C022](../../features/2026-12-13-C022-group-chat-bot-core.md)（已合入，#59/PR #73）、[C023](../../features/2026-12-13-C023-group-chat-stream-core.md)（已合入，#60/PR #74）、[C161](../../features/2026-12-14-C161-group-chat-web.md)（已合入，#61/PR #77） 及 [C162 桌面受限 IPC 联调](../../features/2026-12-15-C162-group-chat-windows.md)（已合入，#62/PR #79）。
 - **环境前置**：真实窗口验收依赖可用的 macOS 真机环境；无 macOS 机器时不得以 Windows 截图或 CI 打包代替验收结论。
 
 ## 独立验证

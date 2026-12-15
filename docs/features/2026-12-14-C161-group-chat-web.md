@@ -3,7 +3,7 @@
 日期：2026-12-14（合入）；归档：2026-12-15
 编号：C161（原 plan：docs/plans/core/2026-12-13-C161-group-chat-web.md，已随本记录删除）
 类别：core
-目标端：Web（服务器版浏览器界面；桌面壳复用同一前端源码，桌面真实窗口验收归 C162/C163）
+目标端：Web（服务器版浏览器界面；桌面壳复用同一前端源码，Windows 真实窗口验收已由 C162 交付，macOS 归 C163）
 Issue：[#61](https://github.com/xjq/qoder-bot/issues/61)（Done）
 PR：[#77](https://github.com/xjq/qoder-bot/pull/77)，merge commit `30af290`（2026-12-14T14:35:23Z）
 状态：整片完结（满足原 plan 完成判定；其它端与真实云实测不作为本片完成条件）
@@ -37,7 +37,7 @@ PR：[#77](https://github.com/xjq/qoder-bot/pull/77)，merge commit `30af290`（
 ## 未验证面与剩余范围
 
 - 真实云 Multiagent 联调未执行：Coordinator 提示词实效、真实委派/接力、429/配额与费用未验（上游依据 C001 取证）；本片证据为合成上游，不外推真实云。
-- Windows/macOS 真实窗口验收归 C162/C163（#62/#63，仍为候选）；Android 原生已由 C164 交付并真机验收（见 [C164 归档](2026-12-14-C164-group-chat-android.md)），iOS 归 C165（#65，仍为候选）。
+- Windows 真实窗口验收已由 C162 交付并通过（#62/PR #79，含首次真实云群聊多成员接力取证，见 [C162 归档](2026-12-15-C162-group-chat-windows.md)）；macOS 归 C163（#63）；Android 原生已由 C164 交付并真机验收（见 [C164 归档](2026-12-14-C164-group-chat-android.md)），iOS 适配切片已合入（#65/PR #81，见 [C165 切片交付记录](2026-12-15-C165-group-chat-ios-slice.md)），iOS 原生验收未执行。
 - IME 组合不触发 @ 与断流重连恢复为单测覆盖（CI 绿），浏览器未单独复验；`test:reference` 未执行（需 DS-Bot/ 参考仓库，已用真实 vite 构建逐项核对模块图断言）。
 - 成员逐字 delta 为 v17 明确不做（仅主 Session 单路 SSE）。
 - 非阻断后续建议：@ 弹层 aria-activedescendant 读屏增强、managing 快照名字滞后一次渲染、归档成员文案口径。

@@ -37,6 +37,7 @@
 - [runtime.integration.mjs](../desktop/test/runtime.integration.mjs) 使用真实缓存运行时验证主进程加密与业务装配。
 - [startup.smoke.mjs](../desktop/test/startup.smoke.mjs) 使用普通目录中的同字节实际目录包验证主进程与可见 GUI，并生成 JSON/截图证据。
 - 包内集成 [package.integration.mjs](../desktop/test/package.integration.mjs) 与 GUI 烟测分别由 manifest 的 `test:package`/`test:startup` 定位。
+- 群聊受限桥接回归 [ipc-group.test.mjs](../desktop/test/ipc-group.test.mjs)（vm 真实 preload → 真实 IPC handler 全链路）与 [preload.test.mjs](../desktop/test/preload.test.mjs)（具名方法表与 IPC 注册通道防漂移断言）；Windows 真实窗口群聊端到端验收已由 C162 交付，见 [C162 归档](./features/2026-12-15-C162-group-chat-windows.md)。
 
 包内 Node 模式、模拟 IPC/加密或浏览器证据不能替代真实运行时与 GUI 结果。桌面重建/打包命令与原生测试边界取用 [桌面端功能文档](./features/2026-11-29-desktop.md)。
 

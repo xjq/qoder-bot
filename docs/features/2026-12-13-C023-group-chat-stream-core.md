@@ -61,7 +61,7 @@ Issue：[#60](https://github.com/xjq/qoder-bot/issues/60)（原生状态 Done，
 ## 未验证面与剩余范围
 
 - **真实云 Multiagent 群聊联调未执行**：真实云多成员对话、Coordinator 提示词实效（模型是否遵守禁言/委派）、429/配额与费用未在真实云复核（需另行授权；上游能力以 [C001 取证](2026-12-13-qca-multiagent-group-capability.md) 为依据，合成上游通过不代表真实云验收）。建议随五端 UI 片或独立探针执行真实云取证。
-- **五端 UI 不在本片**：[C161 Web](2026-12-14-C161-group-chat-web.md)（#61/PR #77）与 [C164 Android](2026-12-14-C164-group-chat-android.md)（#64/PR #75）已于 2026-12-14 交付合入并分别通过真实浏览器/真机验收；C162/C163/C165（#62/#63/#65）仍为候选，Windows/macOS/iOS 验收归后续切片。
+- **五端 UI 不在本片**：[C161 Web](2026-12-14-C161-group-chat-web.md)（#61/PR #77）与 [C164 Android](2026-12-14-C164-group-chat-android.md)（#64/PR #75）已于 2026-12-14 交付合入并分别通过真实浏览器/真机验收；[Windows C162](2026-12-15-C162-group-chat-windows.md)（#62/PR #79）已于 2026-12-15 交付合入并通过真实窗口验收；macOS 归 C163（#63）；iOS 适配切片 C165 已合入（#65/PR #81，见 [C165 切片交付记录](2026-12-15-C165-group-chat-ios-slice.md)），iOS 原生验收未执行。
 - 真实旧版本缓存库跨版本迁移 E2E 未执行（legacy 行兼容读 null 由代码核对 + CI cache-store 单测覆盖）。
 - 群聊进程级重启全链路复用共享缓存路径，QA 以新 app 实例 + 云读取故障的 stale 恢复场景（G11）覆盖。
 - 本归档不等于产品发布；公网部署与发布需另行授权。
@@ -70,5 +70,5 @@ Issue：[#60](https://github.com/xjq/qoder-bot/issues/60)（原生状态 Done，
 
 - [Issue #60](https://github.com/xjq/qoder-bot/issues/60) · [PR #74](https://github.com/xjq/qoder-bot/pull/74) · [架构重新设计评论](https://github.com/xjq/qoder-bot/issues/60#issuecomment-7673508330) · [接口契约 v17](../api-contract.md)
 - 上游：[C001 QCA Multiagent 委派与群聊事件流能力取证](2026-12-13-qca-multiagent-group-capability.md)（#58/PR #69，事件归属/cancel 联动/快照语义）；[C022 群聊 Bot 创建、列表投影与成员管理共享核心](2026-12-13-C022-group-chat-bot-core.md)（#59/PR #73，kind/members 投影与权威名录）；[C024 Bot 专属 Memory Store 绑定](2026-12-13-C024-bot-memory-store-core.md)（#66/PR #70，群聊新 Session 照常挂载）。
-- 下游：群聊 UI [C161 Web](2026-12-14-C161-group-chat-web.md)、[C164 Android](2026-12-14-C164-group-chat-android.md)（已交付合入）与 [C162](../plans/core/2026-12-13-C162-group-chat-windows.md)/[C163](../plans/core/2026-12-13-C163-group-chat-macos.md)/[C165](../plans/core/2026-12-13-C165-group-chat-ios.md)（#62/#63/#65，仍为候选）依赖本片 speaker 投影与流帧口径。
+- 下游：群聊 UI [C161 Web](2026-12-14-C161-group-chat-web.md)、[C164 Android](2026-12-14-C164-group-chat-android.md)（已交付合入）与 [C162 Windows](2026-12-15-C162-group-chat-windows.md)（#62/PR #79，已交付合入）、[C163](../plans/core/2026-12-13-C163-group-chat-macos.md)（#63，仍为候选）与 [C165](../plans/core/2026-12-13-C165-group-chat-ios.md)（#65，适配切片已合入，仅待 iOS 原生验收）依赖本片 speaker 投影与流帧口径。
 - 复用规则：[SSE 聊天与重连](2026-11-29-sse-chat.md)、[消息历史与分页](2026-11-29-message-history.md)、[打断当前轮](2026-11-29-cancel-turn.md)、[最老会话连接与合并时间线](2026-12-08-C019-oldest-session-merged-timeline.md)（单聊零退化）；[Bot 最近消息预览共享核心](2026-12-12-C020-bot-last-message-preview-core.md)（previews 不含 Coordinator 文本）。

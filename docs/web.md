@@ -97,7 +97,7 @@
 
 ### 群聊创建、多成员对话与成员管理（C161）
 
-**功能规则与验收：**上游共享核心 [C022 群聊 Bot 创建、列表投影与成员管理](./features/2026-12-13-C022-group-chat-bot-core.md)（契约 v16）与 [C023 群聊多成员对话流与发言归属投影](./features/2026-12-13-C023-group-chat-stream-core.md)（契约 v17）；本片只消费 [接口契约](./api-contract.md) v17，不定义或修改契约字段。桌面真实窗口验收归 C162/C163，移动原生归 C164/C165。
+**功能规则与验收：**上游共享核心 [C022 群聊 Bot 创建、列表投影与成员管理](./features/2026-12-13-C022-group-chat-bot-core.md)（契约 v16）与 [C023 群聊多成员对话流与发言归属投影](./features/2026-12-13-C023-group-chat-stream-core.md)（契约 v17）；本片只消费 [接口契约](./api-contract.md) v17，不定义或修改契约字段。Windows 真实窗口验收已由 C162 交付（见 [C162 归档](./features/2026-12-15-C162-group-chat-windows.md)），macOS 归 C163，移动原生归 C164/C165。
 
 **前端实施要点：**
 
