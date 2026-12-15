@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AvatarPicker } from '../components/AvatarPicker';
 import type { Bot } from '../business/types';
@@ -73,7 +73,9 @@ export function CreateGroupScreen({ onCreate, onClose, busy, error, candidates, 
       else settle();
     } catch { settle(true); }
   };
-  return <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: p.main }}
+  // C165: iOS-only keyboard padding keeps the create button reachable above the IME; Android unchanged.
+  return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.main }}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: p.main }}
     contentContainerStyle={{ paddingTop: Math.max(insets.top, 16) }}>
     <View style={[styles.screen, { paddingBottom: Math.max(insets.bottom, 10) }]}>
       <View style={styles.header}><Text style={[type.headerTitle, { color: p.ink }]}>新建群聊</Text>
@@ -108,7 +110,8 @@ export function CreateGroupScreen({ onCreate, onClose, busy, error, candidates, 
       <Pressable accessibilityRole="button" accessibilityLabel="创建群聊" disabled={!enabled} accessibilityState={{ disabled: !enabled }} onPress={create}
         style={[styles.create, { backgroundColor: p.accent, opacity: enabled ? 1 : 0.35 }]}><Text style={[type.rowName, { color: p.accentInk }]}>{busy ? '创建中…' : '创建群聊'}</Text></Pressable>
     </View>
-  </ScrollView>;
+    </ScrollView>
+  </KeyboardAvoidingView>;
 }
 const styles = StyleSheet.create({
   screen: { paddingHorizontal: 20, gap: 12 },
