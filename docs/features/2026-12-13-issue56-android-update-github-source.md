@@ -98,10 +98,10 @@ curl -sSL https://github.com/xjq/qoder-bot/releases/download/v0.1.3/android-upda
 ## 未验证面与剩余范围
 
 1. **Android 真机全链路未执行**（设置页检查→下载→SHA-256/证书校验→安装 intent→覆盖安装→冷启动只读恢复）：QA 主机无 adb/真机/云手机接入；expo 原生适配器（expo/fetch、File 流式写、PackageManager 证书指纹、IntentLauncher）未在真机运行，S3 证书指纹为 Linux openssl 提取实算（方法学差异已披露）。归 [D407 plan](../plans/deployment/2026-12-07-D407-android-update-native-ui.md) 继续跟踪。
-2. **新形态清单端到端未实测**：当前 latest v0.1.3 清单仍为旧形态；新 github.com 下载直链清单需合入后**下一个 `v*` tag Release** 产出后补测（release.yml 新门禁本次仅经 60 例夹具单测与 CI 验证，未真实跑发布）。
+2. **新形态清单端到端未实测**：~~当前 latest v0.1.3 清单仍为旧形态~~（2026-12-15 更新：v0.1.4 已产出首个新形态清单并验证——`android-update.json` = `{versionCode:5, url:"https://github.com/xjq/qoder-bot/releases/download/v0.1.4/QoderBot-Android-0.1.4.apk", sha256:"8532bc17…"}`，release.yml 新门禁真实 CI 运行通过（run 49529989150）；独立匿名按清单 url 下载 APK 实算 sha256 逐字一致，检查与下载全链路 github.com 零 REST 配额。**真机**检查→下载→安装端到端仍待执行，归 D407）。
 3. **403 限流现场未直接复现**：QA 出口配额新鲜（60/60），根因由「旧链路每跳消耗配额 vs 新链路零消耗」差分证据 + Issue 既有 403 实测记录支撑。
 4. **旧客户端对新形态清单 fail-closed 需一次性手动升级**：设计已披露，未实测（依赖第 2 项），受影响仅测试设备。
-5. **过渡期残留限流面**：latest 仍为旧形态时 APK 下载仍走 api 资产 URL（S3 实测消耗 1 次配额），随下一 Release 消除，非缺陷。
+5. **过渡期残留限流面**：latest 仍为旧形态时 APK 下载仍走 api 资产 URL（S3 实测消耗 1 次配额），随下一 Release 消除，非缺陷。（2026-12-15 更新：v0.1.4 起 latest 清单已为新形态下载直链，该残留限流面已消除。）
 6. D406 里程碑 B（同签名覆盖升级烟测、专用设备授权、密钥双离线备份持有人确认）仍待，见 [D406 plan](../plans/deployment/2026-12-07-D406-android-release-signing.md)。
 7. `web`/`desktop` 构建与 `server` 测试在 PR 本地未跑（零源码改动于这些表面），由 PR `CI gate` 覆盖。
 

@@ -69,6 +69,16 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 - `releases/latest` 返回 v0.1.3（prerelease=false）；7 资产匿名下载均 HTTP 200；Release 正文读回与 CHANGELOG 0.1.3 条目归一化后逐字一致。
 - 本次发布为 0.1.2 正式包设备提供 Android 应用内更新真实源（D407 真机全链路验收仍待执行）；Windows D204 真实源升级验收同样解除版本依赖待真机执行。v0.1.3 清单 `url` 仍为旧 api 资产形态（Issue #56 于本次发布后合入），新客户端检查走 github.com 不受限流、APK 下载仍走 api 资产 URL 的过渡期残留限流面随下一 Release 消除，见 [Issue #56 切片交付记录](./2026-12-13-issue56-android-update-github-source.md)。
 
+**v0.1.4 正式发布（2026-12-15，自动任务「每日发版」，v0.1.3 后合并 9 个 PR 达阈值：#68/#69/#70/#71/#73/#74/#75/#76/#77）**：
+
+- 发版前补齐 C025/C161/C164 归档收尾（提交 `f3d3234`：#67/#61/#64 整片完结，features 记录 + plan 移除 + 索引/引用同步）；本地 gh 版本不支持 `stateReason`/`closingIssuesReferences` 字段导致门禁降级跳过 GitHub 交叉校验，经 GraphQL 注入数据完整复跑 `checkReleaseArchive` 通过（ok=true，无错误无警告，9 个 PR 关联 Issue 全覆盖）。
+- 版本备料提交 `92dd7b5`（desktop/package.json 0.1.4 含 lockfile；mobile/app.json version 0.1.4、versionCode 5；CHANGELOG.md 先行写入 0.1.4 条目；desktop ci + test 247/247、mobile test 498/498 + typecheck 通过——首跑 1 例负载抖动超时，复跑两次全绿）。
+- run [49529989150](https://github.com/xjq/qoder-bot/actions/runs/49529989150)：preflight（tag/版本/versionCode 递增/CHANGELOG 提取）/archive-gate/test-build-gate/build（Windows）/android-assets/mac-assets/publish 全绿，一次通过，无门禁拒发（release id 483133925，publishedAt 2026-12-15T11:43:50Z）。
+- 发布结果核对：[Release v0.1.4](https://github.com/xjq/qoder-bot/releases/tag/v0.1.4) 正式版（非 draft/prerelease，标题经发布后编辑为「QoderBot v0.1.4」），资产 7 项：`QoderBot-Setup-0.1.4.exe`（122220203 字节）、`.exe.blockmap`（129422 字节）、`latest.yml`、`QoderBot-Android-0.1.4.apk`（81006163 字节）、`android-update.json`、`QoderBot-0.1.4-mac.zip`（217047790 字节）、`latest-mac.yml`。
+- `latest.yml` version=0.1.4、path 与 exe 名一致、size 与资产一致；`latest-mac.yml` version=0.1.4、path 与 zip 名一致；sha512 经 CI 双重自检。**`android-update.json` 首次为新形态**：`{versionCode:5, url:"https://github.com/xjq/qoder-bot/releases/download/v0.1.4/QoderBot-Android-0.1.4.apk", sha256:"8532bc17e1d4ecb42b71918afd7b982707282356dbd4c44906e26b05f91e7428"}`（Issue #56 pinned 下载直链生效）；独立匿名按清单 url 下载 APK 实算 sha256 逐字一致；versionCode 5 > v0.1.3 基线 4，递增门禁通过路径再次真实取证。
+- `releases/latest` 返回 v0.1.4（prerelease=false）；7 资产匿名下载均 HTTP 200；Release 正文读回与 CHANGELOG 0.1.4 条目归一化后逐字一致（publish 自动写入并校验）。
+- 本次发布为 0.1.3 正式包设备提供 Android 应用内更新真实源与首个新形态清单（D407 真机全链路验收仍待执行，旧测试签名包设备 fail-closed 需一次性手动升级）；Windows D204 真实源升级验收同样待真机执行。
+
 ## 未验证面与剩余范围
 
 - 预发布语义验证（`-rc.N`/`-beta.N` tag 的 `releases/latest` 不返回 prerelease）：未执行，留待首次预发布。
