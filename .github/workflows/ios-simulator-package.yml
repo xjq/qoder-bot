@@ -1,0 +1,198 @@
+name: iOS Simulator Package
+
+# D501 (Issue #83): unsigned iphonesimulator build forensics for the shared mobile source.
+# Not wired into release.yml; device signing/distribution belongs to D502, on-device E2E to D503.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to package (defaults to the selected branch)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-package-${{ inputs.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Build iOS simulator .app (unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Record toolchain environment
+        run: |
+          set -euo pipefail
+          mkdir -p mobile/build/ios-forensics
+          {
+            sw_vers
+            xcodebuild -version
+            xcodebuild -showsdks
+            pod --version
+            node --version
+            npm --version
+          } 2>&1 | tee mobile/build/ios-forensics/env.txt
+      - name: Install mobile dependencies
+        run: npm --prefix mobile ci
+      - name: Expo prebuild (ios)
+        run: |
+          set -euo pipefail
+          CI=1 npm --prefix mobile run prebuild:ios 2>&1 | tee mobile/build/ios-forensics/prebuild.log
+      - name: Ensure CocoaPods installed
+        run: |
+          set -euo pipefail
+          if [ -d mobile/ios/Pods ]; then
+            echo "Pods present (prebuild auto-install)."
+          else
+            pod install --project-directory=mobile/ios 2>&1 | tee mobile/build/ios-forensics/pod-install.log
+          fi
+      - name: Enable JS bundling for Debug simulator
+        run: |
+          set -euo pipefail
+          # The Expo template pbxproj hardcodes `export SKIP_BUNDLING=1` for Debug,
+          # which wins over FORCE_BUNDLING. The template's documented override hook
+          # is .xcode.env.updates (sourced after that export); use it to unset the
+          # skip so FORCE_BUNDLING=1 embeds main.jsbundle. Generated dir, not tracked.
+          printf 'unset SKIP_BUNDLING\n' > mobile/ios/.xcode.env.updates
+      - name: Resolve workspace and scheme
+        id: project
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(find mobile/ios -maxdepth 1 -name '*.xcworkspace' | head -1)
+          test -n "$WORKSPACE"
+          xcodebuild -list -workspace "$WORKSPACE" -json > mobile/build/ios-forensics/xcodebuild-list.json
+          SCHEME=$(node -e '
+            const fs = require("fs");
+            const info = JSON.parse(fs.readFileSync("mobile/build/ios-forensics/xcodebuild-list.json", "utf8"));
+            const schemes = (info.workspace && info.workspace.schemes) || [];
+            const base = process.argv[1].split("/").pop().replace(/\.xcworkspace$/, "");
+            const pick = schemes.find(s => s === base) || schemes[0];
+            if (!pick) { console.error("No scheme found"); process.exit(1); }
+            console.log(pick);
+          ' "$WORKSPACE")
+          echo "workspace=$WORKSPACE" >> "$GITHUB_OUTPUT"
+          echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
+          echo "Workspace: $WORKSPACE / Scheme: $SCHEME"
+      - name: xcodebuild (iphonesimulator, unsigned)
+        env:
+          WORKSPACE: ${{ steps.project.outputs.workspace }}
+          SCHEME: ${{ steps.project.outputs.scheme }}
+        run: |
+          set -euo pipefail
+          # FORCE_BUNDLING=1 embeds the Hermes JS bundle even in Debug+simulator,
+          # so the artifact carries main.jsbundle for offline module forensics.
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath mobile/build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            FORCE_BUNDLING=1 \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            build 2>&1 | tee mobile/build/ios-forensics/xcodebuild.log
+      - name: Artifact forensics
+        run: |
+          set -euo pipefail
+          F=mobile/build/ios-forensics
+          APP=$(find mobile/build/ios/Build/Products -maxdepth 2 -name '*.app' | head -1)
+          test -n "$APP"
+          echo "APP=$APP" | tee "$F/forensics.txt"
+          BIN_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          {
+            echo "== lipo -info =="
+            lipo -info "$APP/$BIN_NAME"
+            echo "== Info.plist =="
+            plutil -p "$APP/Info.plist"
+            echo "== .app top-level contents =="
+            ls -la "$APP"
+            echo "== JS bundle =="
+            ls -la "$APP/main.jsbundle"
+            echo "main.jsbundle first bytes (Hermes magic expected c61fbc03):"
+            xxd -l 16 "$APP/main.jsbundle"
+            echo "== No Node/BFF payload in bundle (top-level dirs) =="
+            find "$APP" -maxdepth 1 -type d \( -name node_modules -o -name server -o -name routes \) | wc -l
+          } 2>&1 | tee -a "$F/forensics.txt"
+          # Contract assertions: bundle id, iPhone-only, portrait-only, JS bundle present.
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          test "$BUNDLE_ID" = "com.qoderbot.mobile"
+          plutil -extract UIDeviceFamily json -o - "$APP/Info.plist" | grep -q '\[1\]'
+          # Portrait-only contract: no landscape orientations. The Expo iPhone
+          # template ships [Portrait, PortraitUpsideDown]; both are portrait.
+          test "$(plutil -extract UISupportedInterfaceOrientations json -o - "$APP/Info.plist" | grep -c 'Landscape' || true)" = "0"
+          plutil -extract UISupportedInterfaceOrientations json -o - "$APP/Info.plist" | grep -q 'UIInterfaceOrientationPortrait'
+          test -s "$APP/main.jsbundle"
+          test "$(find "$APP" -maxdepth 1 -type d \( -name node_modules -o -name server -o -name routes \) | wc -l | tr -d ' ')" = "0"
+          echo "Forensics assertions passed." | tee -a "$F/forensics.txt"
+          echo "app=$APP" >> "$GITHUB_OUTPUT"
+        id: forensics
+      - name: Simulator cold-start smoke (best-effort, no cloud egress)
+        continue-on-error: true
+        env:
+          APP: ${{ steps.forensics.outputs.app }}
+        run: |
+          set -uo pipefail
+          F=mobile/build/ios-forensics
+          {
+            echo "== simctl runtimes =="
+            xcrun simctl list runtimes
+            DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+              import json, sys
+              data = json.load(sys.stdin)
+              for runtime, devices in data["devices"].items():
+                  if "iOS" not in runtime:
+                      continue
+                  for d in devices:
+                      if d.get("isAvailable") and "iPhone" in d["name"]:
+                          print(d["udid"]); sys.exit(0)
+              sys.exit(1)
+            ') || { echo "SKIPPED: no available iOS iPhone simulator runtime on runner"; exit 0; }
+            echo "Booting $DEVICE"
+            xcrun simctl boot "$DEVICE" || true
+            xcrun simctl bootstatus "$DEVICE" -b
+            xcrun simctl install "$DEVICE" "$APP"
+            xcrun simctl launch "$DEVICE" com.qoderbot.mobile
+            sleep 15
+            if xcrun simctl spawn "$DEVICE" launchctl list | grep -q 'com.qoderbot.mobile'; then
+              echo "SMOKE PASS: app process alive 15s after cold start (no Metro, no cloud)."
+            else
+              echo "SMOKE FAIL: app process not found after launch."
+            fi
+            xcrun simctl shutdown "$DEVICE" || true
+          } 2>&1 | tee "$F/smoke.txt"
+      - name: Package .app zip and hashes
+        env:
+          APP: ${{ steps.forensics.outputs.app }}
+        run: |
+          set -euo pipefail
+          F=mobile/build/ios-forensics
+          ZIP=mobile/build/qoderbot-ios-simulator-app.zip
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+          BIN_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          {
+            echo "== SHA-256 =="
+            shasum -a 256 "$ZIP"
+            shasum -a 256 "$APP/$BIN_NAME"
+          } 2>&1 | tee -a "$F/forensics.txt"
+      - name: Upload simulator app and forensics
+        uses: actions/upload-artifact@v4
+        with:
+          name: qoderbot-ios-simulator-app
+          path: |
+            mobile/build/qoderbot-ios-simulator-app.zip
+            mobile/build/ios-forensics/
+          if-no-files-found: error
