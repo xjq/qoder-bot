@@ -42,6 +42,7 @@ export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: Mes
   }, [hasVisible]);
   return <FlatList ref={listRef} data={visible} keyExtractor={message => message.id}
     scrollEventThrottle={16}
+    keyboardShouldPersistTaps="handled"
     onScrollBeginDrag={() => { userScrollRef.current = true; }}
     onMomentumScrollBegin={() => { userScrollRef.current = true; }}
     onScroll={event => {

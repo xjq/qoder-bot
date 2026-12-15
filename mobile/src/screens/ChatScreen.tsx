@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import { toUiError } from '../business/errors';
@@ -113,7 +113,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
           <Text numberOfLines={1} style={[type.headerTitle, { color: p.ink }]}>{currentBot.name}</Text>
         </View>
         {currentBot.kind === 'group' ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="群成员管理" onPress={() => setShowMembers(true)} style={styles.back}>
+          <Pressable accessibilityRole="button" accessibilityLabel="群成员管理" onPress={() => { Keyboard.dismiss(); setShowMembers(true); }} style={styles.back}>
             <Text style={[type.rowName, { color: p.accent }]}>成员</Text>
           </Pressable>
         ) : <View style={styles.back} />}
