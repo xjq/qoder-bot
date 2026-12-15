@@ -4,8 +4,8 @@
 编号：C165
 类别：core
 目标端：iOS 移动端（共享 Expo React Native 表现层与 App 内共享业务层）
-状态：已发布 Issue（#65，Backlog，待架构设计）
-Issue：[#65](https://github.com/xjq/qoder-bot/issues/65)
+状态：部分合入（PR #81，merge `e364ccc`），仅待 iOS 模拟器/真机端到端验收（含 Android 真机 tap 语义复验）；适配切片交付记录见 [2026-12-15-C165-group-chat-ios-slice.md](../../features/2026-12-15-C165-group-chat-ios-slice.md)
+Issue：[#65](https://github.com/xjq/qoder-bot/issues/65)（已随 PR #81 合并关闭，剩余验收由本 plan 跟踪）
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31
 
