@@ -208,6 +208,26 @@ describe('C161 @成员补全与点名发送', () => {
     await screen.findByRole('listbox', { name: '选择群成员' });
   });
 
+  it('弹窗打开时进入 IME 组合即收起，组合确认 Enter 不选中成员也不发送', async () => {
+    const user = userEvent.setup();
+    await connect(user);
+    const input = await openGroup(user);
+    await user.type(input, '@');
+    await screen.findByRole('listbox', { name: '选择群成员' });
+    const before = log().querySelectorAll('[data-message-id]').length;
+    fireEvent.compositionStart(input);
+    expect(screen.queryByRole('listbox', { name: '选择群成员' })).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, isComposing: true });
+    fireEvent.compositionEnd(input);
+    await screen.findByRole('listbox', { name: '选择群成员' });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(input).toHaveValue('@');
+    expect(log().querySelectorAll('[data-message-id]').length).toBe(before);
+    await user.keyboard('{Enter}');
+    expect(input).toHaveValue(`@${starName} `);
+    expect(log().querySelectorAll('[data-message-id]').length).toBe(before);
+  });
+
   it('点名发送携带 mentions 并只由被点名成员回复，不带 @ 时自动择员', async () => {
     const user = userEvent.setup();
     await connect(user);
