@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const methods = [
   'getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot',
+  'createGroupBot', 'getGroupMembers', 'updateGroupMembers', 'checkGroupMembers',
   'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot',
   'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage',
   'cancelSession', 'ensureEnvironment', 'stageAttachment',

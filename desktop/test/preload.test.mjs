@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 
-const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage', 'cancelSession', 'ensureEnvironment', 'stageAttachment',
+const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'createGroupBot', 'getGroupMembers', 'updateGroupMembers', 'checkGroupMembers', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage', 'cancelSession', 'ensureEnvironment', 'stageAttachment',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
   'getUpdateState', 'checkForUpdates', 'installUpdate'];
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -89,4 +89,23 @@ test('onStream strips Electron event and returns idempotent listener disposal', 
   assert.equal(frames.length, 1);
   assert.equal(renderer.listenerCount('qoderbot:stream'), 0);
   assert.throws(() => api.onStream(null));
+});
+
+// C162: the preload named table must never drift from the main-process channel whitelist again.
+test('preload named methods stay in exact sync with registered business IPC channels', async t => {
+  const { installBusinessIpc } = await import('../src/ipc.mjs');
+  const window = new EventEmitter();
+  window.isDestroyed = () => false;
+  const wc = new EventEmitter();
+  wc.isDestroyed = () => false;
+  wc.mainFrame = { url: 'http://127.0.0.1:8088/index.html' };
+  window.webContents = wc;
+  const handlers = new Map();
+  const ipcMain = { handle(channel, handler) { handlers.set(channel, handler); }, removeHandler(channel) { handlers.delete(channel); } };
+  const runtime = { execute: async () => ({ data: {}, revision: 'rev-one' }), subscribe: () => Promise.resolve() };
+  const installed = installBusinessIpc({ ipcMain, runtime, getWindow: () => window, origin: 'http://127.0.0.1:8088' });
+  t.after(() => installed.close());
+  const { api } = load(); assert.ok(api);
+  const bridgeChannels = Object.keys(api).filter(name => name !== 'onStream').map(name => `qoderbot:${name}`).sort();
+  assert.deepEqual(bridgeChannels, [...handlers.keys()].sort());
 });
