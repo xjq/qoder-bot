@@ -21,6 +21,8 @@ export interface HomeScreenProps {
 
 interface Pending { kind: 'rename' | 'group' | 'archive'; name?: string; group?: BotGroup | null }
 
+const UNGROUPED_KEY = '__ungrouped__';
+
 const mergeBots = (before: Bot[], after: Bot[]) =>
   [...new Map([...before, ...after].map(bot => [bot.id, bot])).values()];
 
@@ -31,6 +33,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   const { dark, p } = useTheme();
   const insets = useSafeAreaInsets();
   const [bots, setBots] = useState<Bot[]>([]);
+  const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(new Set());
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [nextPage, setNextPage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -98,10 +101,19 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
 
   useEffect(() => {
     setPending({});
+    setCollapsedKeys(new Set());
     setMenuBot(null); setRenameTarget(null); setMoveTarget(null); setArchiveTarget(null);
     setShowCreate(false); setCreateError(null); setNotice(null);
     setShowCreateGroup(false); setCreateGroupError(null);
   }, [revision]);
+
+  useEffect(() => {
+    let alive = true;
+    owner.loadCollapsedGroups()
+      .then(keys => { if (alive) setCollapsedKeys(new Set(keys)); })
+      .catch(() => { /* UI prefs degrade silently to default expanded. */ });
+    return () => { alive = false; };
+  }, [owner, revision]);
 
   const updateBot = (bot: Bot) => setBots(before => before.map(item => item.id === bot.id ? bot : item));
   const removeBot = (botId: string) => {
@@ -118,11 +130,28 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
 
   const sections = useMemo(() => {
     const grouped = groups
-      .map(group => ({ title: group.name, group, data: bots.filter(bot => bot.group?.id === group.id) }))
+      .map(group => ({ title: group.name, group, key: group.id, data: bots.filter(bot => bot.group?.id === group.id) }))
       .sort((left, right) => left.title.localeCompare(right.title));
     const ungrouped = bots.filter(bot => !bot.group);
-    return ungrouped.length ? [...grouped, { title: '未分组', group: null, data: ungrouped }] : grouped;
-  }, [bots, groups]);
+    const all = ungrouped.length ? [...grouped, { title: '未分组', group: null, key: UNGROUPED_KEY, data: ungrouped }] : grouped;
+    return all.map(section => ({
+      ...section,
+      count: section.data.length,
+      data: collapsedKeys.has(section.key) ? [] : section.data,
+    }));
+  }, [bots, groups, collapsedKeys]);
+
+  const toggleGroup = (key: string) => {
+    const next = new Set(collapsedKeys);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    let keys = [...next];
+    if (!nextPage) {
+      const valid = new Set(sections.map(section => section.key));
+      keys = keys.filter(item => valid.has(item));
+    }
+    setCollapsedKeys(new Set(keys));
+    void owner.saveCollapsedGroups(keys).catch(() => { /* UI prefs degrade silently to default expanded. */ });
+  };
 
   const openBot = (bot: Bot) => {
     if (pendingRef.current[bot.id]) {
@@ -332,7 +361,15 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           refreshControl={<RefreshControl refreshing={loading && bots.length === 0} onRefresh={() => refresh()} tintColor={p.ink2} />}
           ListEmptyComponent={loading ? <ActivityIndicator style={{ marginTop: 32 }} color={p.ink2} />
             : <Text style={[type.small, { color: p.ink3, textAlign: 'center', marginTop: 32 }]}>暂无 Bot</Text>}
-          renderSectionHeader={({ section }) => <Text style={[type.caption, { color: p.ink3, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 }]}>{section.title}</Text>}
+          renderSectionHeader={({ section }) => {
+            const expanded = !collapsedKeys.has(section.key);
+            return (
+              <Pressable accessibilityRole="button" accessibilityLabel={`展开或收起分组 ${section.title}`}
+                accessibilityState={{ expanded }} onPress={() => toggleGroup(section.key)} style={styles.sectionHeader}>
+                <Text style={[type.caption, { color: p.ink3 }]}>{expanded ? '▾' : '▸'} {section.title} · {section.count}</Text>
+              </Pressable>
+            );
+          }}
           renderItem={({ item }) => {
             const blocked = Boolean(pending[item.id]);
             return (
@@ -454,6 +491,7 @@ const styles = StyleSheet.create({
   create: { flex: 1, minHeight: 48, borderRadius: radius.row, borderWidth: 0.5, alignItems: 'center', justifyContent: 'center' },
   createRow: { flexDirection: 'row', gap: 8 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  sectionHeader: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 },
   row: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.row, marginHorizontal: 8, marginVertical: 2 },
   select: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8 },
   more: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },

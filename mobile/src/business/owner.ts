@@ -1,4 +1,5 @@
 import * as Crypto from 'expo-crypto';
+import type { UiPrefs } from './ui-prefs';
 import type {
   BotGroup, BotPage, BotState, ConfigState, CreateBotResult, CreateGroupBotResult, Envelope, GroupMembersCheck,
   GroupMembersResult, GroupMembersUpdate, HistoryPage, SendResult, SessionLookup, SessionStart, StreamFrame, TimelinePage,
@@ -31,8 +32,16 @@ export class BusinessOwner {
   private subscription: AbortController | null = null;
   private reconciling: Promise<ConfigState> | null = null;
 
-  constructor(runtime: RuntimeLike) {
+  constructor(runtime: RuntimeLike, private readonly uiPrefs?: UiPrefs) {
     this.runtime = runtime;
+  }
+
+  loadCollapsedGroups(): Promise<string[]> {
+    return this.uiPrefs ? this.uiPrefs.loadCollapsedGroups() : Promise.resolve([]);
+  }
+
+  saveCollapsedGroups(keys: string[]): Promise<void> {
+    return this.uiPrefs ? this.uiPrefs.saveCollapsedGroups(keys) : Promise.resolve();
   }
 
   get configState() { return this.config; }
