@@ -29,8 +29,9 @@ jobs:
     name: Build iOS simulator .app (unsigned)
     # TEMPORARY evidence override (reverted to macos-latest before merge):
     # hosted macOS arm64 pool repeatedly cancelled queued jobs on capacity
-    # ("job was not acquired by Runner of type hosted"); use the x64 pool.
-    runs-on: macos-15-intel
+    # ("job was not acquired by Runner of type hosted"); macos-15-intel only
+    # ships Xcode 16.4 (Swift 6.1 < required 6.2). Use the x64 macOS 26 pool.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
