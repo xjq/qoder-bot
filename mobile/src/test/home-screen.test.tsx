@@ -160,6 +160,37 @@ describe('HomeScreen bot preview subtitle (U174)', () => {
   });
 });
 
+describe('HomeScreen 群聊 Bot 行副标题 (U175/#40)', () => {
+  const groupBot = {
+    id: 'agent_group', name: '研发群', avatar, group: null, kind: 'group' as const,
+    members: [{ botId: 'bot-1', name: '小星', avatar, state: 'active' as const }],
+  };
+  const groupOwner = (previews: Record<string, string>) => {
+    const owner = fakeOwner();
+    owner.listBots.mockResolvedValue({
+      data: { items: [groupBot], nextPage: null, cache, previews }, revision: 'r1',
+    });
+    return owner;
+  };
+
+  test('群聊行有预览时按同一规则渲染单行副标题，并与群聊徽记、管理按钮共存', async () => {
+    const longPreview = '群聊最近一条消息的首句'.repeat(10);
+    renderHome(groupOwner({ agent_group: longPreview }));
+    const subtitle = await screen.findByText(longPreview);
+    expect(subtitle.props.numberOfLines).toBe(1);
+    expect(screen.getByText('群聊 · 1 成员')).toBeTruthy();
+    expect(screen.getByLabelText('管理 研发群')).toBeTruthy();
+  });
+
+  test('群聊行无预览键时回退「云端对话」，徽记与管理按钮不受影响', async () => {
+    renderHome(groupOwner({}));
+    await screen.findByText('研发群');
+    expect(screen.getByText('云端对话')).toBeTruthy();
+    expect(screen.getByText('群聊 · 1 成员')).toBeTruthy();
+    expect(screen.getByLabelText('管理 研发群')).toBeTruthy();
+  });
+});
+
 describe('HomeScreen 分组折叠与展开 (Issue #78)', () => {
   const workGroup = { id: 'g-work', name: '工作' };
   const lifeGroup = { id: 'g-life', name: '生活' };
