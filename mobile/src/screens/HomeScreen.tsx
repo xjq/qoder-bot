@@ -9,6 +9,7 @@ import { BotMark } from '../ui/marks';
 import { radius, type, useTheme } from '../ui/tokens';
 import { CreateBotScreen, type CreateBotInput } from './CreateBotScreen';
 import { CreateGroupScreen, type CreateGroupInput } from './CreateGroupScreen';
+import { VaultBindingScreen } from './VaultBindingScreen';
 import { Dialog } from '../components/Dialog';
 import { PromptDialog } from '../components/PromptDialog';
 
@@ -59,6 +60,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [createGroupBusy, setCreateGroupBusy] = useState(false);
   const [createGroupError, setCreateGroupError] = useState<string | null>(null);
+  const [vaultTarget, setVaultTarget] = useState<Bot | null>(null);
   const epoch = useRef(0);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
@@ -105,6 +107,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
     setMenuBot(null); setRenameTarget(null); setMoveTarget(null); setArchiveTarget(null);
     setShowCreate(false); setCreateError(null); setNotice(null);
     setShowCreateGroup(false); setCreateGroupError(null);
+    setVaultTarget(null);
   }, [revision]);
 
   useEffect(() => {
@@ -352,6 +355,9 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
         <CreateGroupScreen busy={createGroupBusy} error={createGroupError} onClose={() => setShowCreateGroup(false)} onCreate={createGroup}
           candidates={bots.filter(bot => bot.kind !== 'group')} hasMore={nextPage !== null} loadingMore={loading}
           onLoadMore={() => { if (nextPage) void load(nextPage, true); }} />
+      ) : vaultTarget ? (
+        <VaultBindingScreen owner={owner} bot={vaultTarget} revision={revision}
+          onClose={() => setVaultTarget(null)} onUpdated={updated => { updateBot(updated); setVaultTarget(updated); }} />
       ) : (
         <SectionList
           sections={sections}
@@ -419,6 +425,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           }] : [
             { label: '重命名', onPress: () => { setRenameError(null); setRenameTarget(menuBot); setMenuBot(null); } },
             { label: '移动分组', onPress: () => { setMoveError(null); setMoveTarget(menuBot); setMenuBot(null); } },
+            ...(menuBot.kind === 'chat' ? [{ label: '管理 Vaults', onPress: () => { setVaultTarget(menuBot); setMenuBot(null); } }] : []),
             { label: '归档', danger: true, onPress: () => { setArchiveError(null); setArchiveTarget(menuBot); setMenuBot(null); } },
           ]),
           { label: '取消', onPress: () => setMenuBot(null) },

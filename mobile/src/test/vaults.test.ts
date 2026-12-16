@@ -96,3 +96,45 @@ describe('mobile vault business operations (C028)', () => {
     expect(page.data.items[1].vaultIds).toEqual(['vault_1', 'vault_2']);
   });
 });
+
+describe('mobile vault error paths and PAT isolation (C184)', () => {
+  test('updateBotVaults propagates the OCC conflict without retrying', async () => {
+    const { owner, execute } = await connected();
+    execute.mockRejectedValueOnce(Object.assign(new Error('conflict'), { code: 'BOT_UPDATE_CONFLICT' }));
+    await expect(owner.updateBotVaults('agent_demo', ['vault_1'])).rejects.toMatchObject({ code: 'BOT_UPDATE_CONFLICT' });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  test('updateBotVaults propagates the unknown outcome for read-only reconciliation', async () => {
+    const { owner, execute } = await connected();
+    execute.mockRejectedValueOnce(Object.assign(new Error('unknown'), { code: 'UPDATE_OUTCOME_UNKNOWN' }));
+    await expect(owner.updateBotVaults('agent_demo', ['vault_1'])).rejects.toMatchObject({ code: 'UPDATE_OUTCOME_UNKNOWN' });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  test('checkBotVaults surfaces unconfirmed and archived results read-only', async () => {
+    const { owner, execute } = await connected();
+    execute.mockResolvedValueOnce({ data: { bot: vaultBot, archived: false, confirmed: false }, revision: 'r1' });
+    await expect(owner.checkBotVaults('agent_demo', ['vault_1'])).resolves.toMatchObject({ data: { confirmed: false, archived: false } });
+    execute.mockResolvedValueOnce({ data: { bot: vaultBot, archived: true, confirmed: false }, revision: 'r1' });
+    await expect(owner.checkBotVaults('agent_demo', ['vault_1'])).resolves.toMatchObject({ data: { archived: true, confirmed: false } });
+    expect(execute).toHaveBeenLastCalledWith('checkBotVaults', { botId: 'agent_demo', vaultIds: ['vault_1'] }, { revision: 'r1' });
+  });
+
+  test('vault calls adopt the new revision after a PAT switch', async () => {
+    const { owner, execute } = await connected();
+    execute.mockResolvedValueOnce({ data: config('r2'), revision: 'r2' });
+    await owner.configure('pat-new');
+    execute.mockResolvedValueOnce({ data: { vaultItems: [], nextPage: null }, revision: 'r2' });
+    await owner.listVaults();
+    expect(execute).toHaveBeenLastCalledWith('listVaults', {}, { revision: 'r2' });
+  });
+
+  test('CONFIG_CHANGED on a vault call reconciles and rethrows the original safe error', async () => {
+    const { owner, execute } = await connected();
+    execute.mockRejectedValueOnce(Object.assign(new Error('changed'), { code: 'CONFIG_CHANGED' }));
+    execute.mockResolvedValueOnce({ data: config('r2'), revision: 'r2' });
+    await expect(owner.listVaults()).rejects.toMatchObject({ code: 'CONFIG_CHANGED' });
+    expect(execute).toHaveBeenLastCalledWith('getConfig');
+  });
+});
