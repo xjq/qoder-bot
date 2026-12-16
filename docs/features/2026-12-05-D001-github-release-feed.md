@@ -79,6 +79,16 @@ PR：[#12](https://github.com/xjq/qoder-bot/pull/12)（Windows 段两段式实�
 - `releases/latest` 返回 v0.1.4（prerelease=false）；7 资产匿名下载均 HTTP 200；Release 正文读回与 CHANGELOG 0.1.4 条目归一化后逐字一致（publish 自动写入并校验）。
 - 本次发布为 0.1.3 正式包设备提供 Android 应用内更新真实源与首个新形态清单（D407 真机全链路验收仍待执行，旧测试签名包设备 fail-closed 需一次性手动升级）；Windows D204 真实源升级验收同样待真机执行。
 
+**v0.1.5 正式发布（2026-12-16，自动任务「每日发版」，v0.1.4 后合并 7 个 PR 达阈值：#79/#80/#81/#82/#97/#99/#100）**：
+
+- 发版前本地 `check-release-archive.mjs` 门禁 PASSED（features=58、plans=155），无待归档 plan；U175/D501/C028 等切片归档收尾均已在合入后完成。
+- 版本备料提交 `22c3213`（desktop/package.json 0.1.5 含 lockfile 根部两处 version 同步；mobile/app.json version 0.1.5、versionCode 6；CHANGELOG.md 先行写入 0.1.5 条目并经 `extract-changelog.mjs` 本地提取校验通过；desktop ci + test 255/255、mobile test 532/532 + typecheck 通过）。
+- run [49783708348](https://github.com/xjq/qoder-bot/actions/runs/49783708348)：preflight（tag/版本/versionCode 递增/CHANGELOG 提取）/archive-gate/test-build-gate/build（Windows）/android-assets/mac-assets/publish 全绿，一次通过，无门禁拒发（release id 484695613，publishedAt 2026-12-16T11:32:16Z）。
+- 发布结果核对：[Release v0.1.5](https://github.com/xjq/qoder-bot/releases/tag/v0.1.5) 正式版（非 draft/prerelease，标题经发布后编辑为「QoderBot v0.1.5」），资产 7 项：`QoderBot-Setup-0.1.5.exe`（122221979 字节）、`.exe.blockmap`（129287 字节）、`latest.yml`、`QoderBot-Android-0.1.5.apk`（81022547 字节）、`android-update.json`、`QoderBot-0.1.5-mac.zip`（217049644 字节）、`latest-mac.yml`。
+- `latest.yml` version=0.1.5、path 与 exe 名一致、size 与资产一致；`latest-mac.yml` version=0.1.5、path 与 zip 名一致、size 与资产一致；sha512 经 CI 双重自检。`android-update.json` = `{versionCode:6, url:"https://github.com/xjq/qoder-bot/releases/download/v0.1.5/QoderBot-Android-0.1.5.apk", sha256:"5123d082c3d1b9276817a476abe3a772d336e4a39b6cd169958ac386de7d15d7"}`（pinned 下载直链形态）；独立匿名按清单 url 下载 APK 实算 sha256 逐字一致；versionCode 6 > v0.1.4 基线 5，递增门禁通过路径再次真实取证。
+- `releases/latest` 返回 v0.1.5（prerelease=false）；7 资产匿名下载均 HTTP 200；Release 正文读回与 CHANGELOG 0.1.5 条目归一化后逐字一致（publish 自动写入并校验）。
+- 本次发布为 0.1.4 正式包设备提供 Android 应用内更新真实源（D407 真机全链路验收仍待执行）；Windows D204 真实源升级验收同样待真机执行。
+
 ## 未验证面与剩余范围
 
 - 预发布语义验证（`-rc.N`/`-beta.N` tag 的 `releases/latest` 不返回 prerelease）：未执行，留待首次预发布。
