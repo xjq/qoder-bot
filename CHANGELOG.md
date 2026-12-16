@@ -2,6 +2,39 @@
 
 本文件记录 QoderBot 每个正式版本的用户向变更。每次发版（推送 `v*` tag 发布 GitHub Release）时同步更新本文件，条目与对应 Release 正文保持一致。
 
+## [0.1.5] - 2026-12-16
+
+本版本把多 Bot 群聊带到 Windows 桌面端（真实窗口验收通过），为 Android 带来 Bot 分组折叠/展开，并打下 Bot 绑定云端凭据库（Vault）的底层能力；iOS 构建流水线与群聊/列表预览适配核验持续推进。
+
+**✨ 新功能**
+
+- **多 Bot 群聊（Windows 桌面端）**
+Windows 桌面客户端现已支持群聊完整交互：创建群聊（1–10 个成员）、多成员回复气泡与发言归属、`@成员` 点名、成员查看/添加/移除、打断当前轮，与 Web/Android 体验一致；已在真实 Windows 桌面窗口完成端到端验收（含真实云多成员接力）。macOS 复用同一前端代码，群聊适配面已完成代码级核验，真机验收尚未执行（#62、#63）。
+- **Bot 分组折叠与展开（Android）**
+Bot 列表的分组标题（含「未分组」）现在可点击折叠/展开，带箭头与成员数提示；折叠偏好按账号本地持久保存，重启应用、缓存重建后不丢失（#78）。
+- **Bot 绑定云端凭据库（Vault）底层能力**
+共享核心现支持只读发现账号下的 Vault 与凭据元数据（全程脱敏，不读取秘密内容）、将 Vault 绑定到 Bot，并在该 Bot 新建会话时自动注入，让 Bot 在云端会话中使用你配置的凭据；凭据库管理界面在后续版本提供（#91）。
+
+**📦 发布与更新**
+
+- iOS 模拟器无签名构建流水线已合入并完成真实 CI 构建取证（#83）；iOS 群聊键盘避让等适配切片（#65）与 Bot 列表预览核验切片（#40）同步合入，为后续 iOS 安装包做准备。本版本仍不提供 iOS 安装包。
+- Android 安装包 versionCode 递增至 6，`android-update.json` 更新清单同步更新。
+
+**⚠️ 已知限制**
+
+- 群聊的 macOS 真机验收尚未完成（代码级核验已通过）；iOS 群聊适配已合入但原生验收未执行。真实云多成员委派/接力的提示词实效、配额与费用尚未系统实测。
+- Vault 绑定的真实云实效尚未实测；凭据库查看/绑定界面在后续版本提供，当前版本暂无可操作入口。
+- 记忆自动整理（Dream）的真实云整理质量与费用尚未实测；记忆条目查看/编辑界面在后续版本提供。
+- 对话创建 Skill 的真实云创建/绑定尚未实测；Skill 管理界面与显式调用在后续版本提供。
+- Windows 安装包未代码签名，首次运行或更新安装可能触发 SmartScreen 安全提示；Windows 应用内更新的真实源升级验收尚未完成；消费者版 Windows 与 NSIS 安装路径的群聊验收尚未覆盖。
+- macOS 包未签名未公证，首次打开需右键 → 打开；应用内覆盖升级需签名后才可用，当前升级请手动下载新 zip；macOS 真机 GUI 验收尚未完成。
+- Android 应用内更新的真机全链路验收（含新形态清单端到端）尚未完成；此前安装测试签名包的设备与正式包签名不同，需卸载后重装（卸载会清除本地数据）。
+- Markdown 渲染与 Bot 列表预览的 Windows/macOS 原生窗口验收尚未完成；iOS 呈现适配已合入，交互式业务验收待 iOS 构建产物验收。
+- 桌面端图片消息仍以占位卡片展示，真图渲染在后续版本提供。
+- Firefox 下侧栏滚动条静止时仍显示（Chromium-only 设计）。
+
+**资产清单**：Windows NSIS 安装包（`.exe`）、`.exe.blockmap`、`latest.yml`；Android 正式签名 APK（`QoderBot-Android-0.1.5.apk`）、`android-update.json`；macOS universal zip（`QoderBot-0.1.5-mac.zip`）、`latest-mac.yml`。
+
 ## [0.1.4] - 2026-12-15
 
 本版本带来多 Bot 群聊（Web 与 Android）、长对话记忆自动整理与无感会话轮换，以及 Bot 专属云端记忆库与对话创建 Skill 的底层能力；Android 更新检查改用更稳定的 GitHub Releases 下载链路。
@@ -178,6 +211,7 @@ SSE 增量输出、断线自动补齐、随时打断当前轮并在同会话继�
 
 **资产清单**：Windows NSIS 安装包（`.exe`）、`.exe.blockmap`、`latest.yml`（更新源元数据）。
 
+[0.1.5]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.5
 [0.1.4]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.4
 [0.1.3]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.3
 [0.1.2]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.2
