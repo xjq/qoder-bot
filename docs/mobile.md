@@ -25,10 +25,11 @@
 
 - 组件接收归一化数据和 owner 回调，保留原生 tokens/字体/圆角/头像/气泡/输入框尺寸；草稿清理与异步锁由受控动作结果驱动。
 - 布局/交互适配涉及安全区、键盘避让、触控/长按、旋转及字体缩放，不以桌面 DOM/CSS 尺寸覆盖 RN。
-- 2026-12-13 U174（Issue #39/PR #51）：HomeScreen 列表项名字下方单行副标题显示最近消息首句（消费 C020 列表级 `previews` 映射，分页 append 合并），优先级 pending「结果待确认」→ 预览 → 兜底「云端对话」；当前聊天 Bot 预览经互斥路由 remount 重读更新。Android 云手机真机验收通过，iOS 独立验收待 U175，见 [U174 归档记录](./features/2026-12-13-U174-bot-list-preview-android.md)。
+- 2026-12-13 U174（Issue #39/PR #51）：HomeScreen 列表项名字下方单行副标题显示最近消息首句（消费 C020 列表级 `previews` 映射，分页 append 合并），优先级 pending「结果待确认」→ 预览 → 兜底「云端对话」；当前聊天 Bot 预览经互斥路由 remount 重读更新。Android 云手机真机验收通过，iOS 核验切片已随 U175 合入（仅待 iOS 模拟器/真机业务验收），见 [U174 归档记录](./features/2026-12-13-U174-bot-list-preview-android.md)。
 - 2026-12-13 U124（Issue #46/PR #49）：`assistant` 消息经 `Markdown.tsx` 原生组件树渲染安全基础 Markdown（共享零依赖解析器 [server/markdown.mjs](../server/markdown.mjs)，白名单 AST，超预算/异常降级纯文本），`user` 保持纯文本；围栏代码卡显式高度 = 行数 × 20dp × fontScale（D1 修复 Android Fabric 误测量）。Android 云手机真机复测通过，iOS 独立验收待 U125，见 [U124 归档记录](./features/2026-12-13-U124-markdown-basic-android.md)。
 - 2026-12-15 Issue #78（PR #80，merge `301d845`）：HomeScreen 分组标题（含「未分组」）点击独立折叠/展开，文本箭头 ▸/▾ + 成员数 + a11y 状态；折叠态经 [ui-prefs.ts](../mobile/src/business/ui-prefs.ts) 存独立偏好库 `qoderbot-ui-prefs.sqlite`（scope=PAT sha256，独立于每 PAT 业务缓存，缓存重建不丢），杀进程重开恢复，读写失败静默降级默认展开；折叠仅影响展示不改分页语义，残留 key 清理仅在分页完结时执行。Android 云手机真机验收 A01–A09 通过，iOS 共享表现层随动、独立验收另立候选，见 [Issue #78 归档记录](./features/2026-12-15-issue78-android-group-collapse.md)。
 - 2026-12-15 C165（Issue #65/PR #81，merge `e364ccc`）：iOS 群聊平台适配切片——CreateGroupScreen iOS-only KAV padding、MessageList `keyboardShouldPersistTaps="handled"`、成员浮层打开时 `Keyboard.dismiss()`，复用 C164 共享 RN 群聊 UI 零分叉；mobile 505/505 + typecheck 通过，iOS 模拟器/真机端到端验收未执行（Linux 环境无 macOS/Xcode），Android 真机 tap 语义复验待补，见 [C165 切片交付记录](./features/2026-12-15-C165-group-chat-ios-slice.md)。
+- 2026-12-16 U175（Issue #40/PR #100，merge `7f91385`）：iOS Bot 列表副标题核验切片——共享 HomeScreen 渲染路径逐项核对零 iOS 偏差（零生产代码改动，无 `Platform.OS` 分叉），补齐 2 条群聊行（`kind:'group'`）副标题合成回归（`home-screen.test.tsx:163-192`）；mobile 532/532 + typecheck + CI 全绿，PR head iOS arm64 模拟器真实构建产物断言通过（主二进制与 D501 master 基线逐字节一致）；iOS 交互式业务验收与真实云 previews 实效未验（plan 保留跟踪），见 [U175 切片交付记录](./features/2026-12-16-U175-bot-list-preview-ios-slice.md)。
 
 ## 5. 本机编译与回归入口
 

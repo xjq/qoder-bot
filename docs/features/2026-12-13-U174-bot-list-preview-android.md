@@ -4,7 +4,7 @@
 - Issue：https://github.com/xjq/qoder-bot/issues/39 （已随 PR 合并自动关闭，原生状态 `Done`）
 - PR：https://github.com/xjq/qoder-bot/pull/51 （merge commit `2c55956`，2026-12-13 合入 master；head `8853363`，分支 `ui/u174-bot-list-preview-android`）
 - 类型：新增（移动端表现层信息展示）
-- 适用范围：Android（Expo/RN 表现层 + App 内业务层数据消费）；iOS 仅共享 HomeScreen 代码随动，独立验收属 U175（#40）；Web/桌面属 U173（#38）；共享核心与契约零改动，消费 C020（#37/PR #43）列表级 `previews` 映射，见 [C020 归档记录](2026-12-12-C020-bot-last-message-preview-core.md)
+- 适用范围：Android（Expo/RN 表现层 + App 内业务层数据消费）；iOS 仅共享 HomeScreen 代码随动，独立验收属 U175（#40，核验切片已合入 PR #100，仅待 iOS 模拟器/真机业务验收，见 [U175 切片交付记录](2026-12-16-U175-bot-list-preview-ios-slice.md)）；Web/桌面属 U173（#38）；共享核心与契约零改动，消费 C020（#37/PR #43）列表级 `previews` 映射，见 [C020 归档记录](2026-12-12-C020-bot-last-message-preview-core.md)
 
 ## 设计定案
 
@@ -39,7 +39,7 @@ Issue #39 曾有两份互斥设计评论，人工裁定「按设计2走」（202
 
 ## 未验证面与残留风险
 
-- iOS 独立验收不在本项（U175/#40，依赖 Issue #24 iOS 链路）；Web/桌面展示由 U173 承接。
+- iOS 独立验收不在本项（U175/#40，核验切片已合入 PR #100，仅待 iOS 模拟器/真机业务验收）；Web/桌面展示由 U173 承接。
 - pending 优先、空串兜底真机未构造（合成覆盖）；云手机为 Android 12（CPU 渲染），与 Android 16 真机 ROM 差异属残留风险，不以云手机结果外推全真机矩阵。
 - 流式逐字刷新、未读数、时间戳等不做范围未验（设计明确不做）。
 

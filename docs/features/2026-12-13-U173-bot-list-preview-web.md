@@ -4,7 +4,7 @@
 - Issue：https://github.com/xjq/qoder-bot/issues/38 （已随 PR 合并自动关闭，原生状态 `Done`）
 - PR：https://github.com/xjq/qoder-bot/pull/48 （merge commit `464a1b1`，2026-12-13 合入 master）
 - 类型：新增（表现层信息展示）；**切片合入**——Web 验收通过，Windows/macOS 真机窗口验收未执行
-- 适用范围：服务器 Web / Windows / macOS（桌面承载同一 Web 产物，数据经 IPC 透传，无桌面壳改动）；Android/iOS 不适用（U174 #39 / U175 #40 候选承接）；共享核心、契约、server、桌面壳、移动端零改动
+- 适用范围：服务器 Web / Windows / macOS（桌面承载同一 Web 产物，数据经 IPC 透传，无桌面壳改动）；Android/iOS 不适用（U174 #39 已交付、U175 #40 核验切片已合入，分别承接）；共享核心、契约、server、桌面壳、移动端零改动
 - 数据依赖：[C020 最近消息预览共享核心](2026-12-12-C020-bot-last-message-preview-core.md)（契约 v13 列表级 `previews` 映射，PR #43 已合入）
 
 ## 实际交付范围
@@ -37,4 +37,4 @@
 - 真实云「已打断」标记路径的浏览器取证：受云侧停止确认延迟阻塞（QA OBS-3，U173 范围外的真实云取消链路观察，取消/SSE 代码与 master 完全一致，非本项回归）；语义由单测覆盖。建议移交 cancel-turn 负责人评估 QCA 停止确认延迟与部分消息持久化口径。
 - 浏览器级分页 loadMore 合并：当前数据量无法触发分页令牌，合并逻辑由单测覆盖 + 输入源实测佐证。
 - OBS-2 welcome-unknown 窗口期语义裁定（表现层边界，非实现偏离设计）。
-- Android/iOS 展示与验收由 U174（#39）/ U175（#40）承接，仍为候选。
+- Android/iOS 展示与验收由 U174（#39）/ U175（#40）承接：U174 已交付并真机验收，U175 核验切片已合入（PR #100，仅待 iOS 模拟器/真机业务验收，见 [U175 切片交付记录](2026-12-16-U175-bot-list-preview-ios-slice.md)）。

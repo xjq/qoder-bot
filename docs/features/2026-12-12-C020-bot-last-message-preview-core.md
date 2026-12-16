@@ -4,7 +4,7 @@
 - Issue：https://github.com/xjq/qoder-bot/issues/37 （已随 PR 合并关闭）
 - PR：https://github.com/xjq/qoder-bot/pull/43 （merge commit `b2bd29c`，2026-12-12 合入 master）
 - 类型：新增（共享数据能力）
-- 适用范围：共享业务核心 / server BFF（契约 v12 → v13）、桌面 IPC 透传、移动业务层类型；各端 UI 展示不在本片：Web 展示 U173 已合入（#38/PR #48，见 [U173 切片交付记录](2026-12-13-U173-bot-list-preview-web.md)，仅待桌面真机验收），Android 展示 U174 已交付并通过真机验收（#39/PR #51，见 [U174 归档记录](2026-12-13-U174-bot-list-preview-android.md)），iOS 展示 U175 #40 仍为候选
+- 适用范围：共享业务核心 / server BFF（契约 v12 → v13）、桌面 IPC 透传、移动业务层类型；各端 UI 展示不在本片：Web 展示 U173 已合入（#38/PR #48，见 [U173 切片交付记录](2026-12-13-U173-bot-list-preview-web.md)，仅待桌面真机验收），Android 展示 U174 已交付并通过真机验收（#39/PR #51，见 [U174 归档记录](2026-12-13-U174-bot-list-preview-android.md)），iOS 核验切片 U175 已合入（#40/PR #100，见 [U175 切片交付记录](2026-12-16-U175-bot-list-preview-ios-slice.md)，仅待 iOS 模拟器/真机业务验收）
 
 ## 实际交付范围
 
@@ -35,4 +35,4 @@ Issue #37 存在两份设计评论与两个竞争 PR（#43 列表级映射 / #42
 ## 未验证面与剩余范围
 
 - 真实云联调 `GET /api/bots`（无 PAT 凭据）未执行；已由模拟上游真实 HTTP 集成覆盖同路径。
-- 各端展示验收属 U173/U174/U175 与测试验收阶段；1 项低严重度观察项（仅 web mock，不阻塞）见 QA 报告。
+- 各端展示验收属 U173/U174/U175 与测试验收阶段（U173/U174 已交付，U175 核验切片已合入、仅待 iOS 业务验收）；1 项低严重度观察项（仅 web mock，不阻塞）见 QA 报告。
