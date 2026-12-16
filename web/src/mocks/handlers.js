@@ -682,6 +682,7 @@ export const handlers = [
     requireCurrent(revision);
     const vaultIds = vaultIdsInput(body.vaultIds);
     const record = findBot(store, id, true);
+    if (getScenario() === 'vault-conflict') reject('BOT_UPDATE_CONFLICT');
     const current = record.bot.vaultIds ?? [];
     const noWrite = JSON.stringify(current) === JSON.stringify(vaultIds);
     const baseVersion = record.version ?? 1;
@@ -691,6 +692,7 @@ export const handlers = [
       record.bot = { ...record.bot };
       if (vaultIds.length) record.bot.vaultIds = vaultIds; else delete record.bot.vaultIds;
     }
+    if (getScenario() === 'vault-unknown') reject('UPDATE_OUTCOME_UNKNOWN');
     return reply({ bot: record.bot }, 200, revision, true);
   }),
   parameterRoute('post', '/api/bots/[^/?]+/vaults/check', async ({ request, id, store, revision }) => {
@@ -808,10 +810,18 @@ export const handlers = [
     return reply({ sessionId: id, status: 'canceling' }, 202, revision, true);
   }),
   // C028/v19: read-only vault discovery — cloud-authoritative whitelisted projections,
-  // no local cache and no stale fallback at this layer.
-  route('get', '/api/vaults', ({ store, revision }) => reply({ vaultItems: store.vaults.map(vault => ({ ...vault })), nextPage: null }, 200, revision)),
-  parameterRoute('get', '/api/vaults/[^/?]+/entries', ({ id, store, revision }) => {
+  // no local cache and no stale fallback at this layer. C181: the default fixture stays a
+  // single page; only the vault-multipage scenario pages with opaque pass-through tokens.
+  route('get', '/api/vaults', ({ url, store, revision }) => {
+    if (getScenario() !== 'vault-multipage') return reply({ vaultItems: store.vaults.map(vault => ({ ...vault })), nextPage: null }, 200, revision);
+    const { items, nextPage } = page(store, 'vaults', store.vaults, url.searchParams.get('page'), 1);
+    return reply({ vaultItems: items.map(vault => ({ ...vault })), nextPage }, 200, revision);
+  }),
+  parameterRoute('get', '/api/vaults/[^/?]+/entries', ({ url, id, store, revision }) => {
     if (!store.vaults.some(vault => vault.id === id)) reject('VAULT_UNAVAILABLE');
-    return reply({ authEntries: (store.vaultEntries.get(id) ?? []).map(entry => ({ ...entry })), nextPage: null }, 200, revision);
+    const entries = (store.vaultEntries.get(id) ?? []).map(entry => ({ ...entry }));
+    if (getScenario() !== 'vault-multipage') return reply({ authEntries: entries, nextPage: null }, 200, revision);
+    const { items, nextPage } = page(store, `vault-entries:${id}`, entries, url.searchParams.get('page'), 2);
+    return reply({ authEntries: items, nextPage }, 200, revision);
   }),
 ];

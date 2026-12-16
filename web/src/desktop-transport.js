@@ -53,6 +53,9 @@ function operationFor(url, method, body) {
       if (parts.length === 3 && parts[2] === 'members' && method === 'GET') return ['getGroupMembers', input];
       if (parts.length === 3 && parts[2] === 'members' && method === 'POST') return ['updateGroupMembers', input];
       if (parts.length === 4 && parts[2] === 'members' && parts[3] === 'check' && method === 'POST') return ['checkGroupMembers', input];
+      // C181/v19: vault binding routes map onto the C028 named-table methods (additive only).
+      if (parts.length === 3 && parts[2] === 'vaults' && method === 'POST') return ['updateBotVaults', input];
+      if (parts.length === 4 && parts[2] === 'vaults' && parts[3] === 'check' && method === 'POST') return ['checkBotVaults', input];
       if (parts.length === 3 && parts[2] === 'session' && method === 'GET') return ['findSession', input];
       if (parts.length === 3 && parts[2] === 'session' && method === 'POST') return ['startSession', input];
       if (parts.length === 3 && parts[2] === 'messages' && method === 'GET') return ['getTimeline', { ...input, ...page }];
@@ -61,6 +64,10 @@ function operationFor(url, method, body) {
       if (method === 'POST' && parts.length === 3 && parts[2] === 'group') return ['moveBot', input];
       if (method === 'POST' && parts.length === 4 && parts[2] === 'group' && parts[3] === 'check') return ['checkBotGroup', input];
     }
+  }
+  if (parts[0] === 'vaults') {
+    if (parts.length === 1 && method === 'GET') return ['listVaults', page];
+    if (parts.length === 3 && parts[1] && parts[2] === 'entries' && method === 'GET') return ['listVaultAuthEntries', { vaultId: parts[1], ...page }];
   }
   if (parts[0] === 'sessions' && parts[1]) {
     if (body && Object.hasOwn(body, 'sessionId')) throw failure('INVALID_INPUT', 400);
