@@ -28,6 +28,7 @@ export function VaultBindingScreen({ owner, bot, revision, onClose, onUpdated }:
   const [target, setTarget] = useState<string[]>(bot.vaultIds ?? []);
   const [vaults, setVaults] = useState<Vault[]>([]);
   const [nextPage, setNextPage] = useState<string | null>(null);
+  const [listReady, setListReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -42,6 +43,7 @@ export function VaultBindingScreen({ owner, bot, revision, onClose, onUpdated }:
   const load = useCallback(async (page?: string, append = false) => {
     const generation = ++epoch.current;
     setLoading(true);
+    if (!append) setListReady(false);
     try {
       const list = await owner.listVaults(page);
       if (generation !== epoch.current) return;
@@ -54,6 +56,7 @@ export function VaultBindingScreen({ owner, bot, revision, onClose, onUpdated }:
         ? [...new Map([...before, ...list.data.vaultItems].map(vault => [vault.id, vault])).values()]
         : list.data.vaultItems);
       setNextPage(list.data.nextPage);
+      setListReady(true);
     } catch (caught) {
       if (generation === epoch.current) setError(toUiError(caught).message);
     } finally {
@@ -67,8 +70,8 @@ export function VaultBindingScreen({ owner, bot, revision, onClose, onUpdated }:
   }, [load, revision]);
 
   const vaultById = new Map(vaults.map(vault => [vault.id, vault]));
-  // 仅在分页完结时才把未出现的已绑定 ID 断言为失效；未加载不代表不存在。
-  const fullyLoaded = nextPage === null;
+  // 仅在加载成功且分页完结时才把未出现的已绑定 ID 断言为失效；未加载/加载失败不代表不存在。
+  const fullyLoaded = listReady && nextPage === null;
   const isInvalid = (id: string) => fullyLoaded && !vaultById.has(id);
   const changed = !sameIdSet(target, bound);
   const tooMany = target.length > VAULT_BINDINGS_MAX;
@@ -203,7 +206,7 @@ export function VaultBindingScreen({ owner, bot, revision, onClose, onUpdated }:
       {bound.length === 0 ? <Text style={[type.small, { color: p.ink3 }]}>尚未绑定任何 Vault</Text> : null}
       {bound.map(id => vaultRow(id, 'current'))}
       <Text style={[type.small, { color: p.ink2 }]}>可选 Vault</Text>
-      {!loading && vaults.length === 0 ? <Text style={[type.small, { color: p.ink3 }]}>当前 PAT 下暂无 Vault，请先在 QCA 平台配置</Text> : null}
+      {listReady && !loading && vaults.length === 0 ? <Text style={[type.small, { color: p.ink3 }]}>当前 PAT 下暂无 Vault，请先在 QCA 平台配置</Text> : null}
       {addable.length === 0 && vaults.length > 0 ? <Text style={[type.small, { color: p.ink3 }]}>暂无已加载的可绑定 Vault</Text> : null}
       {addable.map(vault => vaultRow(vault.id, 'add'))}
       {nextPage ? (

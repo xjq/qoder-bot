@@ -163,6 +163,31 @@ describe('VaultBindingScreen Vault 绑定管理 (C184)', () => {
     expect(screen.queryByLabelText(/创建/)).toBeNull();
   });
 
+  test('初始加载未完成不把已绑定 Vault 断言为失效、不显空态引导 (D1)', async () => {
+    const owner = fakeOwner();
+    let resolveList!: (value: { data: { vaultItems: Vault[]; nextPage: string | null }; revision: string }) => void;
+    owner.listVaults.mockImplementationOnce(() => new Promise(resolve => { resolveList = resolve; }));
+    renderVault(owner);
+    await screen.findByText('正在读取 Vault…');
+    expect(screen.getByLabelText('解绑 vault_a')).toBeTruthy();
+    expect(screen.queryByText('已失效')).toBeNull();
+    expect(screen.queryByText('当前 PAT 下暂无 Vault，请先在 QCA 平台配置')).toBeNull();
+    resolveList({ data: { vaultItems: [vaultA], nextPage: null }, revision: 'r1' });
+    await screen.findByLabelText('解绑 团队凭据');
+    expect(screen.queryByText('已失效')).toBeNull();
+  });
+
+  test('列表加载失败不误标已失效、不误显空态引导，保留已绑定行与错误提示 (D1)', async () => {
+    const owner = fakeOwner();
+    owner.listVaults.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'CLOUD_TIMEOUT' }));
+    renderVault(owner);
+    await screen.findByText('云端请求超时');
+    expect(screen.getByLabelText('解绑 vault_a')).toBeTruthy();
+    expect(screen.queryByText('已失效')).toBeNull();
+    expect(screen.queryByText('当前 PAT 下暂无 Vault，请先在 QCA 平台配置')).toBeNull();
+    expect(screen.getByLabelText('保存 Vault 绑定').props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
   test('失效已绑定 Vault：标记已失效、含失效项保存被阻、可解绑保存、不能重新绑定', async () => {
     const owner = fakeOwner();
     const staleBot: Bot = { ...chatBot, vaultIds: ['vault_gone'] };
