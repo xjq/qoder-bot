@@ -65,7 +65,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 qoder-bot/
 ├── .github/
 │   ├── actions/            复用复合 Action（桌面分发构建、Android 正式签名构建）
-│   └── workflows/          CI、发版流水线、平台打包与归档自动化工作流
+│   └── workflows/          CI、发版流水线与平台打包工作流
 ├── AGENTS.md               项目总览、功能规划、命令与文档入口
 ├── README.md               项目简介与快速开始
 ├── CHANGELOG.md            用户向变更日志，每次发版时更新

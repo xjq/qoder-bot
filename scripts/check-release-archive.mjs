@@ -296,7 +296,7 @@ export function checkReleaseArchive({
       );
       if (!inFeatures && !inUpdatedPlan) {
         errors.push(
-          `[unarchived-merged-pr] PR #${pr.number}（${pr.title || pr.headRefName}）关闭了 Issue #${issueNum}，但 docs/features/ 无归档记录且 docs/plans/ 无已合入状态更新；请先运行 product-qoderwake-xcoding 归档收尾`
+          `[unarchived-merged-pr] PR #${pr.number}（${pr.title || pr.headRefName}）关闭了 Issue #${issueNum}，但 docs/features/ 无归档记录且 docs/plans/ 无已合入状态更新；请先完成功能归档并更新 docs/features.md`
         );
       }
     }

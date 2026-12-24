@@ -275,28 +275,3 @@ test('release 工作流前置 preflight、archive-gate 与 verify 只读门禁�
   assert.match(yaml.slice(androidStart, macStart), /needs: \[preflight, archive-gate, verify\]/);
   assert.match(yaml.slice(macStart, publishStart), /needs: \[preflight, archive-gate, verify\]/);
 });
-
-test('product-qoderwake-xcoding 归档工作流与防循环守卫配置正确', async () => {
-  const productYaml = await readFile(new URL('../../.github/workflows/product-qoderwake-xcoding.yml', import.meta.url), 'utf8');
-  const deployYaml = await readFile(new URL('../../.github/workflows/deploy-qoderwake-xcoding.yml', import.meta.url), 'utf8');
-  const testYaml = await readFile(new URL('../../.github/workflows/test-qoderwake-xcoding.yml', import.meta.url), 'utf8');
-
-  assert.match(productYaml, /name: product-qoderwake-xcoding/);
-  assert.match(productYaml, /https:\/\/api\.qoder\.com\.cn\/v1\/qoderwake\/automation\/invoke\/atk_IJYZBCLO4D6CWGKC4JY6XSW7HGYO6SPY/);
-  assert.match(productYaml, /group: product-qoderwake-xcoding-master/);
-  assert.match(productYaml, /cancel-in-progress: false/);
-  assert.ok(!productYaml.includes('contents: write'), 'product-qoderwake-xcoding must stay read-only');
-  assert.match(productYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'docs\/archive-'\)/);
-  assert.match(productYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'chore\/archive-'\)/);
-  assert.match(productYaml, /state_reason == 'not_planned'/);
-
-  // deploy 与 test 工作流均跳过纯文档归档分支，防止死循环；test 工作流以 CI 绿灯为前置门禁
-  assert.match(deployYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'docs\/archive-'\)/);
-  assert.match(deployYaml, /!startsWith\(github\.event\.pull_request\.head\.ref, 'chore\/archive-'\)/);
-  assert.match(testYaml, /workflows: \["CI"\]/);
-  assert.match(testYaml, /github\.event\.workflow_run\.conclusion == 'success'/);
-  assert.match(testYaml, /checks: read/);
-  assert.match(testYaml, /select\(\.name == "CI gate"\)/);
-  assert.match(testYaml, /!startsWith\(github\.event\.workflow_run\.head_branch, 'docs\/archive-'\)/);
-  assert.match(testYaml, /!startsWith\(github\.event\.workflow_run\.head_branch, 'chore\/archive-'\)/);
-});
