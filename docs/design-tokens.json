@@ -8,53 +8,13 @@
     "opacity": "0..1"
   },
   "defaults": {
-    "profile": "workspace",
+    "profile": "console",
     "appearance": "system",
     "accent": "cobalt",
     "motion": "system"
   },
   "color": {
     "profiles": {
-      "workspace": {
-        "light": {
-          "canvas": "#FFFFFF",
-          "sidebar": "#F7F8FA",
-          "panel": "#FFFFFF",
-          "text": "#19212C",
-          "muted": "#657080",
-          "border": "#E2E6EB",
-          "hover": "#E8EBF0"
-        },
-        "dark": {
-          "canvas": "#191C23",
-          "sidebar": "#1E222B",
-          "panel": "#242934",
-          "text": "#F0F2F7",
-          "muted": "#A3ABBA",
-          "border": "#343B49",
-          "hover": "#313744"
-        }
-      },
-      "studio": {
-        "light": {
-          "canvas": "#FAF9F6",
-          "sidebar": "#F4F3EF",
-          "panel": "#FEFEFA",
-          "text": "#222B27",
-          "muted": "#62716A",
-          "border": "#E5E5DC",
-          "hover": "#E8EAE2"
-        },
-        "dark": {
-          "canvas": "#191F1D",
-          "sidebar": "#202925",
-          "panel": "#252F2B",
-          "text": "#EEF4EF",
-          "muted": "#A2B4AA",
-          "border": "#38463E",
-          "hover": "#303B35"
-        }
-      },
       "console": {
         "light": {
           "canvas": "#FCFCFE",
@@ -105,7 +65,6 @@
       "selectionTint": { "light": 0.11, "dark": 0.20 },
       "selectionBorderTint": 0.26,
       "railTint": 0.08,
-      "heroTint": 0.06,
       "pressedNeutralTint": 0.09,
       "actionHoverTint": 0.08,
       "actionPressedTint": 0.14,
@@ -226,8 +185,6 @@
       "collapsedSidebarWidth": 56,
       "narrowBreakpoint": 700,
       "profiles": {
-        "workspace": { "sidebarWidth": 264, "railWidth": 0, "rowMinHeight": 48, "rowAvatar": 32, "groupGap": 12, "shellInset": 0, "rowRadius": 8 },
-        "studio": { "sidebarWidth": 272, "railWidth": 0, "rowMinHeight": 52, "rowAvatar": 36, "groupGap": 12, "shellInset": 8, "rowRadius": 12 },
         "console": { "sidebarWidth": 228, "railWidth": 52, "rowMinHeight": 48, "rowAvatar": 32, "groupGap": 16, "shellInset": 0, "rowRadius": 6 }
       }
     },
