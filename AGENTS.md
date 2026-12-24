@@ -23,12 +23,12 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 
 [docs/plans/](docs/plans/) 是未来功能规划入口
 
-| 分类 | 目录 | Issue 标签 |
-|---|---|---|
-| 核心功能 | [core](docs/plans/core/) | `core` |
-| 辅助功能 | [auxiliary](docs/plans/auxiliary/) | `auxiliary` |
-| 界面美化 | [ui](docs/plans/ui/) | `ui` |
-| 部署 | [deployment](docs/plans/deployment/) | `deployment` |
+| 分类 | 目录 | Issue 标签 | 分支前缀 |
+|---|---|---|---|
+| 核心功能 | [core](docs/plans/core/) | `core` | `core/` |
+| 辅助功能 | [auxiliary](docs/plans/auxiliary/) | `auxiliary` | `auxiliary/` |
+| 界面美化 | [ui](docs/plans/ui/) | `ui` | `ui/` |
+| 部署 | [deployment](docs/plans/deployment/) | `deployment` | `deployment/` |
 
 **Web 优先垂直闭环与彻底去依赖拆解**：每次收到新功能需求，先查阅[功能点索引](docs/features.md)，按需读取对应正式文档（`docs/features/`、唯一接口契约、各端开发说明）与对应代码，确认该功能与已有功能的关系——已完成、部分完成还是存在矛盾，并记录可复核证据；随后按以下铁律拆解：
 - **优先建议网页端实现验证**：新功能**首先在网页端做成端到端垂直闭环**（`server/` 共享纯核心 + BFF HTTP/SSE 契约 + `web/` 前端界面 + 真实浏览器/部署验证），在单个可独立验证的需求内一次交付。共享业务逻辑仍须写在 `server/` 根级纯模块并遵守 `core-boundary.test.mjs` 边界，为后续四端复用打好基础；但本阶段**不提前开发 `desktop/` 或 `mobile/` 新功能适配**（仅保持四端既有 CI 绿灯兼容），也**不提前为 Windows / macOS / Android / iOS 批量生成 plan 或 Issue**。待网页端验证可用并合入 `master` 后，再由用户按需为其余四端另开新 Issue。
@@ -37,6 +37,12 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
   - 单个需求过大时，只按用户可独立体验的垂直子能力切分；若子切片 B 客观上依赖子切片 A 的代码或数据形态，则**仅先发布 A，待 A 合入 `master` 后再按需发布 B**；
   - 若依赖尚未证实的 QCA 外部能力，可先单独发布一次「能力取证」需求（产出证据文档并合入 `master`），**不同步提前发开发需求**，待取证合入后再发布 Web 开发需求；
   - Web 合入后用户为其余四端另开新 Issue 时，同样须保持活跃 Issue 零互赖：鉴于 Windows/macOS 共用 `desktop/`、Android/iOS 共用 `mobile/`，涉及共享端层改动时先分别独立落地 Windows（含 `desktop/` 桥接）与 Android（含 `mobile/` 共享层），合入 `master` 后再按需另开 macOS / iOS 新 Issue（若纯 Web 改动零 `desktop/` 桥接变更，则 Windows 与 macOS 无代码耦合）。
+
+**分支命名**：功能开发应基于最新 `master` 创建独立功能分支（不在 `master` 上直接开发），分支名须与上述规划分类对应：
+- **有规划编号**：`<分类>/<规划编号>-<简短描述>`，前缀取对应分类目录/标签名（`core/`、`auxiliary/`、`ui/`、`deployment/`），规划编号小写（例：`core/c028-bot-vault-binding`、`ui/u175-ios-bot-list-preview`、`deployment/d501-ios-simulator-build`）。
+- **无对应规划编号**：用 Issue 编号代替规划编号，即 `<分类>/issue<编号>-<简短描述>`（例：`auxiliary/issue17-hide-menubar`、`ui/issue78-android-group-collapse`）。
+- **纯文档归档 PR（例外）**：若需单独提 PR 做归档，使用 `docs/archive-<编号或issueN>-<简短描述>` 或 `chore/archive-<...>`（便于发版归档门禁识别跳过）。
+- 分类标签缺失或与规划目录不一致时先确认归类，不自行任选前缀。
 
 **功能归档**：确认功能已经完成后，从 `docs/plans/` 移入 `docs/features/`，并更新[功能点索引](docs/features.md)。
 
