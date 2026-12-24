@@ -191,6 +191,9 @@ qoder-bot/
 │   ├── web.md              Web 前端实现与历史验收证据
 │   ├── desktop.md          桌面端壳、IPC 与运行时
 │   ├── mobile.md           移动端 App 内业务层与原生适配
+│   ├── design-system.md    Windows/macOS/Android/iOS 未来共用视觉与动效规范
+│   ├── design-tokens.json  设计 Token 数值与主题派生参数（设计基线）
+│   ├── design/             三组产品设计参考图（合成示例）
 │   ├── features/           带日期前缀的功能需求、验收文档与已完成的实施计划
 │   └── plans/              未来候选功能：core、auxiliary、ui、deployment
 ├── server/                 Node 本地 BFF、QCA 接入与 SQLite 存储
@@ -216,6 +219,8 @@ qoder-bot/
 ## 文档入口
 
 本文件是项目总览、开发规范与功能索引。实现与回归定位按共用层与各端分列：[共享业务核心](docs/core.md)描述跨端共用的上游适配、模块职责、实现机制与回归定位；[服务器版](docs/server.md)描述 BFF 入口、凭据存储、部署与回归定位；[Web 前端](docs/web.md)、[桌面端](docs/desktop.md)、[移动端](docs/mobile.md)分别描述各端实现、平台适配和历史证据。各功能说明见下表，[接口契约](docs/api-contract.md)集中维护 HTTP/SSE 格式，只覆盖服务器版 BFF，桌面 IPC 与移动 App 内业务层不走该契约。
+
+四个独立客户端的后续视觉设计统一参照 [跨平台设计系统](docs/design-system.md) 与 [设计 Token 定义](docs/design-tokens.json)，服务器 Web 经共用 React 表现层适配。该设计基线描述动态主题、组件尺寸、响应式布局及动效目标，进入各端实施仍按产品规划和 Issue 流程评审。
 
 ## 功能点文档
 

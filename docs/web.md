@@ -2,6 +2,8 @@
 
 ## 1. 职责与权威来源
 
+- 后续共享 React 视觉设计统一参照 [QoderBot 跨平台设计系统](./design-system.md) 和 [设计 Token](./design-tokens.json)，覆盖服务器 Web 与 Windows/macOS 的共用表现层，当前处于设计基线阶段。
+
 - 产品总览、全局安全/授权约束、命令与功能索引见 [AGENTS.md](../AGENTS.md)。具体功能目标、行为及验收以各章链接的日期功能文档为唯一来源；本文件仅保留 Web 实施要点、源码/回归定位及日期证据。
 - 请求、响应、字段表、错误码与事件格式只见 [HTTP/SSE 契约](./api-contract.md)。共享业务核心与 BFF 实现定位见[共享业务核心](./core.md)、[服务器版](./server.md)，不作为功能规则的替代来源。
 - [web/package.json](../web/package.json) 使用 React/Vite、局部 hooks/reducer、API/SSE 适配、MSW 与 Playwright。桌面壳与移动端各自独立，见[桌面端](./desktop.md)、[移动端](./mobile.md)。

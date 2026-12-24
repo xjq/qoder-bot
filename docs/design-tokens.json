@@ -1,0 +1,299 @@
+{
+  "version": "0.1.0",
+  "status": "design-proposal",
+  "units": {
+    "dimension": "logical-px",
+    "font": "platform-scalable-logical-unit",
+    "duration": "ms",
+    "opacity": "0..1"
+  },
+  "defaults": {
+    "profile": "workspace",
+    "appearance": "system",
+    "accent": "cobalt",
+    "motion": "system"
+  },
+  "color": {
+    "profiles": {
+      "workspace": {
+        "light": {
+          "canvas": "#FFFFFF",
+          "sidebar": "#F7F8FA",
+          "panel": "#FFFFFF",
+          "text": "#19212C",
+          "muted": "#657080",
+          "border": "#E2E6EB",
+          "hover": "#E8EBF0"
+        },
+        "dark": {
+          "canvas": "#191C23",
+          "sidebar": "#1E222B",
+          "panel": "#242934",
+          "text": "#F0F2F7",
+          "muted": "#A3ABBA",
+          "border": "#343B49",
+          "hover": "#313744"
+        }
+      },
+      "studio": {
+        "light": {
+          "canvas": "#FAF9F6",
+          "sidebar": "#F4F3EF",
+          "panel": "#FEFEFA",
+          "text": "#222B27",
+          "muted": "#62716A",
+          "border": "#E5E5DC",
+          "hover": "#E8EAE2"
+        },
+        "dark": {
+          "canvas": "#191F1D",
+          "sidebar": "#202925",
+          "panel": "#252F2B",
+          "text": "#EEF4EF",
+          "muted": "#A2B4AA",
+          "border": "#38463E",
+          "hover": "#303B35"
+        }
+      },
+      "console": {
+        "light": {
+          "canvas": "#FCFCFE",
+          "sidebar": "#F2F3F7",
+          "panel": "#FFFFFF",
+          "text": "#202231",
+          "muted": "#646C80",
+          "border": "#DEE1EB",
+          "hover": "#E7E8F1"
+        },
+        "dark": {
+          "canvas": "#161820",
+          "sidebar": "#1B1E29",
+          "panel": "#232634",
+          "text": "#EEF0F7",
+          "muted": "#A1A8BB",
+          "border": "#303447",
+          "hover": "#2B2F41"
+        }
+      }
+    },
+    "accents": {
+      "cobalt": { "label": "钴蓝", "seed": "#4169DC" },
+      "mint": { "label": "薄荷", "seed": "#16866B" },
+      "iris": { "label": "鸢尾紫", "seed": "#8B65D6" },
+      "amber": { "label": "琥珀", "seed": "#B76535" },
+      "rose": { "label": "玫瑰", "seed": "#BE5077" }
+    },
+    "status": {
+      "success": { "light": "#087F5B", "dark": "#50D8A1" },
+      "warning": { "light": "#996313", "dark": "#F3BF69" },
+      "danger": { "light": "#B72E3A", "dark": "#FF9AA6" },
+      "info": { "light": "#275BC2", "dark": "#8DB9FF" }
+    },
+    "neutral": { "white": "#FFFFFF", "black": "#000000" },
+    "contrast": {
+      "textMinimum": 4.5,
+      "largeTextMinimum": 3,
+      "essentialGraphicMinimum": 3,
+      "derivedInkTarget": 4.7,
+      "adjustStep": 0.05
+    },
+    "derive": {
+      "mixColorSpace": "srgb",
+      "rounding": "half-up",
+      "darkAccentLift": 0.25,
+      "canvasTint": { "light": 0.05, "dark": 0.08 },
+      "selectionTint": { "light": 0.11, "dark": 0.20 },
+      "selectionBorderTint": 0.26,
+      "railTint": 0.08,
+      "heroTint": 0.06,
+      "pressedNeutralTint": 0.09,
+      "actionHoverTint": 0.08,
+      "actionPressedTint": 0.14,
+      "disabledSurfaceTint": 0.08,
+      "disabledTextTint": 0.35,
+      "statusSurfaceTint": { "light": 0.08, "dark": 0.14 },
+      "statusBorderTint": 0.30,
+      "assistantBubbleTint": { "light": 0.045, "dark": 0.065 },
+      "userBubbleTint": { "light": 0.10, "dark": 0.18 },
+      "codeSurfaceTint": { "light": 0.05, "dark": 0.08 },
+      "scrimOpacity": { "light": 0.28, "dark": 0.48 }
+    }
+  },
+  "space": {
+    "none": 0,
+    "micro": 2,
+    "xs": 4,
+    "compact": 6,
+    "sm": 8,
+    "smPlus": 10,
+    "md": 12,
+    "lg": 16,
+    "xl": 20,
+    "2xl": 24,
+    "3xl": 32,
+    "4xl": 40,
+    "5xl": 48,
+    "6xl": 56,
+    "7xl": 64
+  },
+  "type": {
+    "weights": { "regular": 400, "medium": 500, "semibold": 600, "bold": 700 },
+    "desktop": {
+      "hero": { "size": 28, "line": 36, "weight": 600 },
+      "pageTitle": { "size": 20, "line": 28, "weight": 600 },
+      "title": { "size": 16, "line": 24, "weight": 600 },
+      "body": { "size": 14, "line": 22, "weight": 400 },
+      "rowName": { "size": 14, "line": 20, "weight": 500 },
+      "rowPreview": { "size": 12, "line": 16, "weight": 400 },
+      "group": { "size": 12, "line": 16, "weight": 600 },
+      "button": { "size": 13, "line": 20, "weight": 500 },
+      "caption": { "size": 12, "line": 16, "weight": 400 },
+      "code": { "size": 13, "line": 20, "weight": 400 }
+    },
+    "mobile": {
+      "hero": { "size": 28, "line": 36, "weight": 600 },
+      "pageTitle": { "size": 20, "line": 28, "weight": 600 },
+      "title": { "size": 17, "line": 24, "weight": 600 },
+      "body": { "size": 16, "line": 24, "weight": 400 },
+      "rowName": { "size": 16, "line": 22, "weight": 500 },
+      "rowPreview": { "size": 14, "line": 20, "weight": 400 },
+      "group": { "size": 13, "line": 18, "weight": 600 },
+      "button": { "size": 15, "line": 22, "weight": 500 },
+      "caption": { "size": 12, "line": 16, "weight": 400 },
+      "code": { "size": 14, "line": 21, "weight": 400 }
+    }
+  },
+  "radius": {
+    "tag": 4,
+    "compact": 6,
+    "control": 8,
+    "row": 8,
+    "card": 12,
+    "panel": 16,
+    "dialog": 16,
+    "bubble": 16,
+    "composer": 12,
+    "pill": 999
+  },
+  "border": { "hairline": 1, "focus": 2, "focusOffset": 2, "selectedIndicator": 2 },
+  "size": {
+    "iconSmall": 12,
+    "iconDesktop": 16,
+    "iconDesktopLarge": 20,
+    "iconMobile": 24,
+    "iconStroke": 1.7,
+    "avatarDesktopCompact": 32,
+    "avatarDesktop": 36,
+    "avatarMobile": 40,
+    "brandHero": 64,
+    "brandSmall": 28,
+    "statusDot": 8,
+    "desktopIconButton": 32,
+    "desktopButton": 36,
+    "desktopInput": 40,
+    "mobileTouchTarget": 48,
+    "mobileButton": 48,
+    "mobileInput": 48
+  },
+  "elevation": {
+    "flat": { "x": 0, "y": 0, "blur": 0, "lightOpacity": 0, "darkOpacity": 0, "androidElevation": 0 },
+    "raised": { "x": 0, "y": 2, "blur": 8, "lightOpacity": 0.06, "darkOpacity": 0.20, "androidElevation": 1 },
+    "popover": { "x": 0, "y": 8, "blur": 24, "lightOpacity": 0.12, "darkOpacity": 0.35, "androidElevation": 4 },
+    "modal": { "x": 0, "y": 16, "blur": 40, "lightOpacity": 0.18, "darkOpacity": 0.50, "androidElevation": 8 }
+  },
+  "layout": {
+    "desktop": {
+      "topbarHeight": 56,
+      "footerHeight": 48,
+      "sidebarPadding": 12,
+      "listPadding": 8,
+      "groupHeaderMinHeight": 28,
+      "rowGap": 2,
+      "rowVerticalPadding": 4,
+      "rowHorizontalPadding": 8,
+      "rowTextGap": 2,
+      "avatarTextGap": 8,
+      "rowMenuGap": 4,
+      "chatMaxWidth": 800,
+      "chatHorizontalPadding": 24,
+      "welcomeContentMaxWidth": 480,
+      "welcomeLogoTitleGap": 20,
+      "welcomeTitleDescriptionGap": 8,
+      "welcomeDescriptionActionGap": 24,
+      "quickSectionGap": 32,
+      "dialogMaxWidth": 440,
+      "dialogPadding": 24,
+      "collapsedSidebarWidth": 56,
+      "narrowBreakpoint": 700,
+      "profiles": {
+        "workspace": { "sidebarWidth": 264, "railWidth": 0, "rowMinHeight": 48, "rowAvatar": 32, "groupGap": 12, "shellInset": 0, "rowRadius": 8 },
+        "studio": { "sidebarWidth": 272, "railWidth": 0, "rowMinHeight": 52, "rowAvatar": 36, "groupGap": 12, "shellInset": 8, "rowRadius": 12 },
+        "console": { "sidebarWidth": 228, "railWidth": 52, "rowMinHeight": 48, "rowAvatar": 32, "groupGap": 16, "shellInset": 0, "rowRadius": 6 }
+      }
+    },
+    "mobile": {
+      "screenPadding": 16,
+      "headerMinHeight": 56,
+      "groupGap": 20,
+      "groupHeaderMinHeight": 48,
+      "rowMinHeight": 64,
+      "rowHorizontalPadding": 12,
+      "rowVerticalPadding": 8,
+      "rowTextGap": 2,
+      "avatarTextGap": 12,
+      "rowAvatar": 40,
+      "chatHorizontalPadding": 16,
+      "dialogPadding": 24,
+      "welcomeLogoTitleGap": 20,
+      "welcomeTitleDescriptionGap": 8,
+      "welcomeDescriptionActionGap": 24
+    }
+  },
+  "motion": {
+    "duration": {
+      "instant": 0,
+      "press": 120,
+      "hover": 160,
+      "popover": 180,
+      "page": 210,
+      "layout": 240,
+      "theme": 280,
+      "fluidColor": 420,
+      "fluidA": 27000,
+      "fluidB": 34000
+    },
+    "easing": {
+      "standard": [0.20, 0.70, 0.30, 1.00],
+      "theme": [0.25, 0.10, 0.25, 1.00],
+      "ambient": [0.42, 0.00, 0.58, 1.00]
+    },
+    "pageEnter": { "translateY": 5, "initialOpacity": 0.55 },
+    "popoverEnter": { "translateY": -4, "initialScale": 0.985 },
+    "press": { "scale": 0.97 },
+    "fluid": {
+      "layerCount": 2,
+      "layerWidthRatio": 0.90,
+      "layerHeightRatio": 0.79,
+      "lightOpacity": [0.14, 0.08],
+      "darkOpacity": [0.17, 0.09],
+      "desktopBlur": 35,
+      "mobileBlur": 24,
+      "mobileTransformScale": 0.6,
+      "gradientExtent": [0.72, 0.74],
+      "layerA": {
+        "anchor": { "topRatio": -0.23, "rightRatio": -0.20 },
+        "startPercent": [-3, 1],
+        "endPercent": [9, 13],
+        "rotateDegrees": [-6, 11],
+        "scale": [1.0, 1.13]
+      },
+      "layerB": {
+        "anchor": { "bottomRatio": -0.27, "leftRatio": -0.26 },
+        "startPercent": [3, 2],
+        "endPercent": [14, -12],
+        "rotateDegrees": [12, -15],
+        "scale": [1.05, 0.97]
+      }
+    }
+  }
+}
