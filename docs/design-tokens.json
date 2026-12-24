@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.2",
   "status": "design-proposal",
   "units": {
     "dimension": "logical-px",
@@ -64,7 +64,6 @@
       "canvasTint": { "light": 0.05, "dark": 0.08 },
       "selectionTint": { "light": 0.11, "dark": 0.20 },
       "selectionBorderTint": 0.26,
-      "railTint": 0.08,
       "pressedNeutralTint": 0.09,
       "actionHoverTint": 0.08,
       "actionPressedTint": 0.14,
@@ -144,7 +143,7 @@
     "avatarDesktopCompact": 32,
     "avatarDesktop": 36,
     "avatarMobile": 40,
-    "brandHero": 64,
+    "workspaceMascot": { "desktop": 96, "mobile": 88 },
     "brandSmall": 28,
     "statusDot": 8,
     "desktopIconButton": 32,
@@ -162,7 +161,6 @@
   },
   "layout": {
     "desktop": {
-      "topbarHeight": 56,
       "footerHeight": 48,
       "sidebarPadding": 12,
       "listPadding": 8,
@@ -175,17 +173,12 @@
       "rowMenuGap": 4,
       "chatMaxWidth": 800,
       "chatHorizontalPadding": 24,
-      "welcomeContentMaxWidth": 480,
-      "welcomeLogoTitleGap": 20,
-      "welcomeTitleDescriptionGap": 8,
-      "welcomeDescriptionActionGap": 24,
-      "quickSectionGap": 32,
       "dialogMaxWidth": 440,
       "dialogPadding": 24,
       "collapsedSidebarWidth": 56,
       "narrowBreakpoint": 700,
       "profiles": {
-        "console": { "sidebarWidth": 228, "railWidth": 52, "rowMinHeight": 48, "rowAvatar": 32, "groupGap": 16, "shellInset": 0, "rowRadius": 6 }
+        "console": { "sidebarWidth": 228, "rowMinHeight": 48, "rowAvatar": 32, "groupGap": 16, "shellInset": 0, "rowRadius": 6 }
       }
     },
     "mobile": {
@@ -200,10 +193,7 @@
       "avatarTextGap": 12,
       "rowAvatar": 40,
       "chatHorizontalPadding": 16,
-      "dialogPadding": 24,
-      "welcomeLogoTitleGap": 20,
-      "welcomeTitleDescriptionGap": 8,
-      "welcomeDescriptionActionGap": 24
+      "dialogPadding": 24
     }
   },
   "motion": {
@@ -227,6 +217,17 @@
     "pageEnter": { "translateY": 5, "initialOpacity": 0.55 },
     "popoverEnter": { "translateY": -4, "initialScale": 0.985 },
     "press": { "scale": 0.97 },
+    "blink": {
+      "intervalMs": [2800, 6000],
+      "initialDelayMs": 1200,
+      "closeMs": 60,
+      "holdMs": 40,
+      "openMs": 100,
+      "closedScaleY": 0.1,
+      "doubleBlinkChance": 0.2,
+      "doubleBlinkGapMs": 140,
+      "easing": "ambient"
+    },
     "fluid": {
       "layerCount": 2,
       "layerWidthRatio": 0.90,
