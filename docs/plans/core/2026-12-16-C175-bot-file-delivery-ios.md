@@ -4,7 +4,7 @@
 编号：C175
 类别：core
 目标端：iOS 移动端（Expo React Native + App 内共享业务层直连 QCA）
-状态：已发布 Issue（#90，Backlog + blocked，待前置 #85、#89）
+状态：已关闭（Not planned，Issue #90；按 Web 优先零依赖新工作模式冻结为参考 backlog）
 Issue：[#90](https://github.com/xjq/qoder-bot/issues/90)
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31

@@ -4,7 +4,7 @@
 编号：C173
 类别：core
 目标端：macOS 桌面端（Electron 受限 IPC + 受信任业务层）
-状态：已发布 Issue（#88，Backlog + blocked，待前置 #85、#86、#87）
+状态：已关闭（Not planned，Issue #88；按 Web 优先零依赖新工作模式冻结为参考 backlog）
 Issue：[#88](https://github.com/xjq/qoder-bot/issues/88)
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31

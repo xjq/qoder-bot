@@ -4,7 +4,7 @@
 编号：C026
 类别：core
 目标端：共享纯核心
-状态：已发布 Issue（#84，Backlog，待架构设计）
+状态：已关闭（Not planned，Issue #84；按 Web 优先零依赖新工作模式冻结为参考 backlog）
 Issue：[#84](https://github.com/xjq/qoder-bot/issues/84)
 类型：能力取证
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31

@@ -7,8 +7,8 @@ name: product-qoderwake-xcoding
 #   2) Issue 以 Not planned / Duplicate 关闭 -> issues.closed 且 state_reason 为 not_planned 或 duplicate
 #      用于同步清理或标记 docs/plans/ 对应候选规划状态（completed 关闭由 PR 合入事件承接，避免重复触发）。
 #   3) 手动补跑 -> workflow_dispatch（可指定 pr_number 或 issue_number；均留空时取最新合入 master 的非归档 PR）。
-# 并发组固定为单通道 product-qoderwake-xcoding-master（cancel-in-progress: false），确保对 AGENTS.md 与
-#   docs/plans/ 的收尾严格串行，避免并发 PR 合入引发索引冲突。
+# 并发组固定为单通道 product-qoderwake-xcoding-master（cancel-in-progress: false），确保对 docs/features.md、
+#   AGENTS.md 与 docs/plans/ 的收尾严格串行，避免并发 PR 合入引发索引冲突。
 # 与 arch/coding/test/deploy 工作流同为只读工作流：仅读取上下文并 POST 外部端点，不改仓库内容。
 
 on:

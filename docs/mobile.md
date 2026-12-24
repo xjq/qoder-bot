@@ -4,7 +4,7 @@
 
 - Android/iOS 的未来视觉与交互规范见 [QoderBot 跨平台设计系统](./design-system.md) 和 [设计 Token](./design-tokens.json)，通过共享 RN 表现层使用同一语义及原生触控、字体、布局适配。
 
-- 产品总览、全局安全/授权约束、命令与功能索引见 [AGENTS.md](../AGENTS.md)。具体功能目标、行为及验收以 [Android/iOS 功能文档](./features/2026-11-29-android-ios.md) 为唯一来源；本文件仅保留移动实施要点、源码/回归定位及日期证据。
+- 产品总览、全局安全/授权约束与命令见 [AGENTS.md](../AGENTS.md)，功能索引见 [功能点索引](./features.md)。具体功能目标、行为及验收以 [Android/iOS 功能文档](./features/2026-11-29-android-ios.md) 为唯一来源；本文件仅保留移动实施要点、源码/回归定位及日期证据。
 - 跨平台边界见[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)。移动客户端以 Expo 应用入口和 App 内业务层直连 QCA，不依赖服务器版或电脑。
 - 业务核心见[共享业务核心](./core.md)；移动不走 HTTP/SSE 契约，HTTP 契约只覆盖服务器版，见[接口契约](./api-contract.md)。
 - [mobile/package.json](../mobile/package.json) 标明 Expo/React Native 受控视觉组件。参考资产使用约束与生成产物纪律见 [AGENTS.md](../AGENTS.md#开发规范)。

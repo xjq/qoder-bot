@@ -4,7 +4,7 @@
 
 - Windows/macOS 的未来视觉与交互规范见 [QoderBot 跨平台设计系统](./design-system.md) 和 [设计 Token](./design-tokens.json)。共用 React 表现层负责主题与组件视觉，桌面壳提供窗口与平台适配。
 
-- 产品总览、全局安全/授权约束、命令与功能索引见 [AGENTS.md](../AGENTS.md)。具体功能目标、行为及验收以 [桌面端功能文档](./features/2026-11-29-desktop.md) 为唯一来源；本文件仅保留桌面实施要点、源码/回归定位及日期证据。
+- 产品总览、全局安全/授权约束与命令见 [AGENTS.md](../AGENTS.md)，功能索引见 [功能点索引](./features.md)。具体功能目标、行为及验收以 [桌面端功能文档](./features/2026-11-29-desktop.md) 为唯一来源；本文件仅保留桌面实施要点、源码/回归定位及日期证据。
 - 跨平台边界见[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)。桌面独立客户端以受限 IPC 访问 Electron 内受信任业务层，不依赖服务器版或电脑。
 - 业务核心与 HTTP/SSE 契约分别见[共享业务核心](./core.md)、[接口契约](./api-contract.md)；桌面不走 HTTP 契约，IPC 字段表不在其它文档维护副本。
 - [desktop/package.json](../desktop/package.json) 是 Electron 壳；界面由 [web](../web/) 构建产物承载，实施要点见[Web 前端](./web.md)。

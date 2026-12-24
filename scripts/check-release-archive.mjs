@@ -160,20 +160,28 @@ export function checkReleaseArchive({
   const warnings = [];
 
   const agentsPath = path.join(root, 'AGENTS.md');
+  const featuresIndexPath = path.join(root, 'docs', 'features.md');
   const featuresDir = path.join(root, 'docs', 'features');
   const plansDir = path.join(root, 'docs', 'plans');
 
   const agentsContent = existsSync(agentsPath) ? readFileSync(agentsPath, 'utf8') : '';
+  const featuresIndexContent = existsSync(featuresIndexPath) ? readFileSync(featuresIndexPath, 'utf8') : '';
   const featureFiles = walkMarkdownFiles(featuresDir);
   const planFiles = walkMarkdownFiles(plansDir);
 
-  // 1. 校验 AGENTS.md 与 docs/features/*.md 中的站内文档相对链接（防止删 plan 后残留死链）
+  // 1. 校验 AGENTS.md、docs/features.md 与 docs/features/*.md 中的站内文档相对链接（防止删 plan 后残留死链）
   const docsToCheckLinks = [
     ...(existsSync(agentsPath) ? [agentsPath] : []),
+    ...(existsSync(featuresIndexPath) ? [featuresIndexPath] : []),
     ...featureFiles,
   ];
   for (const filePath of docsToCheckLinks) {
-    const content = filePath === agentsPath ? agentsContent : readFileSync(filePath, 'utf8');
+    const content =
+      filePath === agentsPath
+        ? agentsContent
+        : filePath === featuresIndexPath
+          ? featuresIndexContent
+          : readFileSync(filePath, 'utf8');
     const relFile = path.relative(root, filePath).replaceAll('\\', '/');
     for (const rawTarget of extractMarkdownLinks(content)) {
       if (/^(https?:|mailto:|#)/i.test(rawTarget)) continue;
@@ -188,7 +196,7 @@ export function checkReleaseArchive({
     }
   }
 
-  // 2. 校验已完全归档（docs/features/ 存在且 docs/plans/ 已移除）的编号在 AGENTS.md 索引中不得残留「待 <ID> / <ID> 仍为候选」
+  // 2. 校验已完全归档（docs/features/ 存在且 docs/plans/ 已移除）的编号在功能点索引（docs/features.md / 兼容旧版 AGENTS.md）中不得残留「待 <ID> / <ID> 仍为候选」
   const activePlanIds = new Set();
   const planMetas = [];
   for (const planFile of planFiles) {
@@ -210,13 +218,24 @@ export function checkReleaseArchive({
   }
   const combinedFeaturesText = allFeaturesText.join('\n');
 
-  const featureIndexStart = agentsContent.indexOf('## 功能点文档');
-  const featureIndexSection = featureIndexStart >= 0 ? agentsContent.slice(featureIndexStart) : agentsContent;
-  for (const id of fullyArchivedPlanIds) {
-    const stalePendingRe = new RegExp(`待\\s*${id}\\b`);
-    const staleCandidateRe = new RegExp(`\\b${id}\\b[^|\\n。；;]{0,16}仍为候选`);
-    if (stalePendingRe.test(featureIndexSection) || staleCandidateRe.test(featureIndexSection)) {
-      errors.push(`[stale-agents-index] AGENTS.md 功能点文档表仍将已归档编号 ${id} 标为「待 ${id}」或「仍为候选」`);
+  const indexSources = [];
+  if (existsSync(featuresIndexPath)) {
+    indexSources.push({ label: 'docs/features.md', content: featuresIndexContent });
+  }
+  const agentsFeatureIndexStart = agentsContent.indexOf('## 功能点文档');
+  if (agentsFeatureIndexStart >= 0) {
+    indexSources.push({ label: 'AGENTS.md', content: agentsContent.slice(agentsFeatureIndexStart) });
+  } else if (indexSources.length === 0 && agentsContent) {
+    indexSources.push({ label: 'AGENTS.md', content: agentsContent });
+  }
+
+  for (const { label, content } of indexSources) {
+    for (const id of fullyArchivedPlanIds) {
+      const stalePendingRe = new RegExp(`待\\s*${id}\\b`);
+      const staleCandidateRe = new RegExp(`\\b${id}\\b[^|\\n。；;]{0,16}仍为候选`);
+      if (stalePendingRe.test(content) || staleCandidateRe.test(content)) {
+        errors.push(`[stale-feature-index] ${label} 功能点文档表仍将已归档编号 ${id} 标为「待 ${id}」或「仍为候选」`);
+      }
     }
   }
 

@@ -4,7 +4,7 @@
 编号：C027
 类别：core
 目标端：共享纯核心（server 根；服务器版 BFF / 桌面受限 IPC / 移动 App 内业务层传输适配）
-状态：已发布 Issue（#85，Backlog + blocked，待前置 #84）
+状态：已关闭（Not planned，Issue #85；按 Web 优先零依赖新工作模式冻结为参考 backlog）
 Issue：[#85](https://github.com/xjq/qoder-bot/issues/85)
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31

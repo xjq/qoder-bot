@@ -79,11 +79,11 @@ jobs:
             event='manual.dispatch'
             number="${INPUT_ISSUE_NUMBER:-}"
             if [ -z "$number" ]; then
-              # 未指定编号时取最新创建的开放且不带 needs-confirmation/blocked 标签且无未关闭 blockedBy 的 Issue，显式排序不依赖返回顺序
+              # 未指定编号时取最新创建的开放且不带 needs-confirmation 标签的 Issue，显式排序不依赖返回顺序
               number=$(graphql_with_retry \
-                -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:CREATED_AT,direction:DESC}){ nodes { number labels(first:20) { nodes { name } } blockedBy(first:50) { nodes { state } } } } } }' \
+                -f query='query($owner:String!,$name:String!){ repository(owner:$owner,name:$name){ issues(first:20,states:OPEN,orderBy:{field:CREATED_AT,direction:DESC}){ nodes { number labels(first:20) { nodes { name } } } } } }' \
                 -f owner="$owner" -f name="$name" \
-                --jq '[.data.repository.issues.nodes[] | select((([.labels.nodes[].name] | index("needs-confirmation")) == null) and (([.labels.nodes[].name] | index("blocked")) == null) and (([.blockedBy.nodes[] | select(.state != "CLOSED")] | length) == 0))][0].number // "none"')
+                --jq '[.data.repository.issues.nodes[] | select((([.labels.nodes[].name] | index("needs-confirmation")) == null))][0].number // "none"')
             fi
           else
             event="issues.$EVENT_ACTION"
@@ -97,13 +97,13 @@ jobs:
           fi
 
           fetch_issue_state() {
-            graphql_with_retry -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ planningStatuses(first:1){ totalCount } issue(number:$number){ number title state status { name category { key } } labels(first:20) { nodes { name } } blockedBy(first:50) { nodes { number state } } } } }' \
+            graphql_with_retry -f query='query($owner:String!,$name:String!,$number:Int!){ repository(owner:$owner,name:$name){ planningStatuses(first:1){ totalCount } issue(number:$number){ number title state status { name category { key } } labels(first:20) { nodes { name } } } } }' \
               -f owner="$owner" -f name="$name" -F number="$number" \
-              --jq '{planning_status_count: (.data.repository.planningStatuses.totalCount // 0), issue: (.data.repository.issue | if . == null then null else {number, title, state, status: (.status.name // ""), category: (.status.category.key // ""), has_needs_confirmation: (([.labels.nodes[].name] | index("needs-confirmation")) != null), has_blocked: (([.labels.nodes[].name] | index("blocked")) != null), open_blockers: [.blockedBy.nodes[] | select(.state != "CLOSED") | .number]} end)}' \
+              --jq '{planning_status_count: (.data.repository.planningStatuses.totalCount // 0), issue: (.data.repository.issue | if . == null then null else {number, title, state, status: (.status.name // ""), category: (.status.category.key // ""), has_needs_confirmation: (([.labels.nodes[].name] | index("needs-confirmation")) != null)} end)}' \
               > /tmp/arch-issue.json
           }
 
-          # 复核用：Issue 存在性、开放状态、当前规划状态、门禁/阻塞标签、未关闭 blockedBy 与标题（标题只进日志，不进载荷）
+          # 复核用：Issue 存在性、开放状态、当前规划状态、门禁标签与标题（标题只进日志，不进载荷）
           fetch_issue_state
           if [ "$(jq -r '.issue == null' /tmp/arch-issue.json)" = 'true' ]; then
             echo "::error::Issue #$number not found in $REPOSITORY"
@@ -115,8 +115,6 @@ jobs:
           current_status=$(jq -r '.issue.status' /tmp/arch-issue.json)
           current_category=$(jq -r '.issue.category' /tmp/arch-issue.json)
           has_needs_confirmation=$(jq -r '.issue.has_needs_confirmation' /tmp/arch-issue.json)
-          has_blocked=$(jq -r '.issue.has_blocked' /tmp/arch-issue.json)
-          open_blockers=$(jq -r '[.issue.open_blockers[] | "#" + tostring] | join(", ")' /tmp/arch-issue.json)
 
           # opened 瞬间若仓库已启用规划状态但默认 Backlog 尚未落库，短暂等待后重查一次
           if [ "$event" = 'issues.opened' ] && [ "$current_state" = 'OPEN' ] \
@@ -128,11 +126,9 @@ jobs:
             current_status=$(jq -r '.issue.status' /tmp/arch-issue.json)
             current_category=$(jq -r '.issue.category' /tmp/arch-issue.json)
             has_needs_confirmation=$(jq -r '.issue.has_needs_confirmation' /tmp/arch-issue.json)
-            has_blocked=$(jq -r '.issue.has_blocked' /tmp/arch-issue.json)
-            open_blockers=$(jq -r '[.issue.open_blockers[] | "#" + tostring] | join(", ")' /tmp/arch-issue.json)
           fi
 
-          echo "issue #${number} $(jq -r '.issue.title' /tmp/arch-issue.json) — state: ${current_state:-<none>}, status: ${current_status:-<none>} (${current_category:-<none>}), needs-confirmation: ${has_needs_confirmation}, blocked: ${has_blocked}, open_blockers: ${open_blockers:-<none>}"
+          echo "issue #${number} $(jq -r '.issue.title' /tmp/arch-issue.json) — state: ${current_state:-<none>}, status: ${current_status:-<none>} (${current_category:-<none>}), needs-confirmation: ${has_needs_confirmation}"
 
           if [ "$current_state" != 'OPEN' ]; then
             echo "::notice::Issue #$number is not OPEN (state=$current_state), skipping invocation"
@@ -145,13 +141,6 @@ jobs:
             echo "::notice::Issue #$number has label 'needs-confirmation' (awaiting human confirmation), skipping invocation"
             echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
             echo "skipped: issue #$number label=needs-confirmation" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          if [ "$event" = 'issues.status_changed' ] && { [ "$has_blocked" = 'true' ] || [ -n "$open_blockers" ]; }; then
-            echo "::notice::Issue #$number is blocked by upstream dependencies (blocked=$has_blocked, open_blockers=${open_blockers:-<none>}), skipping invocation until unblocked"
-            echo "invoke_needed=false" >> "$GITHUB_OUTPUT"
-            echo "skipped: issue #$number blocked (${open_blockers:-label=blocked})" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 

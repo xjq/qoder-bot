@@ -4,7 +4,7 @@
 编号：C183
 类别：core
 目标端：macOS 桌面端（Electron 受限 IPC + 受信任业务层）
-状态：已发布 Issue（#94，Backlog + blocked，前置 #91 已合入（PR #97），待前置 #92/#93 解锁）
+状态：已关闭（Not planned，Issue #94；按 Web 优先零依赖新工作模式冻结为参考 backlog）
 Issue：[#94](https://github.com/xjq/qoder-bot/issues/94)
 类型：新增
 基线：84bb92c5fd2107d63dca5dec86f73c05605d9d31

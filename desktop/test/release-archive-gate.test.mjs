@@ -20,7 +20,12 @@ test('release archive gate: 干净仓库通过（无死链、无滞后状态、�
   await withTempRepo(async (rootDir) => {
     await writeFile(
       path.join(rootDir, 'AGENTS.md'),
-      '# 项目\n\n## 功能点文档\n\n| 功能 | 范围 | 文档 |\n|---|---|---|\n| Android 资产 | D002 已交付归档 | [D002](docs/features/2026-12-12-D002-release-android-assets.md) |\n',
+      '# 项目\n\n功能点索引见 [功能点索引](docs/features.md)。\n',
+      'utf8'
+    );
+    await writeFile(
+      path.join(rootDir, 'docs', 'features.md'),
+      '# 功能点文档索引\n\n## 功能点文档\n\n| 功能 | 范围 | 文档 |\n|---|---|---|\n| Android 资产 | D002 已交付归档 | [D002](./features/2026-12-12-D002-release-android-assets.md) |\n',
       'utf8'
     );
     await writeFile(
@@ -50,11 +55,16 @@ test('release archive gate: 干净仓库通过（无死链、无滞后状态、�
   });
 });
 
-test('release archive gate: 检出文档死链、AGENTS 残留待归档、已关闭 Issue 的滞后 plan 与未归档合入 PR', async () => {
+test('release archive gate: 检出文档死链、功能点索引残留待归档、已关闭 Issue 的滞后 plan 与未归档合入 PR', async () => {
   await withTempRepo(async (rootDir) => {
     await writeFile(
       path.join(rootDir, 'AGENTS.md'),
-      '# 项目\n\n## 功能点文档\n\n| 功能 | 范围 | 文档 |\n|---|---|---|\n| 发布 | Android 资产段待 D002 | [missing](docs/features/does-not-exist.md) |\n',
+      '# 项目\n\n功能点索引见 [功能点索引](docs/features.md)。\n',
+      'utf8'
+    );
+    await writeFile(
+      path.join(rootDir, 'docs', 'features.md'),
+      '# 功能点文档索引\n\n## 功能点文档\n\n| 功能 | 范围 | 文档 |\n|---|---|---|\n| 发布 | Android 资产段待 D002 | [missing](./features/does-not-exist.md) |\n',
       'utf8'
     );
     await writeFile(
@@ -87,7 +97,7 @@ test('release archive gate: 检出文档死链、AGENTS 残留待归档、已关
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.includes('[broken-doc-link]') && e.includes('does-not-exist.md')));
     assert.ok(result.errors.some((e) => e.includes('[broken-doc-link]') && e.includes('2026-12-07-D002')));
-    assert.ok(result.errors.some((e) => e.includes('[stale-agents-index]') && e.includes('D002')));
+    assert.ok(result.errors.some((e) => e.includes('[stale-feature-index]') && e.includes('D002')));
     assert.ok(result.errors.some((e) => e.includes('[stale-plan-status]') && e.includes('#26')));
     assert.ok(result.errors.some((e) => e.includes('[stale-plan-status]') && e.includes('#13')));
     assert.ok(result.errors.some((e) => e.includes('[unarchived-merged-pr]') && e.includes('#500')));

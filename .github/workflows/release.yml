@@ -25,7 +25,7 @@ name: Release
 #   mac 资产为 zip + latest-mac.yml（electron-updater mac 通道 feed），不含 blockmap。
 #
 # 发版前归档兜底门禁（archive-gate）：先于三端构建运行，调用 scripts/check-release-archive.mjs
-#   只读校验文档死链、已关闭 Issue 对应 plan 状态、AGENTS.md 残留候选表述及上个 tag 以来合入 PR
+#   只读校验文档死链、已关闭 Issue 对应 plan 状态、功能点索引（docs/features.md）残留候选表述及上个 tag 以来合入 PR
 #   的归档覆盖；任一失败早失败拒发，不浪费三端构建时长。
 # 发版前全量测试门禁（verify）：与 archive-gate、preflight 并行先于三端构建运行，全量执行 server/web/desktop/mobile
 #   单元测试、构建与类型检查；任一失败早失败拒发，避免坏包发版或浪费三端构建时长。
