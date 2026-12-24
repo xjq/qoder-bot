@@ -15,6 +15,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 - **跨平台设计系统**：[docs/design-system.md](docs/design-system.md)（专注控制台 `console` 视觉方向、设计原则、组件行为、响应式断点与动效规范）
 - **设计 Token 定义**：[docs/design-tokens.json](docs/design-tokens.json)（颜色派生、间距、圆角、字号与动效时长的权威数值来源，默认配置 `console` / `cobalt`）
 - **设计参考图**：[docs/design/console.png](docs/design/console.png)（专注控制台合成布局参考）
+- **统一品牌资产**：[assets/](assets/)（跨端品牌图标与眨眼形象唯一权威源，经 [scripts/sync-assets.mjs](scripts/sync-assets.mjs) 同步至各端打包目录并由 CI 校验一致性）
 
 上述规范作为跨端统一设计基线，各端界面落地与视觉改造按功能规划与 Issue 流程评审推进；业务语义与交互约束以对应功能文档为准。
 
@@ -54,6 +55,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 - 本地联调：分别运行 `npm --prefix server start` 和 `npm --prefix web run dev`；Web 将 `/api` 原路径转发到 `127.0.0.1:4000`，浏览器地址以 Vite 启动输出为准。
 - Docker 联调：`docker compose up --build` 使用根级 `compose.yaml` 与 `server/Dockerfile`、`web/Dockerfile`；Web 经 nginx 保留 `/api` 路径转发后端，宿主端口为 `127.0.0.1:8080`。
 - 桌面启动：`npm --prefix desktop start`，先构建 Web 并准备运行时，再启动 Electron 桌面客户端。
+- 品牌资产同步与校验：修改 `assets/brand/` 后运行 `node scripts/sync-assets.mjs` 同步至四端，运行 `node scripts/sync-assets.mjs --check` 校验无漂移（已纳入 `npm --prefix desktop test`）。
 
 ## 项目目录结构
 
@@ -68,6 +70,9 @@ qoder-bot/
 ├── README.md               项目简介与快速开始
 ├── CHANGELOG.md            用户向变更日志，每次发版时更新
 ├── compose.yaml            本地 Docker 联调配置
+├── assets/                 四端共享品牌与美术资产权威源（经 sync-assets.mjs 同步至各端）
+│   ├── README.md           资产目录规范、同步映射与边界说明
+│   └── brand/              品牌应用图标（svg/png/icns）与工作区眨眼形象（mascot-blink.svg）
 ├── docs/
 │   ├── api-contract.md     唯一 HTTP/SSE 接口契约（服务器版 BFF）
 │   ├── qca-ref.md          QCA 与相关技术的公开参考依据
@@ -109,9 +114,10 @@ qoder-bot/
 │   ├── plugins/            Expo Config 插件（Android 安装权限配置等）
 │   ├── visual/             移动视觉来源记录
 │   └── licenses/           第三方视觉/资产许可声明
-└── scripts/                发版门禁、变更日志提取、CI 校验与能力探针脚本
+└── scripts/                发版门禁、变更日志提取、资产同步、CI 校验与能力探针脚本
     ├── check-release-archive.mjs  发版前文档死链与归档状态校验
     ├── extract-changelog.mjs      发版说明提取脚本
+    ├── sync-assets.mjs            四端品牌资产同步与一致性校验脚本
     ├── ci/                 桌面更新 feed 校验等 CI 脚本
     └── probes/             QCA 云端能力取证探针脚本
 ```

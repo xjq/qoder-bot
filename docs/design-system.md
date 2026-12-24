@@ -23,7 +23,7 @@
 - **双栏桌面结构**：不设独立的最左侧全局导航栏，工作区上方也不设顶栏/导航分栏。Bot 列表侧栏承载品牌、全局操作、连接状态与设置（含主题色），会话工作区从窗口顶端开始。
 - **极简工作区空态**：未进入会话时工作区不放任何按钮、标题或列表，只在中央展示去掉底板的 QoderBot 形象，并周期性眨眼（见 7.3）。
 
-![QoderBot 眨眼形象](./design/mascot-blink.svg)
+![QoderBot 眨眼形象](../assets/brand/mascot-blink.svg)
 - **高效信息密度**：主要内容靠左对齐，使用细分割线、紧凑圆角（行圆角 6）和简洁入口，适合高频在多个 Bot 间切换的用户。
 - **基准尺寸与响应适配**：列表侧栏 228，最小行高 48，头像 32，分组间隔 16。窄窗口收起侧栏，移动端采用原生单列导航。
 
@@ -256,7 +256,7 @@
 ### Welcome 与 Chat
 
 - 未连接、Bot 列表为空、拥有 Bot 但未选择时，工作区均为同一空态：只在水平、垂直居中的位置展示 QoderBot 形象，不放置任何按钮、标题、说明文字或「继续对话」列表。连接配置经侧栏底部设置，创建 Bot / 新建群聊经侧栏顶部入口，连接与列表加载的状态和异常在侧栏底部状态区与列表区内反馈。
-- 形象复用 [U171 的品牌来源](./features/2026-12-12-U171-welcome-brand-icon-web.md) `favicon.svg` 的角色图层，去掉白色圆角底板及任何容器底色、描边和投影，只保留角色本体，设计来源见 [mascot-blink.svg](./design/mascot-blink.svg)。尺寸取 `size.workspaceMascot`（桌面 96 / 移动 88），为装饰性元素（辅助技术不可感知、不可点击）。角色绿色与眼睛黑白为品牌固定色，不随主题主色变化，浅、深模式下都直接置于工作区流体背景之上。
+- 形象复用 [U171 的品牌来源](./features/2026-12-12-U171-welcome-brand-icon-web.md) `favicon.svg` 的角色图层，去掉白色圆角底板及任何容器底色、描边和投影，只保留角色本体，设计来源见 [mascot-blink.svg](../assets/brand/mascot-blink.svg)。尺寸取 `size.workspaceMascot`（桌面 96 / 移动 88），为装饰性元素（辅助技术不可感知、不可点击）。角色绿色与眼睛黑白为品牌固定色，不随主题主色变化，浅、深模式下都直接置于工作区流体背景之上。
 - 已选择 Bot 后展示其会话、恢复、加载或真实的异常视图；聊天视图保留发送区、打断、异常重试等业务必需的操作，「不放按钮」仅约束上述空态。
 - 聊天正文和发送区在桌面共用 800 的最大内容宽度与水平边距 24，在手机使用随屏宽流动的单列内容与水平边距 16。长文本、代码、图片、流式消息和输入法需保持原有行为。
 - 主题染色或流体层放在工作区内容之下。消息卡片、代码区和输入框使用可阅读的语义表面，避免在低对比度动态背景上直接铺设密集文本。
@@ -270,7 +270,7 @@
 
 ### Brand 与 Avatar
 
-- 品牌图标使用项目现有原始资产 [Web icon](../web/src/assets/icon.png)、[移动端 icon](../mobile/assets/icon.png) 及相应已授权桌面产物。在设计规范中使用同一品牌，Logo 本身保持原色。
+- 品牌图标以 [assets/brand/](../assets/brand/) 为唯一权威源（含 `icon.svg`、`icon.png`、`icon.icns`、`mascot-blink.svg`，经 [scripts/sync-assets.mjs](../scripts/sync-assets.mjs) 同步至 Web、桌面与移动端打包目录）。在设计规范中使用同一品牌，Logo 本身保持原色。
 - Bot 保留当前 20 种形状与 12 种颜色的 [白名单头像规范](./features/2026-11-29-avatar.md)。复用已有 [Web avatar renderer](../web/src/components/BotAvatar.jsx)、[RN marks](../mobile/src/ui/marks.tsx) 和共享来源的角色图层，保留原本的深浅适配与渐变规则。
 - 用户切换应用主题只改变周边界面的主色和表面，Bot 的 shape/color 以及角色身份颜色仍由 Bot 自己的受控数据决定，主题系统不修改云端头像或分组信息。
 
@@ -320,7 +320,7 @@
 | `doubleBlinkChance` / `doubleBlinkGapMs` | 0.2 / 140 | 每次眨眼有 20% 概率紧接第二次 |
 | `initialDelayMs` | 1200 | 工作区进入空态后首次眨眼的延迟 |
 
-闭合与睁开使用 `ambient` 曲线，两眼同步。动画只作用于 transform；Web/Electron 可由 CSS 关键帧配合随机延时驱动，RN 使用现有动画系统驱动。空态不可见、窗口或 App 不在前台时暂停；`motion=off` 或系统减少动态效果时保持睁眼静态。参考稿 [mascot-blink.svg](./design/mascot-blink.svg) 以 5.2 s 固定周期演示一次单眨和一次二连眨。
+闭合与睁开使用 `ambient` 曲线，两眼同步。动画只作用于 transform；Web/Electron 可由 CSS 关键帧配合随机延时驱动，RN 使用现有动画系统驱动。空态不可见、窗口或 App 不在前台时暂停；`motion=off` 或系统减少动态效果时保持睁眼静态。参考稿 [mascot-blink.svg](../assets/brand/mascot-blink.svg) 以 5.2 s 固定周期演示一次单眨和一次二连眨。
 
 ### 7.4 降低动态效果与性能降级
 
