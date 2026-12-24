@@ -29,6 +29,11 @@ async function openGroup(user) {
   await waitFor(() => expect(input).not.toBeDisabled());
   return input;
 }
+// 设计 v0.1.2 取消工作区顶栏：群成员入口位于侧栏该群聊行的三点菜单。
+async function openMembers(user) {
+  await user.click(screen.getByRole('button', { name: `Bot ${groupName} 操作` }));
+  await user.click(screen.getByRole('menuitem', { name: '群成员…' }));
+}
 const log = () => screen.getByRole('log', { name: '聊天消息' });
 const speakers = () => [...log().querySelectorAll('.qb-speaker')];
 const sendAndWait = async (user, input, text) => {
@@ -323,7 +328,7 @@ describe('C161 群成员管理', () => {
     const user = userEvent.setup();
     await connect(user);
     await openGroup(user);
-    await user.click(screen.getByRole('button', { name: '群成员' }));
+    await openMembers(user);
     const dialog = await screen.findByRole('dialog', { name: '群成员' });
     await within(dialog).findByLabelText(`保留成员 ${starName}`);
     expect(within(dialog).getByLabelText(`保留成员 ${bunnyName}`)).toBeChecked();
@@ -336,7 +341,7 @@ describe('C161 群成员管理', () => {
     expect(within(dialog).getByRole('button', { name: '保存成员' })).not.toBeDisabled();
     await user.click(within(dialog).getByRole('button', { name: '保存成员' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '群成员' })).toBeNull());
-    await user.click(screen.getByRole('button', { name: '群成员' }));
+    await openMembers(user);
     const reopened = await screen.findByRole('dialog', { name: '群成员' });
     await within(reopened).findByLabelText(`保留成员 ${starName}`);
     expect(within(reopened).queryByLabelText(`保留成员 ${bunnyName}`)).toBeNull();
@@ -346,7 +351,7 @@ describe('C161 群成员管理', () => {
     const user = userEvent.setup();
     await connect(user);
     await openGroup(user);
-    await user.click(screen.getByRole('button', { name: '群成员' }));
+    await openMembers(user);
     const dialog = await screen.findByRole('dialog', { name: '群成员' });
     await within(dialog).findByLabelText(`保留成员 ${starName}`);
     expect(within(dialog).queryByLabelText('添加成员 备选鲸 A')).toBeNull();
@@ -365,7 +370,7 @@ describe('C161 群成员管理', () => {
     expect(within(dialog).getByRole('button', { name: '保存成员' })).not.toBeDisabled();
     await user.click(within(dialog).getByRole('button', { name: '保存成员' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '群成员' })).toBeNull());
-    await user.click(screen.getByRole('button', { name: '群成员' }));
+    await openMembers(user);
     const reopened = await screen.findByRole('dialog', { name: '群成员' });
     expect(await within(reopened).findByLabelText('保留成员 备选鲸 A')).toBeChecked();
     expect(within(reopened).queryByLabelText(`保留成员 ${bunnyName}`)).toBeNull();
@@ -375,7 +380,7 @@ describe('C161 群成员管理', () => {
     const user = userEvent.setup();
     await connect(user);
     await openGroup(user);
-    await user.click(screen.getByRole('button', { name: '群成员' }));
+    await openMembers(user);
     const dialog = await screen.findByRole('dialog', { name: '群成员' });
     await within(dialog).findByLabelText(`保留成员 ${starName}`);
     setScenario('group-member-conflict');
@@ -390,7 +395,7 @@ describe('C161 群成员管理', () => {
     const user = userEvent.setup();
     await connect(user);
     await openGroup(user);
-    await user.click(screen.getByRole('button', { name: '群成员' }));
+    await openMembers(user);
     const dialog = await screen.findByRole('dialog', { name: '群成员' });
     await within(dialog).findByLabelText(`保留成员 ${starName}`);
     setScenario('group-member-unknown');
@@ -449,7 +454,7 @@ describe('C161 打断、零发言兜底与身份隔离', () => {
     await connect(user);
     await openGroup(user);
     await screen.findByText('我也说一句：记得带水。');
-    await user.click(screen.getByRole('button', { name: '连接设置' }));
+    await user.click(screen.getByRole('button', { name: '设置' }));
     await user.click(screen.getByRole('button', { name: '断开连接' }));
     await user.type(await screen.findByLabelText('Qoder PAT'), 'demo-pat-b');
     await user.click(screen.getByRole('button', { name: '连接' }));

@@ -93,7 +93,7 @@ it('真实界面通过preload和受限IPC完成配置、历史、两轮聊天与
       expect(await within(screen.getByRole('log', { name: '聊天消息' })).findByText(`桌面回复：${text}`)).toBeInTheDocument();
       await waitFor(() => expect(composer).not.toBeDisabled());
     }
-    await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
     expect(screen.getByLabelText('Qoder PAT')).toHaveValue('');
     await userEvent.click(screen.getByRole('button', { name: '断开连接' }));
     expect(await screen.findByLabelText('Qoder PAT')).toHaveValue('');

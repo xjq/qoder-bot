@@ -241,7 +241,7 @@ describe('创建后的欢迎初始化', () => {
     configured = true;
     render(<App />); await screen.findByRole('button', { name: '新建 Bot' }); await createWelcomeBot();
     await userEvent.click(await screen.findByRole('button', { name: '重试欢迎初始化' }));
-    await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'demo-pat-b');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     await waitFor(() => expect(retrySignal.aborted).toBe(true));
@@ -316,7 +316,7 @@ describe('完整前端流程', () => {
     });
     render(<App />);
     await screen.findByRole('button', { name: '打开 Bot 测试助手' });
-    await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
     await userEvent.click(screen.getByRole('button', { name: '断开连接' }));
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: '重新检查后端' }));
@@ -512,7 +512,7 @@ describe('完整前端流程', () => {
         ? { items: [{ ...botList[0], name: '新配置助手' }], nextPage: null }
         : { environment: { id: 'env2' } }), { headers: { 'Content-Type': 'application/json', 'X-QoderBot-Revision': 'r2' } }));
     });
-    await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     await waitFor(() => expect(checks).toBe(1));
@@ -534,7 +534,7 @@ describe('完整前端流程', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     const stream = requests.find(request => request.path.endsWith('/stream'));
     const gets = requests.filter(request => request.path === '/api/config' && request.method === 'GET').length;
-    await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'invalid-candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/PAT 无效/);
@@ -558,7 +558,7 @@ describe('完整前端流程', () => {
       revisions.push(options.headers.get('X-QoderBot-Revision'));
       return Promise.resolve(new Response(JSON.stringify(path === '/api/bots' ? { items: [{ ...botList[0], name: '核对后的助手' }], nextPage: null } : { environment: { id: 'env2' } }), { headers: { 'Content-Type': 'application/json', 'X-QoderBot-Revision': 'r2' } }));
     });
-    await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     act(() => emit({ type: 'error', error: { code: 'CONFIG_CHANGED', message: '配置变化', retryable: false } }));
@@ -587,7 +587,7 @@ describe('完整前端流程', () => {
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
     await chatLog().findByText('已有历史');
-    await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
     await userEvent.click(screen.getByRole('button', { name: '断开连接' }));
     await screen.findByLabelText('Qoder PAT');
     expect(screen.queryByText('已有历史')).toBeNull();
@@ -724,30 +724,45 @@ describe('完整前端流程', () => {
   });
 });
 
-describe('初始欢迎空态品牌', () => {
-  it('未选择Bot时标题上方展示品牌图标与Just for fun标语，创建入口行为不变', async () => {
+describe('工作区极简空态（设计系统 v0.1.2）', () => {
+  // 未连接、Bot 列表为空、拥有 Bot 但未选择时是同一空态：只有居中的眨眼形象（取代 U171 的图标、标题与标语）。
+  const mascot = container => {
+    const welcome = container.querySelector('.qb-welcome');
+    const figure = welcome?.querySelector('svg.qb-mascot');
+    expect(figure).not.toBeNull();
+    expect(figure).toHaveAttribute('aria-hidden', 'true');
+    expect(welcome.children).toHaveLength(1);
+    expect(welcome.firstElementChild).toBe(figure);
+    expect(within(welcome).queryByRole('button')).toBeNull();
+    expect(within(welcome).queryByRole('heading')).toBeNull();
+    expect(within(welcome).queryByText('Just for fun')).toBeNull();
+    return figure;
+  };
+  it('未选择Bot时只展示眨眼形象，创建入口位于侧栏顶部', async () => {
     configured = true;
     const { container } = render(<App />);
     await screen.findByRole('button', { name: '打开 Bot 测试助手' });
-    const welcome = container.querySelector('.qb-welcome');
-    expect(welcome).not.toBeNull();
-    const logo = welcome.querySelector('img.qb-welcome-logo');
-    expect(logo).not.toBeNull();
-    expect(welcome.firstElementChild).toBe(logo);
-    expect(logo).toHaveAttribute('alt', '');
-    expect(logo.getAttribute('src')).toBeTruthy();
-    expect(within(welcome).getByRole('heading', { level: 1, name: 'QoderBot' })).toBeInTheDocument();
-    expect(within(welcome).getByText('Just for fun')).toBeInTheDocument();
-    expect(within(welcome).queryByText('选择一个 Bot，继续云端对话。')).toBeNull();
-    await userEvent.click(within(welcome).getByRole('button', { name: '创建一个 Bot' }));
+    expect(mascot(container).querySelectorAll('g.qb-mascot-eye')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: '创建一个 Bot' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '新建 Bot' }));
     expect(screen.getByRole('dialog', { name: '新建 Bot' })).toBeInTheDocument();
   });
-  it('未配置时欢迎空态仍展示品牌标语但不显示创建按钮', async () => {
+  it('未配置时背后是同一空态，不提供任何创建入口，但可在连接弹窗内调整外观', async () => {
     const { container } = render(<App />);
     await screen.findByLabelText('Qoder PAT');
-    const welcome = container.querySelector('.qb-welcome');
-    expect(welcome).not.toBeNull();
-    expect(within(welcome).getByText('Just for fun')).toBeInTheDocument();
-    expect(within(welcome).queryByRole('button', { name: '创建一个 Bot' })).toBeNull();
+    mascot(container);
+    expect(screen.queryByRole('button', { name: '新建 Bot' })).toBeNull();
+    expect(screen.getByRole('radio', { name: '深色' })).toBeInTheDocument();
+  });
+  it('点击侧栏品牌名返回工作区空态并清除当前Bot高亮', async () => {
+    configured = true;
+    const { container } = render(<App />);
+    const row = await screen.findByRole('button', { name: '打开 Bot 测试助手' });
+    await userEvent.click(row);
+    await screen.findByRole('textbox', { name: '消息' });
+    expect(container.querySelector('.qb-welcome')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'QoderBot' }));
+    mascot(container);
+    expect(row).not.toHaveAttribute('aria-current');
   });
 });

@@ -11,7 +11,7 @@
 | `brand/icon.svg` | 品牌应用图标矢量源（1024×1024，含白色圆角底板） | `web/src/assets/favicon.svg` |
 | `brand/icon.png` | 品牌应用图标栅格源（1024×1024 PNG） | `web/src/assets/icon.png`<br>`desktop/assets/icon.png`<br>`mobile/assets/icon.png` |
 | `brand/icon.icns` | macOS 应用图标包（由 `icon.png` 派生） | `desktop/assets/icon.icns` |
-| `brand/mascot-blink.svg` | 工作区空态眨眼形象矢量源（去底板角色本体，参考 [docs/design-system.md](../docs/design-system.md)） | 设计系统落地后按需接入各端 |
+| `brand/mascot-blink.svg` | 工作区空态眨眼形象矢量源（去底板角色本体，参考 [docs/design-system.md](../docs/design-system.md)） | `web/src/assets/mascot-blink.svg`（Windows/macOS 复用同一 Web 产物；Android/iOS 待接入） |
 
 ## 更新与校验
 
