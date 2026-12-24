@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { AppearanceSection } from './AppearanceSection.jsx';
 import { Dialog } from './Dialog.jsx';
 import { apiRequest } from '../api.js';
 
@@ -81,7 +82,8 @@ export function ConfigDialog({ configured, onSubmit, onDisconnect, onClose, onRe
   };
   const waiting = pending || busy;
   const desktop = globalThis.qoderbot !== undefined;
-  return <Dialog title={configured ? '连接设置' : '连接 Qoder Cloud Agents'} onClose={configured ? onClose : undefined} busy={waiting}>
+  // 已连接后升级为「设置」：连接、外观与桌面应用更新同处一个弹窗；未连接时保持原有强制连接标题。
+  return <Dialog title={configured ? '设置' : '连接 Qoder Cloud Agents'} onClose={configured ? onClose : undefined} busy={waiting}>
     <form onSubmit={submit} className="qb-form">
       <p className="qb-note">{desktop
         ? '连接成功后，PAT 将由桌面客户端通过系统保护加密（Windows 使用 DPAPI），本机仅保存密文，重启验证后恢复。系统保护不能防御同一用户下的所有恶意程序；界面不会保存或回填凭据。'
@@ -92,6 +94,7 @@ export function ConfigDialog({ configured, onSubmit, onDisconnect, onClose, onRe
       <button className="qb-primary" type="submit" disabled={waiting || !pat.trim()}>{waiting ? '正在验证并同步云端状态' : configured ? '更新连接' : '连接'}</button>
       {onDisconnect && <div className="qb-disconnect"><p className="qb-note">删除本机保存的 PAT，但保留聊天缓存；不会撤销云端 PAT 或停止已提交云任务。</p><button type="button" className="qb-danger-button" disabled={waiting} onClick={() => void onDisconnect()}>{configured ? '断开连接' : '清除已保存的 PAT'}</button></div>}
     </form>
+    <AppearanceSection />
     {desktop && <UpdateSection />}
   </Dialog>;
 }

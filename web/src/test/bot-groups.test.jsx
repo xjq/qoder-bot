@@ -192,7 +192,7 @@ it('ignores a late move response after changing PAT without polluting the new id
     return previousFetch(url, options);
   });
   await userEvent.click(within(dialog).getByRole('button', { name: '取消' }));
-  await userEvent.click(screen.getByRole('button', { name: '连接设置' }));
+  await userEvent.click(screen.getByRole('button', { name: '设置' }));
   await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
   await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
   await screen.findByRole('button', { name: '打开 Bot 新身份助手' });

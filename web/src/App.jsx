@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { apiRequest } from './api.js';
 import { useChatSession } from './useChatSession.js';
 import { mergeWelcome } from './chat-state.js';
 import { relativeSyncTime } from './sync-time.js';
-import brandIconUrl from './assets/favicon.svg';
+import { SidebarIcon } from './dsbot-ui/icons.jsx';
 import { BotAvatar } from './components/BotAvatar.jsx';
 import { BotSidebar } from './components/BotSidebar.jsx';
+import { WorkspaceFluid } from './components/WorkspaceFluid.jsx';
+import { WorkspaceMascot } from './components/WorkspaceMascot.jsx';
 import { ConfigDialog } from './components/ConfigDialog.jsx';
 import { CreateBotDialog } from './components/CreateBotDialog.jsx';
 import { CreateGroupDialog } from './components/CreateGroupDialog.jsx';
@@ -24,6 +26,20 @@ import { previewFromMessages } from './preview.js';
 const mergeBots = (before, after) => [...new Map([...before, ...after].map(bot => [bot.id, bot])).values()];
 const backendError = error => error.status === 404 ? { ...error, message: '后端接口不可用，请检查服务及 /api 代理' } : error;
 
+// 窄窗口（≤768 CSS px，与冻结 frame.css 的抽屉断点一致）下侧栏改为浮层抽屉。
+const NARROW_QUERY = '(max-width: 768px)';
+let narrowList = null;
+const readNarrow = () => (narrowList ??= globalThis.matchMedia?.(NARROW_QUERY) ?? null)?.matches ?? false;
+function useNarrow() {
+  const subscribe = useCallback(callback => {
+    const list = (narrowList ??= globalThis.matchMedia?.(NARROW_QUERY) ?? null);
+    if (!list?.addEventListener) return undefined;
+    list.addEventListener('change', callback);
+    return () => list.removeEventListener('change', callback);
+  }, []);
+  return useSyncExternalStore(subscribe, readNarrow, () => false);
+}
+
 function WelcomeRecovery({ status, error, busy, blocked, onRecover }) {
   const canRetry = status !== 'unknown' && !error?.code?.endsWith('OUTCOME_UNKNOWN');
   return <div className="qb-chat-error"><p className="qb-note" role={error ? 'alert' : 'status'}>{error
@@ -33,7 +49,7 @@ function WelcomeRecovery({ status, error, busy, blocked, onRecover }) {
   </div>;
 }
 
-function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked, initializationError, recovering, onRecover, onWelcome, onRotated, restoreDraft, onRestoreDone, members, onOpenMembers }) {
+function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked, initializationError, recovering, onRecover, onWelcome, onRotated, restoreDraft, onRestoreDone, members }) {
   const chat = useChatSession(session, revision, blocked, {
     onRotated: newSessionId => onRotated?.(newSessionId, chat.draft), restoreDraft, onRestoreDone,
   });
@@ -48,7 +64,7 @@ function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked,
   useEffect(() => { onPreview(bot.id, preview); }, [bot.id, preview, onPreview]);
   useEffect(() => { if (chat.error) onError(chat.error, revision); }, [chat.error, revision, onError]);
   const connection = { loading: '正在读取历史', syncing: '正在同步会话状态', ready: '云端已连接', reconnecting: '连接中断，正在重新同步', error: '连接不可用' }[chat.connection];
-  return <><div className="dsb-head"><div className="bt-head"><div className="bt-pill"><BotAvatar avatar={bot.avatar} size={24} label={`${bot.name}头像`} /><span className="bt-pill-name">{bot.name}</span>{bot.kind === 'group' && <span className="qb-kind-badge">群聊</span>}</div>{bot.kind === 'group' && <button type="button" className="qb-secondary qb-group-members" onClick={() => onOpenMembers?.(bot)}>群成员</button>}</div></div>
+  return <>
     <div className="qb-chat-status" role="status">{connection}{chat.cache?.stale && <> · 当前为离线缓存 · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt} title={chat.cache.syncedAt}>{relativeSyncTime(chat.cache.syncedAt)}</time></> : '尚未同步'}</>}</div>
     {bot.kind === 'group' && !members?.length && <p className="qb-note qb-group-note" role="status">群成员名录暂不可用，可直接发送由群聊自动择员。</p>}
     {chat.error?.code === 'GROUP_NO_MEMBER_REPLY'
@@ -60,7 +76,7 @@ function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked,
       if (retry && result.initializationError && result.session?.welcome?.status === 'pending') chat.confirmWelcome(result.session.welcome);
       await chat.resync();
     }} />}
-    <div className="dsb-chat"><MessageList messages={chat.messages} nextPage={chat.nextPage} onLoadOlder={chat.loadOlder} /><Composer draft={chat.draft} onDraft={chat.setDraft} members={members || []} mentions={chat.mentions} onMentions={chat.setMentions} onSend={chat.send} onCancel={chat.cancel} ready={chat.connection === 'ready' && !blocked && !welcomeBlocked && !recovering && chat.status !== 'unavailable'} busy={busy} canceling={chat.canceling} attachments={chat.attachments} onAttach={files => chat.setAttachments([...chat.attachments, ...files.map(makeAttachment)])} onRemoveAttachment={id => { const target = chat.attachments.find(attachment => attachment.id === id); if (target) releaseAttachment(target); chat.setAttachments(chat.attachments.filter(attachment => attachment.id !== id)); }} attachError={attachmentsError(chat.attachments)} /></div>
+    <div className="dsb-chat qb-page"><MessageList messages={chat.messages} nextPage={chat.nextPage} onLoadOlder={chat.loadOlder} /><Composer draft={chat.draft} onDraft={chat.setDraft} members={members || []} mentions={chat.mentions} onMentions={chat.setMentions} onSend={chat.send} onCancel={chat.cancel} ready={chat.connection === 'ready' && !blocked && !welcomeBlocked && !recovering && chat.status !== 'unavailable'} busy={busy} canceling={chat.canceling} attachments={chat.attachments} onAttach={files => chat.setAttachments([...chat.attachments, ...files.map(makeAttachment)])} onRemoveAttachment={id => { const target = chat.attachments.find(attachment => attachment.id === id); if (target) releaseAttachment(target); chat.setAttachments(chat.attachments.filter(attachment => attachment.id !== id)); }} attachError={attachmentsError(chat.attachments)} /></div>
   </>;
 }
 
@@ -125,6 +141,9 @@ export default function App() {
   const metadataBlockedIdsRef = useRef([]);
   const renamePendingIdsRef = useRef([]);
   const [collapsed, setCollapsed] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const sidebarOpener = useRef(null);
+  const narrow = useNarrow();
   const [bootRefresh, setBootRefresh] = useState(0);
   const alive = useRef(true);
 
@@ -420,15 +439,23 @@ export default function App() {
   const openMembers = bot => { if (bot?.kind === 'group' && !renamePendingIdsRef.current.includes(bot.id)) groupMembers.open(bot); };
   const modal = !config?.configured || showConfig || showCreate || showCreateGroup || deleting || grouping.moving || groupMembers.managing;
 
+  // 窄屏抽屉：离开窄屏或选中 Bot 后自动收起；打开时把焦点移入侧栏，Escape 或点击遮罩关闭并归还焦点。
+  useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
+  useEffect(() => { if (selected) setDrawer(false); }, [selected]);
+  useEffect(() => { if (narrow && drawer) document.querySelector('.dsb-side .qb-side-top button, .dsb-side .dsb-side-foot button')?.focus(); }, [narrow, drawer]);
+
   if (!config) return <div className="qb-boot" role="status">正在检查并自动恢复连接…</div>;
-  return <><main className="dsb-frame" data-rail={collapsed || undefined} inert={modal ? true : undefined}>
-    {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
-    <section className="dsb-main" aria-label="聊天区域">{environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
+  return <><main className="dsb-frame" data-rail={collapsed || undefined} data-drawer-open={narrow && drawer || undefined} inert={modal ? true : undefined} onKeyDown={event => { if (event.key === 'Escape' && drawer) { setDrawer(false); sidebarOpener.current?.focus(); } }}>
+    {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} inert={narrow && !drawer ? true : undefined} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
+    <section className="dsb-main" aria-label="聊天区域"><WorkspaceFluid />
+      {narrow && !drawer && <button type="button" className="dsb-mobile-menu" aria-label="打开侧栏" ref={sidebarOpener} onClick={() => setDrawer(true)}><SidebarIcon /></button>}
+      {narrow && drawer && <button type="button" className="dsb-drawer-scrim" aria-label="关闭侧栏" tabIndex={-1} onClick={() => { setDrawer(false); sidebarOpener.current?.focus(); }} />}
+      {environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
-        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} members={groupRoster} onOpenMembers={openMembers} />
+        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} members={groupRoster} />
         : initializations[selected.id] || selected.welcomeEnabled ? <div className="qb-session-start"><BotAvatar avatar={selected.avatar} size={72} /><h2>{selected.name}</h2><WelcomeRecovery status="pending" error={initializations[selected.id]?.error || sessionError || { message: '尚未建立欢迎会话', retryable: true }} busy={sessionStarting || sessionLoading} blocked={sessionStale || !!environmentError || blockedIds.includes(selected.id) || deleting?.id === selected.id} onRecover={recoverInitialization} /></div>
         : <SessionStart bot={selected} loading={sessionLoading} starting={sessionStarting} error={sessionError} onStart={startSession} onRetry={() => setSessionRefresh(value => value + 1)} cache={sessionCache} stale={sessionStale || !!environmentError} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} />
-        : <div className="qb-welcome"><img className="qb-welcome-logo" src={brandIconUrl} alt="" width={72} height={72} /><h1>QoderBot</h1><p>Just for fun</p>{config.configured && <button type="button" className="qb-primary" onClick={() => setShowCreate(true)}>创建一个 Bot</button>}</div>}
+        : <div className="qb-welcome"><WorkspaceMascot /></div>}
     </section>
   </main>
   {(!config.configured || showConfig) && <ConfigDialog key={config.revision || 'unconfigured'} configured={config.configured} onSubmit={saveConfig} onDisconnect={disconnect} onClose={() => setShowConfig(false)} onRetry={!config.configured ? () => { setConfig(null); setConfigError(null); setBootRefresh(value => value + 1); } : undefined} error={configError} busy={configBusy} />}

@@ -55,7 +55,7 @@ QoderBot 的目标是基于 Qoder Cloud Agent 的云端能力，实现一个类�
 - 本地联调：分别运行 `npm --prefix server start` 和 `npm --prefix web run dev`；Web 将 `/api` 原路径转发到 `127.0.0.1:4000`，浏览器地址以 Vite 启动输出为准。
 - Docker 联调：`docker compose up --build` 使用根级 `compose.yaml` 与 `server/Dockerfile`、`web/Dockerfile`；Web 经 nginx 保留 `/api` 路径转发后端，宿主端口为 `127.0.0.1:8080`。
 - 桌面启动：`npm --prefix desktop start`，先构建 Web 并准备运行时，再启动 Electron 桌面客户端。
-- 品牌资产同步与校验：修改 `assets/brand/` 后运行 `node scripts/sync-assets.mjs` 同步至四端，运行 `node scripts/sync-assets.mjs --check` 校验无漂移（已纳入 `npm --prefix desktop test`）。
+- 品牌资产与设计 Token 同步校验：修改 `assets/brand/` 或 `docs/design-tokens.json` 后运行 `node scripts/sync-assets.mjs` 同步至各端（含 Web 主题运行时副本），运行 `node scripts/sync-assets.mjs --check` 校验无漂移（已纳入 `npm --prefix desktop test`）。
 
 ## 项目目录结构
 

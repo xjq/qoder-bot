@@ -2,7 +2,7 @@
 
 ## 1. 职责与权威来源
 
-- 后续共享 React 视觉设计统一参照 [QoderBot 跨平台设计系统](./design-system.md) 和 [设计 Token](./design-tokens.json)，覆盖服务器 Web 与 Windows/macOS 的共用表现层，当前处于设计基线阶段。
+- 后续共享 React 视觉设计统一参照 [QoderBot 跨平台设计系统](./design-system.md) 和 [设计 Token](./design-tokens.json)，覆盖服务器 Web 与 Windows/macOS 的共用表现层；Web 已按 v0.1.2 接入主题解析与专注控制台布局，见[专注控制台主题与外观设置](./features/2026-12-25-issue103-console-theme-web.md)。
 
 - 产品总览、全局安全/授权约束与命令见 [AGENTS.md](../AGENTS.md)，功能索引见 [功能点索引](./features.md)。具体功能目标、行为及验收以各章链接的日期功能文档为唯一来源；本文件仅保留 Web 实施要点、源码/回归定位及日期证据。
 - 请求、响应、字段表、错误码与事件格式只见 [HTTP/SSE 契约](./api-contract.md)。共享业务核心与 BFF 实现定位见[共享业务核心](./core.md)、[服务器版](./server.md)，不作为功能规则的替代来源。
@@ -24,6 +24,8 @@
 | 群聊（C161） | [group-chat.js](../web/src/group-chat.js)、[CreateGroupDialog.jsx](../web/src/components/CreateGroupDialog.jsx)、[GroupMembersDialog.jsx](../web/src/components/GroupMembersDialog.jsx)、[useGroupMembers.js](../web/src/useGroupMembers.js) | 只消费契约 v17 群聊端点与 `speaker`/`mentions`；输入辅助与名录呈现，不复制共享核心名录权威、归属解析或接力排序 |
 | 会话与聊天 | [SessionStart.jsx](../web/src/components/SessionStart.jsx)、[MessageList.jsx](../web/src/components/MessageList.jsx)、[Composer.jsx](../web/src/components/Composer.jsx) | 会话入口、消息排版/滚动、键盘与按钮事件适配 |
 | 头像与提示词适配 | [avatar.js](../web/src/avatar.js)、[BotAvatar.jsx](../web/src/components/BotAvatar.jsx)、[AvatarPicker.jsx](../web/src/components/AvatarPicker.jsx)、[bot-prompt.js](../web/src/bot-prompt.js) | 归一化/受控 SVG、选择器与创建正文生成入口 |
+| 主题与外观 | [theme](../web/src/theme/)、[AppearanceSection.jsx](../web/src/components/AppearanceSection.jsx) | 纯函数解析设计 Token 并写入 `--qb-*` 变量；偏好只存本浏览器，不进入凭据、缓存或接口 |
+| 主题表现层 | [WorkspaceFluid.jsx](../web/src/components/WorkspaceFluid.jsx)、[WorkspaceMascot.jsx](../web/src/components/WorkspaceMascot.jsx) | 流体背景与眨眼形象只读取 CSS 变量与主题状态，不读取聊天状态 |
 | 视觉数据与页面组合 | [dsbot-ui](../web/src/dsbot-ui/)、[styles.css](../web/src/styles.css) | 冻结源的视觉值、DOM 与状态样式，业务状态由本项目控制 |
 | 独立模拟运行 | [fixtures.js](../web/src/mocks/fixtures.js)、[handlers.js](../web/src/mocks/handlers.js)、[scenarios.js](../web/src/mocks/scenarios.js)、[browser.js](../web/src/mocks/browser.js) | 合成身份/场景、内存 Map 与 MSW worker 生命周期 |
 
