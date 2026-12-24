@@ -1,4 +1,4 @@
-name: Android Release Package
+name: "Package: Android"
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-release-package-${{ inputs.ref || github.ref_name }}
+  group: package-android-${{ inputs.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +27,7 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
       - name: Build, sign, verify and run negative controls
-        uses: ./.github/actions/android-release-build
+        uses: ./.github/actions/build-android
         with:
           keystore-base64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           store-password: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}

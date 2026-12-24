@@ -1,4 +1,4 @@
-name: iOS Simulator Package
+name: "Package: iOS (Simulator)"
 
 # D501 (Issue #83): unsigned iphonesimulator build forensics for the shared mobile source.
 # Not wired into release.yml; device signing/distribution belongs to D502, on-device E2E to D503.
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-simulator-package-${{ inputs.ref || github.ref_name }}
+  group: package-ios-${{ inputs.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

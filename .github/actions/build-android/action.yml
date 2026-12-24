@@ -1,4 +1,4 @@
-name: Android Release Build
+name: Build Android
 description: Setup Android SDK, build release APK, re-sign v1/v2/v3 (D1 fix), verify cert pin & metadata, and run self-contained negative controls
 
 inputs:

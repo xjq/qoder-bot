@@ -1,4 +1,4 @@
-name: Mac Package
+name: "Package: macOS"
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mac-package-${{ inputs.ref || github.ref_name }}
+  group: package-macos-${{ inputs.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - uses: ./.github/actions/build-desktop-dist
+      - uses: ./.github/actions/build-desktop
       - name: Verify latest-mac.yml against zip hash
         run: node scripts/ci/verify-desktop-feed.mjs --dir desktop/dist-pack --feed latest-mac.yml --ext .zip
       - name: Upload macOS zip and update feed

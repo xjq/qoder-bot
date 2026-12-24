@@ -17,7 +17,7 @@ import {
 } from './app-update';
 
 // D406 (#26) milestone A public release signing certificate SHA-256 fingerprint.
-// Public info, not a secret; anchored in .github/workflows/android-release-package.yml.
+// Public info, not a secret; anchored in .github/actions/build-android/action.yml (used by package-android.yml & release.yml).
 // No dev pin override or test-signing bypass exists by design (fail-closed).
 export const RELEASE_CERT_SHA256_PIN = '37c177ca522a5629944636723d12795e017691699fa321602f1ae78f52db01d2';
 

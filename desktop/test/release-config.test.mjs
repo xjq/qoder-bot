@@ -18,19 +18,19 @@ test('桌面 publish 指向 xjq/qoder-bot GitHub Release，pack/dist 保持 --pu
   assert.ok(pkg.build.mac.artifactName && !/\s/.test(pkg.build.mac.artifactName), 'mac artifactName must be URL-safe so latest-mac.yml path matches the release asset name');
 });
 
-test('release 工作流两段式：build 不接触 Release API，publish 无审批门禁且权限最小化', async () => {
+test('release 工作流两段式：build-windows 不接触 Release API，publish 无审批门禁且权限最小化', async () => {
   const yaml = await readWorkflow();
-  const buildStart = yaml.indexOf('\n  build:');
-  const androidStart = yaml.indexOf('\n  android-assets:');
-  const macStart = yaml.indexOf('\n  mac-assets:');
+  const buildStart = yaml.indexOf('\n  build-windows:');
+  const androidStart = yaml.indexOf('\n  build-android:');
+  const macStart = yaml.indexOf('\n  build-macos:');
   const publishStart = yaml.indexOf('\n  publish:');
-  assert.ok(buildStart > 0 && androidStart > buildStart && macStart > androidStart && publishStart > macStart, 'build/android-assets/mac-assets/publish job sections not found in order');
+  assert.ok(buildStart > 0 && androidStart > buildStart && macStart > androidStart && publishStart > macStart, 'build-windows/build-android/build-macos/publish job sections not found in order');
   const buildSection = yaml.slice(buildStart, androidStart);
   const publishSection = yaml.slice(publishStart);
-  assert.ok(!buildSection.includes('gh release'), 'build job must not touch Release API');
-  assert.ok(!buildSection.includes('contents: write'), 'build job must stay read-only');
+  assert.ok(!buildSection.includes('gh release'), 'build-windows job must not touch Release API');
+  assert.ok(!buildSection.includes('contents: write'), 'build-windows job must stay read-only');
   assert.match(buildSection, /actions\/upload-artifact@v4/);
-  assert.match(publishSection, /needs: \[preflight, build, android-assets, mac-assets\]/);
+  assert.match(publishSection, /needs: \[preflight, build-windows, build-android, build-macos\]/);
   assert.ok(!publishSection.includes('environment:'), 'publish job must not gate on an approval environment');
   assert.match(publishSection, /permissions:\s*\n\s*contents: write/);
   assert.match(yaml, /permissions:\n  contents: read/);
@@ -41,35 +41,35 @@ test('release 工作流两段式：build 不接触 Release API，publish 无审�
   assert.match(yaml, /github\.ref_name/);
 });
 
-test('release 工作流 android-assets 段只读签名/验签/读回，不接触 Release API，非正式签名 APK 被自包含负对照拒绝', async () => {
+test('release 工作流 build-android 段只读签名/验签/读回，不接触 Release API，非正式签名 APK 被自包含负对照拒绝', async () => {
   const yaml = await readWorkflow();
-  const androidAction = await readAction('android-release-build');
-  const androidStart = yaml.indexOf('\n  android-assets:');
-  const macStart = yaml.indexOf('\n  mac-assets:');
+  const androidAction = await readAction('build-android');
+  const androidStart = yaml.indexOf('\n  build-android:');
+  const macStart = yaml.indexOf('\n  build-macos:');
   const publishStart = yaml.indexOf('\n  publish:');
-  assert.ok(androidStart > 0 && macStart > androidStart && publishStart > macStart, 'android-assets job section not found');
+  assert.ok(androidStart > 0 && macStart > androidStart && publishStart > macStart, 'build-android job section not found');
   const androidSection = yaml.slice(androidStart, macStart);
-  // android-assets 与 build 同为只读构建段：不接触 Release API、不提权 write、不依赖跨工作流 artifact。
-  assert.ok(!androidSection.includes('gh release'), 'android-assets job must not touch Release API');
-  assert.ok(!androidSection.includes('contents: write'), 'android-assets job must stay read-only');
-  assert.ok(!androidSection.includes('actions: read'), 'android-assets job must not require actions: read');
-  assert.ok(!androidSection.includes('gh run '), 'android-assets job must not depend on cross-workflow run artifacts');
-  assert.ok(!androidSection.includes('ANDROID_TEST_KEYSTORE_BASE64'), 'android-assets job must not reference test keystore secret');
+  // build-android 与 build-windows 同为只读构建段：不接触 Release API、不提权 write、不依赖跨工作流 artifact。
+  assert.ok(!androidSection.includes('gh release'), 'build-android job must not touch Release API');
+  assert.ok(!androidSection.includes('contents: write'), 'build-android job must stay read-only');
+  assert.ok(!androidSection.includes('actions: read'), 'build-android job must not require actions: read');
+  assert.ok(!androidSection.includes('gh run '), 'build-android job must not depend on cross-workflow run artifacts');
+  assert.ok(!androidSection.includes('ANDROID_TEST_KEYSTORE_BASE64'), 'build-android job must not reference test keystore secret');
   assert.match(androidSection, /permissions:\s*\n\s*contents: read/);
-  assert.match(androidSection, /uses: \.\/\.github\/actions\/android-release-build/);
+  assert.match(androidSection, /uses: \.\/\.github\/actions\/build-android/);
   assert.match(androidSection, /expected-tag: \$\{\{ github\.ref_name \}\}/);
   assert.match(androidSection, /stage-dir: release-android/);
   assert.match(androidSection, /actions\/upload-artifact@v4/);
   assert.match(androidSection, /name: release-android-\$\{\{ github\.ref_name \}\}/);
-  // 签名 secret 仅出现在 android-assets 段，publish 段不接触。
+  // 签名 secret 仅出现在 build-android 段，publish 段不接触。
   assert.match(androidSection, /ANDROID_RELEASE_KEYSTORE_BASE64/);
   const publishSection = yaml.slice(publishStart);
   assert.ok(!publishSection.includes('ANDROID_RELEASE_KEYSTORE_BASE64'), 'publish job must not touch signing secrets');
   assert.ok(!publishSection.includes('ANDROID_RELEASE_STORE_PASSWORD'), 'publish job must not touch signing secrets');
   // 复用 action 内完整保留 #26 D406 签名序列（含 D1 修复）、aapt2 读回与双负对照，且不接触 Release/Actions API。
-  assert.ok(!androidAction.includes('gh release'), 'android-release-build action must not touch Release API');
-  assert.ok(!androidAction.includes('gh run '), 'android-release-build action must not depend on cross-workflow run artifacts');
-  assert.ok(!androidAction.includes('ANDROID_TEST_KEYSTORE_BASE64'), 'android-release-build action must not reference test keystore secret');
+  assert.ok(!androidAction.includes('gh release'), 'build-android action must not touch Release API');
+  assert.ok(!androidAction.includes('gh run '), 'build-android action must not depend on cross-workflow run artifacts');
+  assert.ok(!androidAction.includes('ANDROID_TEST_KEYSTORE_BASE64'), 'build-android action must not reference test keystore secret');
   assert.match(androidAction, /apksigner" sign/);
   assert.match(androidAction, /--v1-signing-enabled true/);
   assert.match(androidAction, /--v2-signing-enabled true/);
@@ -146,18 +146,18 @@ test('release 工作流 publish 段：draft 原子公开、CHANGELOG 写入核�
   assert.match(publishSection, /latest\.yml url asset missing/);
 });
 
-test('release 工作流 mac-assets 段只读构建与 latest-mac.yml 自检，publish 复核/上传/读回 mac 资产', async () => {
+test('release 工作流 build-macos 段只读构建与 latest-mac.yml 自检，publish 复核/上传/读回 mac 资产', async () => {
   const yaml = await readWorkflow();
-  const desktopAction = await readAction('build-desktop-dist');
-  const macStart = yaml.indexOf('\n  mac-assets:');
+  const desktopAction = await readAction('build-desktop');
+  const macStart = yaml.indexOf('\n  build-macos:');
   const publishStart = yaml.indexOf('\n  publish:');
-  assert.ok(macStart > 0 && publishStart > macStart, 'mac-assets job section not found');
+  assert.ok(macStart > 0 && publishStart > macStart, 'build-macos job section not found');
   const macSection = yaml.slice(macStart, publishStart);
-  // mac-assets 与 build/android-assets 同为只读构建段：不接触 Release API、不提权 write。
-  assert.ok(!macSection.includes('gh release'), 'mac-assets job must not touch Release API');
-  assert.ok(!macSection.includes('contents: write'), 'mac-assets job must stay read-only');
+  // build-macos 与 build-windows/build-android 同为只读构建段：不接触 Release API、不提权 write。
+  assert.ok(!macSection.includes('gh release'), 'build-macos job must not touch Release API');
+  assert.ok(!macSection.includes('contents: write'), 'build-macos job must stay read-only');
   assert.match(macSection, /runs-on: macos-latest/);
-  assert.match(macSection, /uses: \.\/\.github\/actions\/build-desktop-dist/);
+  assert.match(macSection, /uses: \.\/\.github\/actions\/build-desktop/);
   assert.match(desktopAction, /npm --prefix desktop run dist/);
   assert.match(macSection, /node scripts\/ci\/verify-desktop-feed\.mjs --dir desktop\/dist-pack --feed latest-mac\.yml --ext \.zip --tag "\$TAG"/);
   assert.match(macSection, /name: release-mac-\$\{\{ github\.ref_name \}\}/);
@@ -170,20 +170,20 @@ test('release 工作流 mac-assets 段只读构建与 latest-mac.yml 自检，pu
   assert.match(publishSection, /mac asset \$name missing from release/);
   assert.match(publishSection, /latest-mac\.yml url asset missing/);
   // mac 段不引入签名 secret（无证书降级路径，Issue 正文口径）。
-  assert.ok(!macSection.includes('secrets.'), 'mac-assets must not reference signing secrets in the unsigned downgrade path');
+  assert.ok(!macSection.includes('secrets.'), 'build-macos must not reference signing secrets in the unsigned downgrade path');
 });
 
-test('windows-package 与 mac-package 手动工作流仅 workflow_dispatch、只读权限、复用桌面构建并做 feed 自检', async () => {
-  const winYaml = (await readFile(new URL('../../.github/workflows/windows-package.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const macYaml = (await readFile(new URL('../../.github/workflows/mac-package.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const desktopAction = await readAction('build-desktop-dist');
+test('package-windows 与 package-macos 手动工作流仅 workflow_dispatch、只读权限、复用桌面构建并做 feed 自检', async () => {
+  const winYaml = (await readFile(new URL('../../.github/workflows/package-windows.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const macYaml = (await readFile(new URL('../../.github/workflows/package-macos.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const desktopAction = await readAction('build-desktop');
   assert.match(desktopAction, /npm --prefix desktop run dist/);
 
   assert.match(winYaml, /workflow_dispatch/);
   assert.ok(!winYaml.includes('tags:'), 'manual windows packaging must not trigger on tag push');
   assert.match(winYaml, /permissions:\n  contents: read/);
   assert.match(winYaml, /runs-on: windows-latest/);
-  assert.match(winYaml, /uses: \.\/\.github\/actions\/build-desktop-dist/);
+  assert.match(winYaml, /uses: \.\/\.github\/actions\/build-desktop/);
   assert.match(winYaml, /node scripts\/ci\/verify-desktop-feed\.mjs --dir desktop\/dist-pack --feed latest\.yml --ext \.exe/);
   assert.match(winYaml, /desktop\/dist-pack\/\*\.exe/);
   assert.match(winYaml, /desktop\/dist-pack\/\*\.exe\.blockmap/);
@@ -194,24 +194,24 @@ test('windows-package 与 mac-package 手动工作流仅 workflow_dispatch、只
   assert.ok(!macYaml.includes('tags:'), 'manual mac packaging must not trigger on tag push (release.yml owns that)');
   assert.match(macYaml, /permissions:\n  contents: read/);
   assert.match(macYaml, /runs-on: macos-latest/);
-  assert.match(macYaml, /uses: \.\/\.github\/actions\/build-desktop-dist/);
+  assert.match(macYaml, /uses: \.\/\.github\/actions\/build-desktop/);
   assert.match(macYaml, /node scripts\/ci\/verify-desktop-feed\.mjs --dir desktop\/dist-pack --feed latest-mac\.yml --ext \.zip/);
   assert.match(macYaml, /desktop\/dist-pack\/\*\.zip/);
   assert.match(macYaml, /desktop\/dist-pack\/latest-mac\.yml/);
   assert.ok(!macYaml.includes('gh release'), 'manual packaging must not touch Release API');
 });
 
-test('android-release-package 手动工作流仅 workflow_dispatch、最小只读权限并复用自包含负对照 action', async () => {
-  const yaml = (await readFile(new URL('../../.github/workflows/android-release-package.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const androidAction = await readAction('android-release-build');
+test('package-android 手动工作流仅 workflow_dispatch、最小只读权限并复用自包含负对照 action', async () => {
+  const yaml = (await readFile(new URL('../../.github/workflows/package-android.yml', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const androidAction = await readAction('build-android');
   assert.match(yaml, /workflow_dispatch/);
   assert.ok(!yaml.includes('tags:'), 'manual android release packaging must not trigger on tag push');
   assert.match(yaml, /permissions:\n  contents: read/);
-  assert.ok(!yaml.includes('actions: read'), 'android-release-package must not require actions: read');
-  assert.ok(!yaml.includes('gh run '), 'android-release-package must not depend on cross-workflow run artifacts');
-  assert.ok(!yaml.includes('gh release'), 'android-release-package must not touch Release API');
-  assert.ok(!yaml.includes('ANDROID_TEST_KEYSTORE_BASE64'), 'android-release-package must not reference test keystore secret');
-  assert.match(yaml, /uses: \.\/\.github\/actions\/android-release-build/);
+  assert.ok(!yaml.includes('actions: read'), 'package-android must not require actions: read');
+  assert.ok(!yaml.includes('gh run '), 'package-android must not depend on cross-workflow run artifacts');
+  assert.ok(!yaml.includes('gh release'), 'package-android must not touch Release API');
+  assert.ok(!yaml.includes('ANDROID_TEST_KEYSTORE_BASE64'), 'package-android must not reference test keystore secret');
+  assert.match(yaml, /uses: \.\/\.github\/actions\/build-android/);
   assert.match(androidAction, /keytool -genkeypair/);
   assert.match(androidAction, /Wrong-cert APK unexpectedly matched the release pin/);
 });
@@ -241,11 +241,11 @@ test('release 工作流前置 preflight、archive-gate 与 verify 只读门禁�
   const preflightStart = yaml.indexOf('\n  preflight:');
   const gateStart = yaml.indexOf('\n  archive-gate:');
   const verifyStart = yaml.indexOf('\n  verify:');
-  const buildStart = yaml.indexOf('\n  build:');
-  const androidStart = yaml.indexOf('\n  android-assets:');
-  const macStart = yaml.indexOf('\n  mac-assets:');
+  const buildStart = yaml.indexOf('\n  build-windows:');
+  const androidStart = yaml.indexOf('\n  build-android:');
+  const macStart = yaml.indexOf('\n  build-macos:');
   const publishStart = yaml.indexOf('\n  publish:');
-  assert.ok(preflightStart > 0 && gateStart > preflightStart && verifyStart > gateStart && buildStart > verifyStart, 'preflight, archive-gate and verify must precede build');
+  assert.ok(preflightStart > 0 && gateStart > preflightStart && verifyStart > gateStart && buildStart > verifyStart, 'preflight, archive-gate and verify must precede build-windows');
   const preflightSection = yaml.slice(preflightStart, gateStart);
   assert.ok(!preflightSection.includes('contents: write'), 'preflight must stay read-only');
   assert.ok(!preflightSection.includes('gh release create'), 'preflight must not create releases');

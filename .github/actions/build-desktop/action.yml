@@ -1,4 +1,4 @@
-name: Build Desktop Dist
+name: Build Desktop
 description: Setup Node.js, install web and desktop dependencies with npm cache, and run desktop dist (--publish never)
 
 inputs:

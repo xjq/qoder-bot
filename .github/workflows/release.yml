@@ -1,14 +1,14 @@
 name: Release
 
 # D001 两段式发布流水线（Issue #9；Issue #22 改为推送 tag 自动发布）：
-#   推送 v* tag 自动触发 build → publish，无人工审批门禁；
-#   build job 只构建并上传 workflow artifact，不接触任何 Release API；
-#   publish job 在 build 通过后自动创建/挂载 GitHub Release 资产。
+#   推送 v* tag 自动触发 build-* → publish，无人工审批门禁；
+#   build-windows / build-android / build-macos 只构建并上传 workflow artifact，不接触任何 Release API；
+#   publish job 在构建通过后自动创建/挂载 GitHub Release 资产。
 # tag 规范 vX.Y.Z 或 vX.Y.Z-rc.N / -beta.N（后缀推导为 prerelease），
-# 须与 desktop/package.json version 完全一致（build job 强制校验）。
+# 须与 desktop/package.json version 完全一致（preflight/build 强制校验）。
 #
-# D002（Issue #28）新增 Android 资产段：build（Windows）∥ android-assets（正式签名 APK）
-#   → publish（needs: [build, android-assets]）。android-assets 同构复制 #26 D406 已验证签名
+# D002（Issue #28）新增 Android 资产段：build-windows ∥ build-android（正式签名 APK）
+#   → publish（needs: [preflight, build-windows, build-android, build-macos]）。build-android 同构复制 #26 D406 已验证签名
 #   序列（含 D1 修复：apksigner CLI 显式重签 v1/v2/v3 + --min-sdk-version 23 强制校验 v1），
 #   只做签名/验签/读回/一致性门禁，不接触 Release API；递增门禁与清单挂载落 publish。
 #   清单 android-update.json 字段冻结 {versionCode, url, sha256}：versionCode 用 aapt2 从 APK
@@ -19,9 +19,9 @@ name: Release
 #   共享代理/VPN 出口下 Android 客户端检查与下载更新会频繁 403 限流失败；github.com 下载链路不消耗该配额。
 #   非正式证书签名的 APK 不得作为本流水线资产（job 内一次性临时密钥负对照门禁强制拒绝）。
 #
-# Issue #25 新增 macOS 资产段：build（Windows）∥ android-assets ∥ mac-assets（universal zip，
-#   未签名降级如实记录）→ publish（needs: [build, android-assets, mac-assets]）。
-#   mac-assets 只读构建 + latest-mac.yml sha512 自检，不接触 Release API；
+# Issue #25 新增 macOS 资产段：build-windows ∥ build-android ∥ build-macos（universal zip，
+#   未签名降级如实记录）→ publish。
+#   build-macos 只读构建 + latest-mac.yml sha512 自检，不接触 Release API；
 #   mac 资产为 zip + latest-mac.yml（electron-updater mac 通道 feed），不含 blockmap。
 #
 # 发版前归档兜底门禁（archive-gate）：先于三端构建运行，调用 scripts/check-release-archive.mjs
@@ -220,7 +220,7 @@ jobs:
           npm --prefix mobile test -- --runInBand
           npm --prefix mobile run typecheck
 
-  build:
+  build-windows:
     name: Build Windows assets (no release access)
     needs: [preflight, archive-gate, verify]
     runs-on: windows-latest
@@ -229,7 +229,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
-      - uses: ./.github/actions/build-desktop-dist
+      - uses: ./.github/actions/build-desktop
       - name: Verify latest.yml against installer hash
         shell: bash
         env:
@@ -247,8 +247,8 @@ jobs:
             desktop/dist-pack/latest.yml
           if-no-files-found: error
 
-  android-assets:
-    name: Build Android release-signed assets (no release access)
+  build-android:
+    name: Build Android assets (no release access)
     needs: [preflight, archive-gate, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -261,7 +261,7 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
       - name: Build, sign, verify, stage and run negative controls
-        uses: ./.github/actions/android-release-build
+        uses: ./.github/actions/build-android
         with:
           keystore-base64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           store-password: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
@@ -278,7 +278,7 @@ jobs:
             release-android/android-meta.json
           if-no-files-found: error
 
-  mac-assets:
+  build-macos:
     name: Build macOS assets (no release access)
     needs: [preflight, archive-gate, verify]
     runs-on: macos-latest
@@ -287,7 +287,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
-      - uses: ./.github/actions/build-desktop-dist
+      - uses: ./.github/actions/build-desktop
       - name: Verify latest-mac.yml against zip hash
         shell: bash
         env:
@@ -308,7 +308,7 @@ jobs:
     name: Publish GitHub Release (auto on tag push)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [preflight, build, android-assets, mac-assets]
+    needs: [preflight, build-windows, build-android, build-macos]
     permissions:
       contents: write
     steps:
