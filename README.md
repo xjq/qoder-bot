@@ -46,25 +46,3 @@ docker compose up --build
 npm --prefix desktop ci
 npm --prefix desktop start
 ```
-
-> 也可直接前往 [GitHub Releases](https://github.com/xjq/qoder-bot/releases) 下载最新 Windows 安装包。
-
-## 目录结构
-
-```text
-qoder-bot/
-├── server/      Node BFF、QCA 接入与可重建 SQLite 缓存
-├── web/         React Web 前端（同时承载桌面端界面）
-├── desktop/     Electron 桌面壳、受限 IPC 与自动更新
-├── mobile/      Expo 移动客户端（Android / iOS）
-├── docs/        架构文档、接口契约（api-contract.md）、功能记录与规划
-├── compose.yaml Docker 联调配置
-└── CHANGELOG.md 版本变更日志
-```
-
-## 文档与开发
-
-- [项目总览与开发规范](AGENTS.md)
-- [版本变更日志](CHANGELOG.md)
-- [跨平台架构设计](docs/features/2026-11-30-multi-platform-architecture.md)
-- [服务器版 HTTP/SSE 接口契约](docs/api-contract.md)
