@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * 四端共享品牌资产的权威源（assets/）到各端打包目标的映射。
- * 修改资产时请仅编辑 assets/ 下的权威源，再运行 `node scripts/sync-assets.mjs`。
+ * 四端共享品牌资产与设计 Token 权威源的同步映射。
+ * 品牌图标来源为 assets/，Web 运行时消费的设计 Token 来源为 docs/design-tokens.json。
+ * 修改时请仅编辑权威源，再运行 `node scripts/sync-assets.mjs`。
  */
 export const ASSET_SYNC_MAP = Object.freeze([
   Object.freeze({
@@ -25,21 +26,29 @@ export const ASSET_SYNC_MAP = Object.freeze([
     source: 'assets/brand/icon.icns',
     targets: Object.freeze(['desktop/assets/icon.icns']),
   }),
+  Object.freeze({
+    source: 'assets/brand/mascot-blink.svg',
+    targets: Object.freeze(['web/src/assets/mascot-blink.svg']),
+  }),
+  // 设计 Token 的运行时副本：web/Dockerfile 只能访问 ./web，Web 主题解析器从副本读取数值。
+  Object.freeze({
+    source: 'docs/design-tokens.json',
+    targets: Object.freeze(['web/src/theme/design-tokens.json']),
+  }),
 ]);
 
 /**
  * 暂未同步到各端运行时、但属于统一权威源且必须完整存在的品牌资产。
  */
-export const STANDALONE_BRAND_ASSETS = Object.freeze([
-  'assets/brand/mascot-blink.svg',
-]);
+export const STANDALONE_BRAND_ASSETS = Object.freeze([]);
 
 function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
 function normalizeForCompare(relPath, buffer) {
-  if (relPath.toLowerCase().endsWith('.svg')) {
+  // 文本资产（SVG 与 JSON）跨平台比较时忽略 CRLF/LF 差异。
+  if (/\.(svg|json)$/i.test(relPath)) {
     return Buffer.from(buffer.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
   }
   return buffer;

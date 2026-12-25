@@ -72,7 +72,8 @@ it('App saves inline through the independent MSW route while keeping the live se
     await userEvent.clear(input);
     await userEvent.type(input, '新星助手{Enter}');
     expect(await screen.findByRole('button', { name: '打开 Bot 新星助手' })).toHaveAttribute('aria-current', 'page');
-    expect(within(screen.getByRole('region', { name: '聊天区域' })).getByText('新星助手')).toBeInTheDocument();
+    // 设计 v0.1.2：工作区不再显示 Bot 名称胶囊，当前 Bot 只由侧栏选中行标识。
+    expect(within(screen.getByRole('region', { name: '聊天区域' })).queryByText('新星助手')).toBeNull();
     expect(draft).toHaveValue('保留的草稿');
     expect(stream.signal.aborted).toBe(false);
     expect(requests.filter(request => request.path.endsWith('/stream'))).toHaveLength(1);
