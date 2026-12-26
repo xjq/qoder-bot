@@ -6,7 +6,6 @@ import { relativeSyncTime } from './sync-time.js';
 import { SidebarIcon } from './dsbot-ui/icons.jsx';
 import { BotAvatar } from './components/BotAvatar.jsx';
 import { BotSidebar } from './components/BotSidebar.jsx';
-import { WorkspaceFluid } from './components/WorkspaceFluid.jsx';
 import { WorkspaceMascot } from './components/WorkspaceMascot.jsx';
 import { ConfigDialog } from './components/ConfigDialog.jsx';
 import { CreateBotDialog } from './components/CreateBotDialog.jsx';
@@ -447,7 +446,7 @@ export default function App() {
   if (!config) return <div className="qb-boot" role="status">正在检查并自动恢复连接…</div>;
   return <><main className="dsb-frame" data-rail={collapsed || undefined} data-drawer-open={narrow && drawer || undefined} inert={modal ? true : undefined} onKeyDown={event => { if (event.key === 'Escape' && drawer) { setDrawer(false); sidebarOpener.current?.focus(); } }}>
     {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} inert={narrow && !drawer ? true : undefined} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
-    <section className="dsb-main" aria-label="聊天区域"><WorkspaceFluid />
+    <section className="dsb-main" aria-label="聊天区域">
       {narrow && !drawer && <button type="button" className="dsb-mobile-menu" aria-label="打开侧栏" ref={sidebarOpener} onClick={() => setDrawer(true)}><SidebarIcon /></button>}
       {narrow && drawer && <button type="button" className="dsb-drawer-scrim" aria-label="关闭侧栏" tabIndex={-1} onClick={() => { setDrawer(false); sidebarOpener.current?.focus(); }} />}
       {environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}

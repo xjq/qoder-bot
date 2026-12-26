@@ -1,5 +1,5 @@
 {
-  "version": "0.1.2",
+  "version": "0.2.0",
   "status": "design-proposal",
   "units": {
     "dimension": "logical-px",
@@ -10,44 +10,82 @@
   "defaults": {
     "profile": "console",
     "appearance": "system",
-    "accent": "cobalt",
     "motion": "system"
   },
   "color": {
     "profiles": {
       "console": {
         "light": {
-          "canvas": "#FCFCFE",
-          "sidebar": "#F2F3F7",
+          "canvas": "#FFFFFF",
+          "workspace": "#FFFFFF",
+          "sidebar": "#F9F9F9",
           "panel": "#FFFFFF",
-          "text": "#202231",
-          "muted": "#646C80",
-          "border": "#DEE1EB",
-          "hover": "#E7E8F1"
+          "text": "#141414",
+          "muted": "#636261",
+          "placeholder": "#8E8C8B",
+          "disabledText": "#8E8C8B",
+          "border": "#E6E6E6",
+          "borderStrong": "#DDDDDD",
+          "hover": "#F2F2F2",
+          "pressed": "#E6E6E6",
+          "selected": "#EFEFEF",
+          "selectedBorder": "#E6E6E6",
+          "selectedText": "#141414",
+          "accent": "#247A42",
+          "accentBrand": "#8EE5A1",
+          "accentSoft": "#F1FAF3",
+          "accentBorder": "#CDEFD9",
+          "accentBorderHover": "#B3E6C7",
+          "focusRing": "#2F8A50",
+          "actionPrimary": "#080807",
+          "actionPrimaryForeground": "#FFFFFF",
+          "actionPrimaryHover": "#262624",
+          "actionPrimaryPressed": "#3A3A37",
+          "actionDisabled": "#EBEBEB",
+          "actionDisabledForeground": "#706F6E",
+          "assistantBubble": "transparent",
+          "userBubble": "#EFF3F2",
+          "codeSurface": "#F5F5F4"
         },
         "dark": {
-          "canvas": "#161820",
-          "sidebar": "#1B1E29",
-          "panel": "#232634",
-          "text": "#EEF0F7",
-          "muted": "#A1A8BB",
-          "border": "#303447",
-          "hover": "#2B2F41"
+          "canvas": "#171716",
+          "workspace": "#171716",
+          "sidebar": "#121211",
+          "panel": "#1F1F1C",
+          "text": "#EEEEEB",
+          "muted": "#B4B4AC",
+          "placeholder": "#7B7B74",
+          "disabledText": "#6E6E67",
+          "border": "#292926",
+          "borderStrong": "#3B3A35",
+          "hover": "#22221F",
+          "pressed": "#31312D",
+          "selected": "#292926",
+          "selectedBorder": "#3B3A35",
+          "selectedText": "#EEEEEB",
+          "accent": "#8EE5A1",
+          "accentBrand": "#8EE5A1",
+          "accentSoft": "#14261C",
+          "accentBorder": "#335942",
+          "accentBorderHover": "#407354",
+          "focusRing": "#8EE5A1",
+          "actionPrimary": "#FFFFFF",
+          "actionPrimaryForeground": "#080807",
+          "actionPrimaryHover": "#EEEEEB",
+          "actionPrimaryPressed": "#DADAD5",
+          "actionDisabled": "#292926",
+          "actionDisabledForeground": "#85857D",
+          "assistantBubble": "transparent",
+          "userBubble": "#22221F",
+          "codeSurface": "#22221F"
         }
       }
     },
-    "accents": {
-      "cobalt": { "label": "钴蓝", "seed": "#4169DC" },
-      "mint": { "label": "薄荷", "seed": "#16866B" },
-      "iris": { "label": "鸢尾紫", "seed": "#8B65D6" },
-      "amber": { "label": "琥珀", "seed": "#B76535" },
-      "rose": { "label": "玫瑰", "seed": "#BE5077" }
-    },
     "status": {
-      "success": { "light": "#087F5B", "dark": "#50D8A1" },
-      "warning": { "light": "#996313", "dark": "#F3BF69" },
-      "danger": { "light": "#B72E3A", "dark": "#FF9AA6" },
-      "info": { "light": "#275BC2", "dark": "#8DB9FF" }
+      "success": { "light": "#1F7A4C", "dark": "#73CD94" },
+      "warning": { "light": "#996313", "dark": "#FAAD14" },
+      "danger": { "light": "#C42B37", "dark": "#FF7875" },
+      "info": { "light": "#0B6FD6", "dark": "#5EBCFF" }
     },
     "neutral": { "white": "#FFFFFF", "black": "#000000" },
     "contrast": {
@@ -60,20 +98,8 @@
     "derive": {
       "mixColorSpace": "srgb",
       "rounding": "half-up",
-      "darkAccentLift": 0.25,
-      "canvasTint": { "light": 0.05, "dark": 0.08 },
-      "selectionTint": { "light": 0.11, "dark": 0.20 },
-      "selectionBorderTint": 0.26,
-      "pressedNeutralTint": 0.09,
-      "actionHoverTint": 0.08,
-      "actionPressedTint": 0.14,
-      "disabledSurfaceTint": 0.08,
-      "disabledTextTint": 0.35,
       "statusSurfaceTint": { "light": 0.08, "dark": 0.14 },
       "statusBorderTint": 0.30,
-      "assistantBubbleTint": { "light": 0.045, "dark": 0.065 },
-      "userBubbleTint": { "light": 0.10, "dark": 0.18 },
-      "codeSurfaceTint": { "light": 0.05, "dark": 0.08 },
       "scrimOpacity": { "light": 0.28, "dark": 0.48 }
     }
   },
@@ -129,7 +155,7 @@
     "card": 12,
     "panel": 16,
     "dialog": 16,
-    "bubble": 16,
+    "bubble": 12,
     "composer": 12,
     "pill": 999
   },
@@ -155,9 +181,9 @@
   },
   "elevation": {
     "flat": { "x": 0, "y": 0, "blur": 0, "lightOpacity": 0, "darkOpacity": 0, "androidElevation": 0 },
-    "raised": { "x": 0, "y": 2, "blur": 8, "lightOpacity": 0.06, "darkOpacity": 0.20, "androidElevation": 1 },
-    "popover": { "x": 0, "y": 8, "blur": 24, "lightOpacity": 0.12, "darkOpacity": 0.35, "androidElevation": 4 },
-    "modal": { "x": 0, "y": 16, "blur": 40, "lightOpacity": 0.18, "darkOpacity": 0.50, "androidElevation": 8 }
+    "raised": { "x": 0, "y": 2, "blur": 8, "lightOpacity": 0.06, "darkOpacity": 0.24, "androidElevation": 1 },
+    "popover": { "x": 0, "y": 8, "blur": 24, "lightOpacity": 0.10, "darkOpacity": 0.38, "androidElevation": 4 },
+    "modal": { "x": 0, "y": 16, "blur": 40, "lightOpacity": 0.16, "darkOpacity": 0.52, "androidElevation": 8 }
   },
   "layout": {
     "desktop": {
@@ -204,10 +230,7 @@
       "popover": 180,
       "page": 210,
       "layout": 240,
-      "theme": 280,
-      "fluidColor": 420,
-      "fluidA": 27000,
-      "fluidB": 34000
+      "theme": 280
     },
     "easing": {
       "standard": [0.20, 0.70, 0.30, 1.00],
@@ -227,31 +250,6 @@
       "doubleBlinkChance": 0.2,
       "doubleBlinkGapMs": 140,
       "easing": "ambient"
-    },
-    "fluid": {
-      "layerCount": 2,
-      "layerWidthRatio": 0.90,
-      "layerHeightRatio": 0.79,
-      "lightOpacity": [0.14, 0.08],
-      "darkOpacity": [0.17, 0.09],
-      "desktopBlur": 35,
-      "mobileBlur": 24,
-      "mobileTransformScale": 0.6,
-      "gradientExtent": [0.72, 0.74],
-      "layerA": {
-        "anchor": { "topRatio": -0.23, "rightRatio": -0.20 },
-        "startPercent": [-3, 1],
-        "endPercent": [9, 13],
-        "rotateDegrees": [-6, 11],
-        "scale": [1.0, 1.13]
-      },
-      "layerB": {
-        "anchor": { "bottomRatio": -0.27, "leftRatio": -0.26 },
-        "startPercent": [3, 2],
-        "endPercent": [14, -12],
-        "rotateDegrees": [12, -15],
-        "scale": [1.05, 0.97]
-      }
     }
   }
 }

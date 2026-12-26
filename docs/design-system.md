@@ -1,20 +1,20 @@
 # QoderBot 跨平台设计系统
 
-版本 `0.1.2` · 2026-12-25 · 未来统一设计基线，实施待评审（0.1.1：取消最左侧全局导航栏，改为双栏结构；0.1.2：取消工作区顶栏，主题设置移入设置，工作区空态仅保留眨眼形象）
+版本 `0.2.0` · 2026-12-26 · 统一设计基线（0.1.1：取消最左侧全局导航栏，改为双栏结构；0.1.2：取消工作区顶栏，主题设置移入设置，工作区空态仅保留眨眼形象；0.2.0：参考 QoderWork 收敛为固定暖中性浅/深色板，移除工作区流体光晕与多主色切换，助手回复改为无底通透排布）
 
 适用 Windows、macOS、Android、iOS 四个独立客户端。服务器版 Web 与桌面客户端共用 React 表现层，因此也应消费同一套视觉语义。本文定义界面、主题、组件和动效的目标规范，数值来源为同目录的 [design-tokens.json](./design-tokens.json)。业务规则继续遵循各功能文档与[跨平台架构](./features/2026-11-30-multi-platform-architecture.md)。服务器 Web 已按本版接入主题解析与专注控制台布局（[实现记录](./features/2026-12-25-issue103-console-theme-web.md)），四个独立客户端尚未接入。
 
 ## 1. 设计原则
 
-- **有个性的轻量工具**。保留 QoderBot 标志、现有彩色 Bot 头像和明确的工作区结构，使用低饱和度界面背景与较高可读性的正文。
-- **动态主题**。主题主色、深浅模式、背景染色、选中态、焦点、按钮、链接与输入区使用同一语义颜色系统。切换任意主色时自动派生适合当前模式的颜色。
+- **有个性的轻量工具**。保留 QoderBot 标志、现有彩色 Bot 头像和明确的工作区结构，使用纯净暖中性界面背景与高可读性正文。
+- **统一固定色板**。参考 QoderWork 采用固定的浅色（纯白工作区 + 暖灰侧栏）与经典暖炭深色两套色板，以 Qoder 绿作为语义强调与输入框柔和描边，不再提供多主色切换或工作区彩色流体光晕。
 - **统一节奏**。以 4 个逻辑单位为基础间距，2 和 6 等用于微调。相关元素靠近，分组保有清晰的区隔，所有界面使用一致的对齐基准。
 - **状态明确**。列表悬停、键盘焦点、当前 Bot、加载、错误、断开与未知结果均有可辨认的反馈。主要操作拥有清晰的视觉层级。
-- **柔和动效**。Bot 切换、菜单、择色与侧栏折叠使用短而轻的过渡，主界面的主题色流体使用慢速低振幅运动，并支持静态显示。
+- **柔和动效**。Bot 切换、菜单、侧栏折叠与空态形象眨眼使用短而轻的过渡，并支持静态显示。
 
 ## 2. 视觉方向：专注控制台 `console`
 
-本设计系统统一采用**专注控制台（`console`）**作为跨端视觉与布局方向，可自由搭配任意主题主色和浅/深外观模式（默认配置为 `console` / `cobalt` / `system`）。
+本设计系统统一采用**专注控制台（`console`）**作为跨端视觉与布局方向，搭配固定的浅色 / 经典暖炭深色两套色板（默认 `console` / `system`）。
 
 以下插图来自可交互设计稿，使用合成 Bot 名称和消息，供视觉与结构参考；生产尺寸以 Token 数值为准。
 
@@ -50,126 +50,55 @@
 
 ## 4. Color System
 
-### 4.1 主题输入与预设
+### 4.1 主题输入与固定色板
 
-主题输入由三个独立维度组成。
+主题输入由两个独立维度组成，配色收敛为参考 QoderWork 的固定浅色 / 经典暖炭深色色板，不再提供多主色或自定义取色切换。
 
-| 维度 | 候选值 | 暂定默认 |
+| 维度 | 候选值 | 默认 |
 |---|---|---|
 | 外观 `appearance` | `system` / `light` / `dark` | `system` |
-| 主色 `accent` | 预设 ID / `custom` 与有效 `#RRGGBB` | `cobalt` |
 | 动效 `motion` | `system` / `off` | `system` |
 
-`system` 外观跟随操作系统变化，手动设置浅色或深色后按该模式解析。专注控制台布局与主色、深浅模式相互独立，可自由搭配任意预设色或自定义色，预设颜色和自定义颜色共用一个解析过程。
+`system` 外观跟随操作系统变化，手动设置浅色或深色后按该模式解析。
 
-| ID | 主题 | Accent seed | 说明 |
+### 4.2 固定语义色值（参考 QoderWork）
+
+专注控制台（`console`）在浅色与经典暖炭深色下使用固定的暖中性表面、淡鼠尾草绿/暖炭用户气泡、无底通透助手回复与 Qoder 绿柔和描边输入框，完整数值定义在 `color.profiles.console`：
+
+| 语义角色 | Light（浅色） | Dark（经典暖炭深色） | 用途 |
 |---|---|---|---|
-| `cobalt` | 钴蓝 | `#4169DC` | 清爽的工具型主色 |
-| `mint` | 薄荷 | `#16866B` | 与产品绿色标志相呼应 |
-| `iris` | 鸢尾紫 | `#8B65D6` | 柔和而清晰的深浅主题 |
-| `amber` | 琥珀 | `#B76535` | 温暖的工作空间 |
-| `rose` | 玫瑰 | `#BE5077` | 具有鲜明个性的配色 |
-| `custom` | 自定义 | 用户选择 | 只接受6位十六进制 sRGB 颜色 |
+| `surface.workspace` / `canvas` | `#FFFFFF` | `#171716` | 纯净工作区画布（无流体光晕） |
+| `surface.sidebar` | `#F9F9F9` | `#121211` | 侧栏底色，与工作区形成柔和明度差 |
+| `surface.panel` | `#FFFFFF` | `#1F1F1C` | 弹窗、浮层、输入卡片面板 |
+| `text.primary` / `secondary` | `#141414` / `#636261` | `#EEEEEB` / `#B4B4AC` | 正文与次级信息（均 ≥5.3:1） |
+| `text.placeholder` | `#8E8C8B` | `#7B7B74` | 输入框占位符 |
+| `border.subtle` / `strong` | `#E6E6E6` / `#DDDDDD` | `#292926` / `#3B3A35` | 分割线与非关键描边 |
+| `state.hover` / `selected` | `#F2F2F2` / `#EFEFEF` | `#22221F` / `#292926` | 克制中性悬停与选中态（选中项标题加粗） |
+| `chat.assistant.background` | `transparent` | `transparent` | 助手回复无底通透，直接排在纯净画布上 |
+| `chat.user.background` | `#EFF3F2` | `#22221F` | 用户消息气泡（淡鼠尾草绿 / 暖炭灰） |
+| `chat.code.background` | `#F5F5F4` | `#22221F` | 行内代码与代码块底色 |
+| `chat.composer.border` / `Hover` | `#CDEFD9` / `#B3E6C7` | `#335942` / `#407354` | 输入卡片淡薄荷绿边框与焦点外环 |
+| `action.primary` (bg / fg) | `#080807` / `#FFFFFF` | `#FFFFFF` / `#080807` | 主操作与圆形发送按钮（20:1 高对比） |
+| `accent.base` / `link.text` | `#247A42` | `#8EE5A1` | 品牌强调文字与链接（AA ≥4.5:1） |
+| `focus.ring` | `#2F8A50` | `#8EE5A1` | 键盘焦点轮廓（≥3:1） |
 
-### 4.2 中性表面
+`border.control` 继续通过 `ensure(P.border, [panel, sidebar, workspace], 3)` 保证弹窗内标准表单输入框的 3:1 轮廓对比度；状态语义色（`success` / `warning` / `danger` / `info`）按 `statusSurfaceTint` 与 `statusBorderTint` 派生并经 `ensure` 保证正文 ≥4.7:1、图标 ≥3:1。
 
-专注控制台（`console`）拥有浅色和深色两套中性表面配置。以下为主画布、侧栏、主要文字及次级文字的代表值，完整的面板、边框和悬停色在 `color.profiles.console` 中定义。
-
-| 外观 | Canvas | Sidebar | Primary text | Secondary seed |
-|---|---|---|---|---|
-| Console light | `#FCFCFE` | `#F2F3F7` | `#202231` | `#646C80` |
-| Console dark | `#161820` | `#1B1E29` | `#EEF0F7` | `#A1A8BB` |
-
-主色只对少量表面染色。侧栏和文本阅读区保持稳定中性，主界面由 `canvas`、主题染色与流体层共同形成。弹窗及输入区使用不透明面板底色。主题色的饱和度再高，也不应遮盖正文、头像和错误状态。
-
-### 4.3 统一主题生成规则
-
-以下规则为四客户端共同的颜色计算规范，避免 CSS 与 RN 各自计算导致偏差。设计预览使用浏览器颜色混合表现概念，正式实现统一使用 sRGB 三通道计算。
-
-1. `mix(A, B, t)` 对 A 和 B 的 8-bit sRGB 通道进行 `A × (1 − t) + B × t`，四舍五入到整数通道。`t` 为 B 的占比。
-2. `contrast(A, B)` 先将 sRGB 通道 `v` 归一化到 0–1。当 `v ≤ 0.04045` 取 `v / 12.92`，否则取 `((v + 0.055) / 1.055)^2.4`。相对亮度使用 `0.2126R + 0.7152G + 0.0722B`，对比度为 `(较亮亮度 + 0.05) / (较暗亮度 + 0.05)`。
-3. `ensure(C, surfaces, ratio)` 先检查原色 C 在所有所给表面上的最小对比度。若不足，浅色模式向黑色、深色模式向白色按 5% 步进混合原色，返回满足阈值的第一个值。在角色所允许的表面范围内都无法满足时，使用对比度最高的中性前景并报告该组合进入设计修订。
-4. 主色 `A` 的初始值为浅色模式的 seed，深色模式为 `mix(seed, white, 0.25)`。以工作区基础画布、侧栏和面板作为表面调用 `ensure`，目标为 3:1。保留用户原始 seed，派生结果只参与渲染。
-5. 实心主按钮前景 `on(B)` 优先选择与背景 B 对比度达到 4.5:1 的白色，否则选择黑色。主按钮默认、悬停和按压分别计算自己的前景，主题切换也更新图标颜色。
-6. 主色文字、选中文字和链接使用 `ensure` 修正到目标 4.7:1，保证正文至少达到 4.5:1。通常保持在相同色相范围内。极浅、极深自定义色也能够获得合格的前景和背景。
-
-下面的语义角色使用 `P` 表示当前 `color.profiles[profile][appearance]`，`A` 表示解析后的主色，`D` 表示 `color.derive`。有 `.mode` 的混合比例按当前浅色或深色读取。直接赋值使用 `P` 的基础值，派生值由共享解析器在主题变化时一次生成。
-
-#### 表面、文字、边框与交互
-
-| 语义 Token | 解析规则 | 使用位置 |
-|---|---|---|
-| `color.surface.canvas` | `P.canvas` | 应用基础画布 |
-| `color.surface.workspace` | `mix(P.canvas, A, D.canvasTint.mode)` | 主题染色工作区 |
-| `color.surface.sidebar` / `panel` | `P.sidebar` / `P.panel` | 侧栏、列表、弹层和卡片 |
-| `color.text.primary` | `P.text`，必要时 `ensure` 到 4.7 | 标题、名称、正文 |
-| `color.text.secondary` | `ensure(P.muted, 实际使用表面, 4.7)` | 摘要、分组数量、次级信息 |
-| `color.text.disabled` | `mix(P.muted, P.sidebar, D.disabledTextTint)` | 真实禁用控件 |
-| `color.border.subtle` | `P.border` | 分栏、非关键分隔线 |
-| `color.border.control` | `ensure(P.border, 实际控件内外表面, 3)` | 需要依赖轮廓识别的输入和控件 |
-| `color.state.hover` | `P.hover` | 普通可点击元素悬停 |
-| `color.state.pressed` | `mix(P.hover, P.text, D.pressedNeutralTint)` | 普通按压态 |
-| `color.state.selected` | `mix(P.sidebar, A, D.selectionTint.mode)` | 当前 Bot、当前项 |
-| `color.state.selectedBorder` | `mix(P.border, A, D.selectionBorderTint)` | 选中辅助边界 |
-| `color.state.selectedText` | `ensure(A, selected, 4.7)` | 选中文本与选中图标 |
-| `color.focus.ring` | `ensure(A, 控件实际相邻表面, 3)` | 键盘与辅助技术焦点 |
-
-`border.subtle` 和 `state.selectedBorder` 是辅助边界。需要承担状态识别时，另使用满足 3:1 的焦点环、当前项指示条或其他可感知标记。`text.primary` 与 `text.secondary` 的表面检查应包括主题染色背景、流体最大峰值、列表悬停/按压/选中与卡片。若同一个语义角色使用于多个表面，选出同时满足全部表面的一个前景。
-
-#### 操作、聊天与反馈
-
-| 语义 Token | 解析规则 | 使用位置 |
-|---|---|---|
-| `color.accent.base` | 规则 4 的 A | 主题传递与派生颜色 |
-| `color.accent.ink` / `color.link.text` | `ensure(A, 常用文字表面, 4.7)` | 品牌强调文字、链接 |
-| `color.action.primary.background` | A | 创建、确认、可用发送 |
-| `color.action.primary.foreground` | `on(A)` | 实心按钮文字和图标 |
-| `color.action.primary.hover` / `pressed` | `mix(A, 高对比方向, D.actionHoverTint / actionPressedTint)` | 主按钮悬停、按压。浅色向黑，深色向白 |
-| `color.action.primary.hoverForeground` / `pressedForeground` | `on(对应状态背景)` | 对应按钮状态文字与图标 |
-| `color.action.disabled.background` | `mix(P.panel, P.text, D.disabledSurfaceTint)` | 禁用按钮 |
-| `color.action.disabled.foreground` | `ensure(P.muted, disabled.background, 3)` | 禁用按钮标识 |
-| `color.action.secondary.background` / `foreground` | `P.panel` / `color.text.primary` | 次级操作 |
-| `color.action.ghost.foreground` | `color.text.secondary` | 默认工具栏图标，悬停使用通用 state |
-| `color.chat.assistant.background` | `mix(P.canvas, P.text, D.assistantBubbleTint.mode)` | assistant 气泡或消息卡片 |
-| `color.chat.user.background` | `mix(P.panel, A, D.userBubbleTint.mode)` | user 气泡 |
-| `color.chat.assistant.foreground` / `user.foreground` | `ensure(P.text, 对应气泡背景, 4.7)` | 消息正文及相应原生元素 |
-| `color.chat.code.background` | `mix(P.panel, P.text, D.codeSurfaceTint.mode)` | 代码区、内联代码底色 |
-| `color.chat.code.foreground` | `ensure(P.text, code.background, 4.7)` | 代码正文 |
-| `color.overlay.scrim` | `rgba(0,0,0,D.scrimOpacity.mode)` | 对话框遮罩 |
-
-用户和助手通过对齐、身份、分组、背景共同区分。群聊发言者仍使用具有身份语义的原有头像、名称和角色 INKS。交互状态需要确保正常、悬停、按压、选中、禁用、焦点各自可理解。
-
-配色解析示例（`console` 布局下的基础派生结果，按下列规则在 sRGB 中逐通道计算）
-
-| 输入 | `accent.base` | `action.primary.foreground` | `surface.workspace` | `state.selected` | `state.selectedText` |
-|---|---|---|---|---|---|
-| 钴蓝 · 浅色 | `#4169DC` | `#FFFFFF` | `#F3F5FC` | `#DFE4F4` | `#3759BB` |
-| 薄荷 · 浅色 | `#16866B` | `#FFFFFF` | `#F1F6F7` | `#DAE7E8` | `#126B56` |
-| 鸢尾紫 · 浅色 | `#8B65D6` | `#000000` | `#F6F4FC` | `#E7E3F3` | `#6F51AB` |
-| 钴蓝 · 深色 | `#718FE5` | `#000000` | `#1D2230` | `#2C354F` | `#86A0E9` |
-| 鸢尾紫 · 深色 | `#A88CE0` | `#000000` | `#22212F` | `#37344E` | `#B198E3` |
-| 自定义白 · 浅色 | `#8C8C8C` | `#000000` | `#F6F6F8` | `#E7E8EB` | `#626262` |
-| 自定义黑 · 深色 | `#707070` | `#FFFFFF` | `#1D1F26` | `#2C2E37` | `#9B9B9B` |
-
-#### 功能语义色
-
-成功、警告、错误和信息各自以固定的浅深 seed 为基础，不跟随主题主色换色。对应 `color.status.<kind>.seed` 从 `color.status` 取当前模式的值。
+### 4.3 功能语义色
 
 | 类型 | 浅色 seed | 深色 seed | 适用状态 |
 |---|---|---|---|
-| `success` | `#087F5B` | `#50D8A1` | 已连接、已完成 |
-| `warning` | `#996313` | `#F3BF69` | 缓存过期、等待核对、需要注意 |
-| `danger` | `#B72E3A` | `#FF9AA6` | 错误、归档或删除确认 |
-| `info` | `#275BC2` | `#8DB9FF` | 普通状态提示 |
-
-每个 kind 生成 `background = mix(P.panel, seed, D.statusSurfaceTint.mode)`、`text = ensure(seed, [background, P.panel], 4.7)`、`icon = ensure(seed, [background, P.panel], 3)`、`border = mix(P.border, seed, D.statusBorderTint)`。状态必须同时有适当的文案或图标及无障碍语义。流式、正在处理、未知结果、连接中与异常重试的业务含义由既有功能规范决定。
+| `success` | `#1F7A4C` | `#73CD94` | 已连接、已完成 |
+| `warning` | `#996313` | `#FAAD14` | 缓存过期、等待核对、需要注意 |
+| `danger` | `#C42B37` | `#FF7875` | 错误、归档或删除确认 |
+| `info` | `#0B6FD6` | `#5EBCFF` | 普通状态提示 |
 
 ### 4.4 Theme Preference 交互
 
-- 外观设置统一放在「设置」中：桌面经侧栏底部的设置入口打开，在设置内以独立的「外观」分区提供预设色、自定义颜色、系统/浅色/深色和动效开关。侧栏与工作区不再提供独立的主题选择菜单。移动在设置页面提供等价选择。
-- 选择时即时更新全部语义 Token。系统模式响应系统变化。无效自定义色或损坏偏好回退至默认，存储失败需提示，同时本次运行仍可使用临时选择。
-- 偏好按本安装实例、本浏览器或本 App 本地保存，主题配置不进入 PAT、云 Bot description、消息缓存、QCA 请求或 HTTP/SSE 协议。键值只接受受控模式、预设 ID 与规范十六进制颜色。本版不要求跨设备同步。
-- `motion=off` 或系统要求减少动态效果时，执行静态模式。主题转换可立即生效。
+- 外观设置统一放在「设置」中：桌面经侧栏底部的设置入口打开，在设置内以独立的「外观」分区提供「外观模式（跟随系统 / 浅色 / 深色）」和「动态效果（跟随系统 / 关闭动效）」。
+- 选择时即时更新全部语义 Token。系统模式响应系统变化。损坏偏好回退至默认，存储失败需提示，同时本次运行仍可使用临时选择。
+- 偏好按本安装实例、本浏览器或本 App 本地保存，不进入 PAT、云 Bot description、消息缓存、QCA 请求或 HTTP/SSE 协议。
+- `motion=off` 或系统要求减少动态效果时，执行静态模式，过渡与空态眨眼立即停止。
 
 ## 5. Spacing、Typography 与几何
 
@@ -286,27 +215,13 @@
 | `popover` | 180 ms | 菜单与弹层 |
 | `page` | 210 ms | Bot 或工作区切换，透明度 0.55→1、Y 方向 5→0 |
 | `layout` | 240 ms | 侧栏展开/收起、分组展开/收起 |
-| `theme` | 280 ms | 表面、文字和主色切换 |
-| `fluidColor` | 420 ms | 流体色渐变与新主题同步 |
+| `theme` | 280 ms | 表面、文字与外观切换 |
 
-普通交互曲线 `cubic-bezier(0.20, 0.70, 0.30, 1.00)`，主题使用 `cubic-bezier(0.25, 0.10, 0.25, 1.00)`，背景使用 `cubic-bezier(0.42, 0.00, 0.58, 1.00)`。过渡只作用于相关视觉属性，避免整页无差别的 `transition: all`。菜单使用 4 单位轻微位移与 0.985→1 缩放。用户快速切换时取消旧过渡并响应最新选择，焦点、滚动位置和输入草稿由真实当前界面保持。
+普通交互曲线 `cubic-bezier(0.20, 0.70, 0.30, 1.00)`，主题使用 `cubic-bezier(0.25, 0.10, 0.25, 1.00)`，眨眼使用 `cubic-bezier(0.42, 0.00, 0.58, 1.00)`。过渡只作用于相关视觉属性，避免整页无差别的 `transition: all`。菜单使用 4 单位轻微位移与 0.985→1 缩放。用户快速切换时取消旧过渡并响应最新选择，焦点、滚动位置和输入草稿由真实当前界面保持。
 
-### 7.2 主题色流体背景
+### 7.2 工作区纯净背景
 
-主界面整体先绘制 `color.surface.workspace`，再绘制两层大尺寸柔和径向渐变。渐变中心使用解析主色 `color.accent.base`，向外围渐变至透明。位置分别从主界面右上和左下进入，使内容中部大部分保持稳定。
-
-| Token | Light | Dark |
-|---|---|---|
-| `motion.fluid.layerCount` | 2 | 2 |
-| Layer A 中心不透明度 | 0.14 | 0.17 |
-| Layer B 中心不透明度 | 0.08 | 0.09 |
-| A / B 往返单程时长 | 27 s / 34 s | 27 s / 34 s |
-| 模糊半径 | 桌面 35 / 移动 24 | 桌面 35 / 移动 24 |
-| 移动端运动幅度 | 桌面轨迹的 0.6 | 桌面轨迹的 0.6 |
-
-每层大小为工作区宽度的 90% 与高度的 79%，具体起始锚点采用 `motion.fluid.layerA.anchor` / `layerB.anchor`，径向渐变在距中心的 72% / 74% 处完全透明。每层仅轻微调整 transform 的位移、旋转及缩放，轨迹采用 `motion.fluid.layerA` / `layerB` 精确值，往返重复且无跳帧式重置。两层使用独立周期，产生自然的缓慢流动。主题切换时渐变颜色在 420ms 内平滑过渡，空间轨迹可继续原位运动。
-
-流体层在内容后方、不可点击、辅助技术不可感知。对比度检查覆盖两层叠加最大亮度/暗度的情况。低饱和度背景和轻位移始终以阅读和性能优先。App 非前台、窗口不可见或工作区被完全覆盖时暂停循环，恢复时平滑继续。桌面使用 CSS transform，RN 可使用现有动画系统驱动 transform，移动端必要时使用预渲染柔和渐变或静态染色以维持帧率。
+主工作区直接使用固定纯色 `color.surface.workspace`（浅色 `#FFFFFF` / 经典暖炭深色 `#171716`），不绘制彩色流体光晕层，保证空态与长文阅读的纯净与低视觉干扰。
 
 ### 7.3 工作区形象眨眼
 
