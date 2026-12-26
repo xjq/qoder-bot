@@ -4,14 +4,38 @@ import { Composer } from '../components/Composer.jsx';
 import { useChatSession } from '../useChatSession.js';
 import { makeAttachment } from '../attachments.js';
 
-test('附件按钮在卡片外，chip 渲染与移除', () => {
+test('输入框左侧加号按钮展开弹出菜单并触发添加附件，chip 渲染与移除', () => {
   const attachment = { id: 'a1', kind: 'file', name: 'n.md', size: 4, previewUrl: null, error: null };
   const onRemoveAttachment = vi.fn();
   const { container } = render(<Composer draft="" onDraft={() => {}} onSend={() => {}} onCancel={() => {}} ready busy={false} canceling={false}
     attachments={[attachment]} onAttach={() => {}} onRemoveAttachment={onRemoveAttachment} attachError={null} />);
   const card = container.querySelector('[data-composer-card]');
-  expect(card.querySelector('.qb-attach-btn')).toBe(null);
-  expect(container.querySelector('.qb-attach-btn')).not.toBe(null);
+  const trigger = card.querySelector('.qb-attach-btn');
+  expect(trigger).not.toBe(null);
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('menu', { name: '输入操作' })).toBe(null);
+
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  const menu = screen.getByRole('menu', { name: '输入操作' });
+  const item = screen.getByRole('menuitem', { name: '添加附件' });
+  expect(menu.contains(item)).toBe(true);
+
+  const fileInput = container.querySelector('input[type="file"]');
+  const clickSpy = vi.spyOn(fileInput, 'click').mockImplementation(() => {});
+  fireEvent.click(item);
+  expect(clickSpy).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('menu', { name: '输入操作' })).toBe(null);
+
+  fireEvent.click(trigger);
+  expect(screen.getByRole('menu', { name: '输入操作' })).not.toBe(null);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('menu', { name: '输入操作' })).toBe(null);
+
+  fireEvent.click(trigger);
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole('menu', { name: '输入操作' })).toBe(null);
+
   expect(container.querySelector('.qb-attach-chip')).not.toBe(null);
   fireEvent.click(screen.getByLabelText('移除 n.md'));
   expect(onRemoveAttachment).toHaveBeenCalledWith('a1');
@@ -30,8 +54,10 @@ test('桌面模式附件入口可用', () => {
   vi.stubGlobal('qoderbot', {});
   const { container } = render(<Composer draft="" onDraft={() => {}} onSend={() => {}} onCancel={() => {}} ready busy={false} canceling={false}
     attachments={[]} onAttach={() => {}} onRemoveAttachment={() => {}} attachError={null} />);
-  expect(container.querySelector('.qb-attach-bar')).not.toBe(null);
-  expect(container.querySelector('.qb-attach-btn')).not.toBe(null);
+  const trigger = container.querySelector('[data-composer-card] .qb-attach-btn');
+  expect(trigger).not.toBe(null);
+  fireEvent.click(trigger);
+  expect(screen.getByRole('menuitem', { name: '添加附件' })).not.toBe(null);
   vi.unstubAllGlobals();
 });
 
