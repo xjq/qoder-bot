@@ -11,7 +11,7 @@ import { ChatScreen } from '../screens/ChatScreen';
 import { CreateGroupScreen } from '../screens/CreateGroupScreen';
 import { Composer, type MentionCandidate } from '../components/Composer';
 import { MessageList } from '../components/MessageList';
-import { ThemeContext, palette } from '../ui/tokens';
+import { ThemeContext, themeOf } from '../ui/tokens';
 import type { Message } from '../types';
 
 const avatar = { shape: 'star', color: 'blue' };
@@ -26,7 +26,7 @@ const candidates: MentionCandidate[] = [{ botId: 'bot-1', name: '小星', avatar
 
 const wrap = (node: React.ReactNode) => (
   <SafeAreaInsetsContext.Provider value={insets}>
-    <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>{node}</ThemeContext.Provider>
+    <ThemeContext.Provider value={themeOf(false)}>{node}</ThemeContext.Provider>
   </SafeAreaInsetsContext.Provider>
 );
 

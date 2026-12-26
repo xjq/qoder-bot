@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage } from 'electron';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,7 @@ import { createDesktopRuntime } from './runtime.mjs';
 import { installBusinessIpc } from './ipc.mjs';
 import { createUpdateManager } from './updates.mjs';
 import { macMenuTemplate } from './menu.mjs';
+import { resolveWindowBackgroundColor, watchNativeTheme } from './window-theme.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const workspace = dirname(dirname(here));
@@ -19,12 +20,18 @@ let updates;
 let window;
 let quitting = false;
 let closing;
+let unwatchNativeTheme;
 
 async function createWindow() {
   window = new BrowserWindow({
     title: 'QoderBot', width: 1080, height: 760, minWidth: 508, minHeight: 480,
-    backgroundColor: '#fcfcfc', show: false, autoHideMenuBar: true, icon: join(here, '../assets/icon.png'),
-    webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, partition: 'qoderbot-ui', spellcheck: false },
+    // v0.2.0 画布色随系统深浅：深色冷启动不再白闪；渲染进程 startTheme() 首帧前写入 --qb-* 变量。
+    backgroundColor: resolveWindowBackgroundColor(nativeTheme.shouldUseDarkColors),
+    show: false, autoHideMenuBar: true, icon: join(here, '../assets/icon.png'),
+    // persist: 前缀让渲染层 Session 落盘（userData/Partitions/persist:qoderbot-ui），外观偏好 localStorage
+    // 退出重启后保留（验收标准 3）。该分区仍独立于 defaultSession 与更新器 netSession；渲染层只写主题偏好，
+    // PAT/凭据与业务缓存均在主进程 safeStorage/SQLite，不进入渲染层存储。CSP/权限/导航/IPC 白名单不变。
+    webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, partition: 'persist:qoderbot-ui', spellcheck: false },
   });
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -37,6 +44,7 @@ async function createWindow() {
 
 function closeResources() {
   closing ??= (async () => {
+    unwatchNativeTheme?.();
     updates?.dispose();
     await ipc?.close();
     await business?.shutdown();
@@ -79,6 +87,8 @@ else {
     ipc = installBusinessIpc({ ipcMain, runtime: business, updates, getWindow: () => window, origin: frontend.url });
     // The Windows hidden-menu-bar scheme (#17) must not carry over: mac gets a native application menu.
     if (process.platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate(macMenuTemplate({ isPackaged: app.isPackaged })));
+    // 系统深浅切换时同步窗口底色（只影响壳层，不新增 IPC、不触碰业务与凭据存储）。
+    unwatchNativeTheme = watchNativeTheme(nativeTheme, () => window);
     await createWindow();
     // One startup check, async and non-blocking; failures land in the update state only.
     void updates.check().catch(() => {});

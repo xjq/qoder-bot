@@ -30,17 +30,17 @@ export function AppUpdateSection({ state, versionName, versionCode, onCheck, onC
     <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
       accessibilityState={{ disabled }} onPress={onPress}
       style={[styles.button, {
-        backgroundColor: primary ? p.accent : p.card,
-        borderColor: primary ? p.accent : p.line2,
-        opacity: disabled ? 0.35 : 1,
+        backgroundColor: primary ? (disabled ? p.primaryDisabledBg : p.primaryBg) : p.card,
+        borderColor: primary ? 'transparent' : p.line2,
+        opacity: disabled && !primary ? 0.35 : 1,
       }]}>
-      <Text style={[type.rowName, { color: primary ? p.accentInk : p.ink }]}>{label}</Text>
+      <Text style={[type.button, { color: primary ? (disabled ? p.primaryDisabledInk : p.primaryInk) : p.ink }]}>{label}</Text>
     </Pressable>
   );
 
   return (
     <View style={[styles.section, { borderColor: p.line }]}>
-      <Text style={[type.headerTitle, { color: p.ink }]}>应用更新</Text>
+      <Text style={[type.title, { color: p.ink }]}>应用更新</Text>
       <Text style={[type.small, { color: p.ink2 }]}>
         {`当前版本 ${versionName ?? '—'}（${versionCode ?? '—'}）`}
       </Text>
@@ -80,7 +80,7 @@ export function AppUpdateSection({ state, versionName, versionCode, onCheck, onC
 }
 
 const styles = StyleSheet.create({
-  section: { gap: 12, borderWidth: 0.5, borderRadius: radius.card, padding: 16 },
+  section: { gap: 12, borderWidth: 1, borderRadius: radius.card, padding: 16 },
   detail: { gap: 10 },
-  button: { minHeight: 48, borderWidth: 0.5, borderRadius: radius.option, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
+  button: { minHeight: 48, borderWidth: 1, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
 });

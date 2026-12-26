@@ -8,7 +8,7 @@ import React from 'react';
 import { FlatList } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { MessageList } from '../components/MessageList';
-import { ThemeContext, palette } from '../ui/tokens';
+import { ThemeContext, themeOf } from '../ui/tokens';
 import type { Message } from '../types';
 
 const avatar = { shape: 'star', color: 'blue' };
@@ -18,7 +18,7 @@ const message = (id: string, overrides: Partial<Message> = {}): Message => ({
 const messages: Message[] = [message('m1'), message('m2', { role: 'user' }), message('m3')];
 
 const wrap = (node: React.ReactNode) => (
-  <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>{node}</ThemeContext.Provider>
+  <ThemeContext.Provider value={themeOf(false)}>{node}</ThemeContext.Provider>
 );
 
 function renderList(props: Partial<React.ComponentProps<typeof MessageList>> = {}) {

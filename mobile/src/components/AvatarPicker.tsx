@@ -3,7 +3,7 @@ import type { Avatar } from '../types';
 import { CHARACTER_COLORS, PICKER_SHAPES } from '../visual/characters.js';
 import { INKS } from '../visual/inks.js';
 import { Mark, normalizeAvatar } from '../ui/marks';
-import { radius, type, useTheme } from '../ui/tokens';
+import { layout, radius, type, useTheme } from '../ui/tokens';
 
 export interface AvatarPickerProps { value: Avatar; onChange: (value: Avatar) => void }
 export function AvatarPicker({ value, onChange }: AvatarPickerProps) {
@@ -29,7 +29,7 @@ const styles = StyleSheet.create({
   picker: { gap: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { width: '20%', alignItems: 'center', paddingVertical: 4 },
-  option: { minWidth: 44, minHeight: 48, borderWidth: 1.5, borderRadius: radius.option, alignItems: 'center', justifyContent: 'center' },
-  swatch: { width: 44, height: 44, borderWidth: 1.5, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  option: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, borderWidth: 1.5, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center' },
+  swatch: { width: layout.touchTarget, height: layout.touchTarget, borderWidth: 1.5, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   paint: { width: 24, height: 24, borderRadius: radius.pill },
 });

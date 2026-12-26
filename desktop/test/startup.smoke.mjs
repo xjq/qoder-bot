@@ -17,7 +17,7 @@ async function available(port) {
   } catch { return false; }
 }
 
-test('Windows目录包启动到安全配置门禁，不读取用户实际缓存', { timeout: 60000 }, async t => {
+test('Windows目录包启动到安全配置门禁，不读取用户实际缓存', { timeout: 120000 }, async t => {
   if (process.platform !== 'win32') { t.skip('本项只验证Windows目录包'); return; }
   if (!await available(8080)) { t.skip('8080被其他静态服务占用，未启动或干扰该服务'); return; }
   const data = await mkdtemp(join(tmpdir(), 'qoderbot-desktop-smoke-'));
@@ -26,18 +26,28 @@ test('Windows目录包启动到安全配置门禁，不读取用户实际缓存'
   delete environment.CHROME_CRASHPAD_PIPE_NAME;
   const sourcePackage = process.env.QODERBOT_PACKAGE_DIR || fileURLToPath(new URL('../dist-pack/win-unpacked/', import.meta.url));
   const packageDir = join(data, 'package');
+  const artifacts = fileURLToPath(new URL('../build/', import.meta.url));
   let app;
+  let page;
+  const launchApp = async () => {
+    const instance = await _electron.launch({ executablePath: join(packageDir, 'QoderBot.exe'), args: [], cwd: packageDir, env: environment, chromiumSandbox: true, timeout: 30000 });
+    const first = await instance.firstWindow();
+    await first.getByLabel('Qoder PAT').waitFor({ timeout: 15000 });
+    return { instance, first };
+  };
+  const sessionState = () => app.evaluate(({ BrowserWindow }) => {
+    const session = BrowserWindow.getAllWindows()[0].webContents.session;
+    return { isPersistent: session.isPersistent(), storagePath: session.storagePath ?? null };
+  });
   try {
     // ZIP extraction inherits destination labels instead of the workspace's Low label.
     const preparation = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
       '$ErrorActionPreference="Stop"; Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip=Join-Path $env:QODERBOT_GUI_FIXTURE "client.zip"; [System.IO.Compression.ZipFile]::CreateFromDirectory($env:QODERBOT_GUI_SOURCE,$zip,[System.IO.Compression.CompressionLevel]::Fastest,$false); $target=Join-Path $env:QODERBOT_GUI_FIXTURE "package"; [System.IO.Compression.ZipFile]::ExtractToDirectory($zip,$target); $original=(Get-FileHash -LiteralPath (Join-Path $env:QODERBOT_GUI_SOURCE "QoderBot.exe") -Algorithm SHA256).Hash; $copied=(Get-FileHash -LiteralPath (Join-Path $target "QoderBot.exe") -Algorithm SHA256).Hash; if($original -ne $copied){throw "GUI package checksum mismatch"}'],
     { env: { ...process.env, QODERBOT_GUI_SOURCE: sourcePackage, QODERBOT_GUI_FIXTURE: data }, encoding: 'utf8', windowsHide: true, timeout: 30000 });
     assert.equal(preparation.status, 0, preparation.stderr || preparation.error?.message);
-    app = await _electron.launch({ executablePath: join(packageDir, 'QoderBot.exe'), args: [], cwd: packageDir, env: environment, chromiumSandbox: true, timeout: 30000 });
-    const page = await app.firstWindow();
+    ({ instance: app, first: page } = await launchApp());
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
-    await page.getByLabel('Qoder PAT').waitFor({ timeout: 15000 });
     await app.evaluate(({ BrowserWindow }) => new Promise((resolve, reject) => {
       const window = BrowserWindow.getAllWindows()[0];
       if (window.isVisible()) { resolve(); return; }
@@ -63,12 +73,38 @@ test('Windows目录包启动到安全配置门禁，不读取用户实际缓存'
     assert.equal(credentialInputEmpty, true);
     assert.equal(ipcAvailable, true);
     assert.deepEqual(pageErrors, []);
-    const artifacts = fileURLToPath(new URL('../build/', import.meta.url));
     await mkdir(artifacts, { recursive: true });
     await page.screenshot({ path: join(artifacts, 'windows-startup.png') });
+
+    // 验收标准 3「偏好重启保留」：渲染层 Session 必须持久，选深色→退出→同一数据目录重启仍为深色。
+    const before = await sessionState();
+    assert.equal(before.isPersistent, true, '渲染层 Session 必须为持久会话（persist: 分区），否则 localStorage 退出即丢失');
+    await page.getByRole('radio', { name: '深色' }).check();
+    await page.waitForFunction(() => document.documentElement.dataset.qbTheme === 'dark', null, { timeout: 10000 });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--qb-color-surface-canvas').trim()), '#171716');
+    const storedBefore = await page.evaluate(() => localStorage.getItem('qoderbot:theme:v1'));
+    assert.ok(storedBefore, '外观偏好必须写入 localStorage');
+    assert.equal(JSON.parse(storedBefore).appearance, 'dark');
+    assert.equal(await page.getByRole('radio', { name: '深色' }).isChecked(), true);
+    await page.screenshot({ path: join(artifacts, 'windows-appearance-dark.png') });
+
+    await app.close(); app = null;
+    ({ instance: app, first: page } = await launchApp());
+    const restartErrors = [];
+    page.on('pageerror', error => restartErrors.push(error.message));
+    const after = await sessionState();
+    assert.equal(after.isPersistent, true);
+    const storedAfter = await page.evaluate(() => localStorage.getItem('qoderbot:theme:v1'));
+    assert.equal(storedAfter, storedBefore, '重启后外观偏好必须保留（持久分区落盘）');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.qbTheme), 'dark', '重启后首帧即为深色，无浅色回退');
+    assert.equal(await page.getByRole('radio', { name: '深色' }).isChecked(), true, '重启后「深色」radio 仍选中');
+    assert.deepEqual(restartErrors, []);
+    await page.screenshot({ path: join(artifacts, 'windows-appearance-restart.png') });
+
     await writeFile(join(artifacts, 'windows-gui-check.json'), JSON.stringify({
       checkedAt: new Date().toISOString(), sourcePackage, packageBytesIdentical: true,
       ...preferences, credentialInputEmpty, ipcAvailable, pageErrors,
+      appearancePersistence: { sessionBefore: before, sessionAfter: after, storedBefore, storedAfter, restartTheme: 'dark', restartErrors },
     }, null, 2) + '\n');
   } finally {
     await app?.close();

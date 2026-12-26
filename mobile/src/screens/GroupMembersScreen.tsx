@@ -5,7 +5,7 @@ import type { BusinessOwner } from '../business/owner';
 import { toUiError, unknownOutcome } from '../business/errors';
 import type { Bot, GroupMember } from '../business/types';
 import { Mark } from '../ui/marks';
-import { radius, type, useTheme } from '../ui/tokens';
+import { layout, radius, type, useTheme } from '../ui/tokens';
 
 // C022 定案上限；服务端校验仍是权威。
 const GROUP_MEMBERS_MAX = 10;
@@ -168,13 +168,13 @@ export function GroupMembersScreen({ owner, bot, revision, onClose, onUpdated }:
       {notice ? <Text style={[type.small, { color: p.ink2 }]}>{notice}</Text> : null}
       {unknownTarget ? (
         <Pressable accessibilityRole="button" accessibilityLabel="核对成员" disabled={checking} onPress={() => void check()}
-          style={[styles.save, { backgroundColor: 'transparent', borderWidth: 0.5, borderColor: p.line2, opacity: checking ? 0.35 : 1 }]}>
+          style={[styles.save, { backgroundColor: 'transparent', borderWidth: 1, borderColor: p.line2, opacity: checking ? 0.35 : 1 }]}>
           <Text style={[type.rowName, { color: p.accent }]}>{checking ? '核对中…' : '核对成员（只读）'}</Text>
         </Pressable>
       ) : null}
       <Pressable accessibilityRole="button" accessibilityLabel="保存成员" disabled={!canSave} accessibilityState={{ disabled: !canSave }} onPress={() => void save()}
-        style={[styles.save, { backgroundColor: p.accent, opacity: canSave ? 1 : 0.35 }]}>
-        <Text style={[type.rowName, { color: p.accentInk }]}>{busy ? '保存中…' : '保存成员'}</Text>
+        style={[styles.save, { backgroundColor: canSave ? p.primaryBg : p.primaryDisabledBg }]}>
+        <Text style={[type.button, { color: canSave ? p.primaryInk : p.primaryDisabledInk }]}>{busy ? '保存中…' : '保存成员'}</Text>
       </Pressable>
     </View>
   </ScrollView>;
@@ -182,7 +182,7 @@ export function GroupMembersScreen({ owner, bot, revision, onClose, onUpdated }:
 const styles = StyleSheet.create({
   screen: { paddingHorizontal: 20, gap: 12 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  close: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
-  member: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, borderWidth: 0.5, borderRadius: radius.option, paddingHorizontal: 12 },
-  save: { minHeight: 48, borderRadius: radius.option, alignItems: 'center', justifyContent: 'center' },
+  close: { minHeight: layout.touchTarget, minWidth: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
+  member: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 12 },
+  save: { minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
 });

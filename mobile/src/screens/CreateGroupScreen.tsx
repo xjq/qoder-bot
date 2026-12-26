@@ -5,7 +5,7 @@ import { AvatarPicker } from '../components/AvatarPicker';
 import type { Bot } from '../business/types';
 import type { Avatar } from '../types';
 import { BotMark, DEFAULT_AVATAR } from '../ui/marks';
-import { radius, type, useTheme } from '../ui/tokens';
+import { layout, radius, type, useTheme } from '../ui/tokens';
 
 // C022 定案上限；服务端校验仍是权威。
 const GROUP_MEMBERS_MAX = 10;
@@ -108,7 +108,7 @@ export function CreateGroupScreen({ onCreate, onClose, busy, error, candidates, 
       {members.length === 0 ? <Text style={[type.small, { color: p.ink3 }]}>至少选择 1 个成员</Text> : null}
       {error || unknown ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{error || '创建结果未知，请刷新列表核对后重试'}</Text> : null}
       <Pressable accessibilityRole="button" accessibilityLabel="创建群聊" disabled={!enabled} accessibilityState={{ disabled: !enabled }} onPress={create}
-        style={[styles.create, { backgroundColor: p.accent, opacity: enabled ? 1 : 0.35 }]}><Text style={[type.rowName, { color: p.accentInk }]}>{busy ? '创建中…' : '创建群聊'}</Text></Pressable>
+        style={[styles.create, { backgroundColor: enabled ? p.primaryBg : p.primaryDisabledBg }]}><Text style={[type.button, { color: enabled ? p.primaryInk : p.primaryDisabledInk }]}>{busy ? '创建中…' : '创建群聊'}</Text></Pressable>
     </View>
     </ScrollView>
   </KeyboardAvoidingView>;
@@ -116,8 +116,8 @@ export function CreateGroupScreen({ onCreate, onClose, busy, error, candidates, 
 const styles = StyleSheet.create({
   screen: { paddingHorizontal: 20, gap: 12 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  close: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
-  input: { ...type.rowName, minHeight: 48, borderWidth: 0.5, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
-  member: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, borderWidth: 0.5, borderRadius: radius.option, paddingHorizontal: 12 },
-  create: { minHeight: 48, borderRadius: radius.option, alignItems: 'center', justifyContent: 'center' },
+  close: { minHeight: layout.touchTarget, minWidth: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
+  input: { ...type.rowName, minHeight: 48, borderWidth: 1, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
+  member: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 12 },
+  create: { minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
 });

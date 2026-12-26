@@ -30,7 +30,7 @@ function inlineNodes(nodes: Inline[], p: Palette): React.ReactNode[] {
   return nodes.map((node, index) => {
     switch (node.type) {
       case 'text': return node.text;
-      case 'code': return <Text key={index} style={{ fontFamily: MONO, backgroundColor: p.tagBg }}>{node.text}</Text>;
+      case 'code': return <Text key={index} style={{ fontFamily: MONO, backgroundColor: p.codeBg, color: p.codeInk }}>{node.text}</Text>;
       case 'strong': return <Text key={index} style={{ fontWeight: '600' }}>{inlineNodes(node.children, p)}</Text>;
       case 'em': return <Text key={index} style={{ fontStyle: 'italic' }}>{inlineNodes(node.children, p)}</Text>;
       case 'del': return <Text key={index} style={{ textDecorationLine: 'line-through' }}>{inlineNodes(node.children, p)}</Text>;
@@ -59,7 +59,7 @@ function BlockView({ block }: { block: Block }) {
       </View>;
     case 'blockquote':
       return <View style={[styles.block, styles.quote]}>
-        <View style={[styles.quoteBar, { backgroundColor: p.line2 }]} />
+        <View style={[styles.quoteBar, { backgroundColor: p.lineStrong }]} />
         <View style={styles.quoteBody}>{block.children.map((child, index) => <BlockView key={index} block={child} />)}</View>
       </View>;
     case 'hr':
@@ -77,11 +77,11 @@ const CODE_LINE_HEIGHT = 20;
 function CodeBlock({ lang, text }: { lang: string; text: string }) {
   const { p } = useTheme();
   const height = text.split('\n').length * CODE_LINE_HEIGHT * PixelRatio.getFontScale();
-  return <View testID="md-code-card" style={[styles.block, styles.codeCard, { backgroundColor: p.card }]}>
+  return <View testID="md-code-card" style={[styles.block, styles.codeCard, { backgroundColor: p.codeBg }]}>
     {lang ? <Text style={[type.caption, { color: p.ink3 }]}>{lang}</Text> : null}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="md-code-scroll"
       style={[styles.codeScroll, { height }]}>
-      <Text selectable style={[styles.codeText, { color: p.ink }]}>{text}</Text>
+      <Text selectable style={[styles.codeText, { color: p.codeInk }]}>{text}</Text>
     </ScrollView>
   </View>;
 }
@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
   quoteBar: { width: 3, borderRadius: 2 },
   quoteBody: { flex: 1, paddingLeft: 8 },
   hr: { height: StyleSheet.hairlineWidth, marginVertical: 8 },
-  codeCard: { borderRadius: radius.item, paddingHorizontal: 10, paddingVertical: 8 },
+  codeCard: { borderRadius: radius.compact, paddingHorizontal: 10, paddingVertical: 8 },
   codeScroll: { flexGrow: 0, flexShrink: 0 },
   codeText: { fontFamily: MONO, fontSize: 14, lineHeight: CODE_LINE_HEIGHT },
 });

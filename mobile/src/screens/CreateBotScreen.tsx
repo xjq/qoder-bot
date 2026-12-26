@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AvatarPicker } from '../components/AvatarPicker';
 import type { Avatar } from '../types';
 import { DEFAULT_AVATAR } from '../ui/marks';
-import { radius, type, useTheme } from '../ui/tokens';
+import { layout, radius, type, useTheme } from '../ui/tokens';
 
 export interface CreateBotInput { name: string; avatar: Avatar }
 export interface CreateBotScreenProps {
@@ -68,14 +68,14 @@ export function CreateBotScreen({ onCreate, onClose, canCreate, busy, error }: C
       {!canCreate ? <Text accessibilityRole="alert" style={[type.small, { color: p.ink2 }]}>固定提示词尚未配置</Text> : null}
       {error || unknown ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{error || '创建结果未知，请核对记录后重试'}</Text> : null}
       <Pressable accessibilityRole="button" accessibilityLabel="创建" disabled={!enabled} accessibilityState={{ disabled: !enabled }} onPress={create}
-        style={[styles.create, { backgroundColor: p.accent, opacity: enabled ? 1 : 0.35 }]}><Text style={[type.rowName, { color: p.accentInk }]}>{busy ? '创建中…' : '创建'}</Text></Pressable>
+        style={[styles.create, { backgroundColor: enabled ? p.primaryBg : p.primaryDisabledBg }]}><Text style={[type.button, { color: enabled ? p.primaryInk : p.primaryDisabledInk }]}>{busy ? '创建中…' : '创建'}</Text></Pressable>
     </View>
   </ScrollView>;
 }
 const styles = StyleSheet.create({
   screen: { paddingHorizontal: 20, gap: 16 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  close: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
-  input: { ...type.rowName, minHeight: 48, borderWidth: 0.5, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
-  create: { minHeight: 48, borderRadius: radius.option, alignItems: 'center', justifyContent: 'center' },
+  close: { minHeight: layout.touchTarget, minWidth: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
+  input: { ...type.rowName, minHeight: 48, borderWidth: 1, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
+  create: { minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
 });

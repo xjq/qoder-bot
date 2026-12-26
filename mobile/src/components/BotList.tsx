@@ -2,7 +2,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Bot, Id } from '../types';
 import { BotMark } from '../ui/marks';
 import { PlusIcon, CloseIcon } from '../ui/icons';
-import { radius, type, useTheme } from '../ui/tokens';
+import { layout, radius, type, useTheme } from '../ui/tokens';
 
 export interface BotListProps {
   bots: readonly Bot[];
@@ -25,7 +25,7 @@ export function BotList({ bots, selectedId, onSelect, onCreate, onDelete, blocke
         <Pressable accessibilityRole="button" accessibilityLabel={readOnly ? `核对 ${item.name}（只读）` : `选择 ${item.name}`}
           accessibilityState={{ selected: selectedId === item.id }} accessibilityHint={readOnly ? '仅可核对，不能开始' : '查看消息'}
           onPress={() => onSelect(item.id)} style={styles.select}>
-          <BotMark bot={item} dark={dark} size={44} />
+          <BotMark bot={item} dark={dark} size={layout.rowAvatar} />
           <View style={{ flex: 1 }}><Text numberOfLines={1} style={[type.rowName, { color: p.ink }]}>{item.name}</Text>
             {readOnly ? <Text style={[type.caption, { color: p.ink2 }]}>仅可核对，不能开始</Text> : null}</View>
         </Pressable>
@@ -37,7 +37,7 @@ export function BotList({ bots, selectedId, onSelect, onCreate, onDelete, blocke
 }
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.row, marginHorizontal: 8, marginVertical: 2 },
-  select: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, paddingVertical: 8 },
-  delete: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
-  create: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
+  select: { flex: 1, minHeight: layout.rowMinHeight, flexDirection: 'row', alignItems: 'center', gap: layout.avatarTextGap, paddingHorizontal: layout.rowHorizontalPadding, paddingVertical: layout.rowVerticalPadding },
+  delete: { width: layout.touchTarget, height: layout.touchTarget, justifyContent: 'center', alignItems: 'center' },
+  create: { minHeight: layout.touchTarget, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
 });
