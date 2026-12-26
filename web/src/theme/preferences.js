@@ -1,31 +1,27 @@
-// 主题偏好的受控输入与本地存储：只接受受控模式、预设 ID 与规范十六进制颜色。
-import { ACCENT_IDS, APPEARANCES, CUSTOM_ACCENT, MOTIONS, parseColor } from './resolver.js';
+// 主题偏好的受控输入与本地存储：只接受受控外观模式与动效枚举。
+import { APPEARANCES, MOTIONS } from './resolver.js';
 
 /** 仅本安装实例（本浏览器）保存；不进入 PAT、云 Bot description、消息缓存、QCA 请求或 HTTP/SSE 协议。 */
 export const THEME_STORAGE_KEY = 'qoderbot:theme:v1';
 
 export const DEFAULT_PREFERENCES = Object.freeze({
-  profile: 'console', appearance: 'system', accent: 'cobalt', customAccent: null, motion: 'system',
+  profile: 'console', appearance: 'system', motion: 'system',
 });
 
 /**
- * 把任意输入收敛为合法偏好。未知键、注入字符串与非法枚举一律回退默认值，不抛异常。
- * 非法自定义色不会让 `accent` 停留在 `custom`。
+ * 把任意输入收敛为合法偏好。未知键、旧版主色键与非法枚举一律忽略或回退默认值，不抛异常。
  */
 export function normalizePreferences(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { value: DEFAULT_PREFERENCES, valid: false };
   const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
-  const customAccent = parseColor(input.customAccent) ? input.customAccent.toUpperCase() : null;
-  const preset = ACCENT_IDS.includes(input.accent) ? input.accent : DEFAULT_PREFERENCES.accent;
   const value = {
     profile: input.profile === DEFAULT_PREFERENCES.profile ? input.profile : DEFAULT_PREFERENCES.profile,
     appearance: pick(input.appearance, APPEARANCES, DEFAULT_PREFERENCES.appearance),
-    accent: input.accent === CUSTOM_ACCENT && customAccent ? CUSTOM_ACCENT : preset,
-    customAccent,
     motion: pick(input.motion, MOTIONS, DEFAULT_PREFERENCES.motion),
   };
-  // 提供的键只要未被回退即视为有效；缺失的键取默认值，不算损坏。
-  const valid = Object.keys(DEFAULT_PREFERENCES).every(key => input[key] === undefined || input[key] === value[key]);
+  const knownKeys = Object.keys(DEFAULT_PREFERENCES);
+  const valid = knownKeys.every(key => input[key] === undefined || input[key] === value[key])
+    && Object.keys(input).every(key => knownKeys.includes(key));
   return { value, valid };
 }
 

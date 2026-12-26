@@ -1,10 +1,9 @@
 // 主题解析结果 → CSS 变量与文档状态。只写 `--qb-*` 语义变量；`--bt-*` 兼容映射见 styles.css。
-import tokens from './design-tokens.json' with { type: 'json' };
 import { cssName } from './resolver.js';
 import { INKS } from '../dsbot-ui/inks.js';
 
 const EASE = { standard: 'cubic-bezier(0.20, 0.70, 0.30, 1.00)', theme: 'cubic-bezier(0.25, 0.10, 0.25, 1.00)', ambient: 'cubic-bezier(0.42, 0.00, 0.58, 1.00)' };
-const DURATIONS = { press: 120, hover: 160, popover: 180, page: 210, layout: 240, theme: 280, fluidColor: 420 };
+const DURATIONS = { press: 120, hover: 160, popover: 180, page: 210, layout: 240, theme: 280 };
 export const MOTION_DURATIONS = Object.freeze(Object.keys(DURATIONS));
 
 /** 语义 Token → 扁平 CSS 变量表（纯函数，便于测试）。 */
@@ -21,14 +20,11 @@ export function themeVariables(theme) {
   vars['--qb-shadow-raised'] = shadow('raised');
   vars['--qb-shadow-popover'] = shadow('popover');
   vars['--qb-shadow-modal'] = shadow('modal');
+  vars['--qb-shadow-composer'] = theme.mode === 'dark'
+    ? '0 4px 12px rgba(0, 0, 0, 0.32), 0 16px 32px -4px rgba(0, 0, 0, 0.44)'
+    : '0 4px 4px -4px rgba(12, 12, 13, 0.05), 0 16px 32px -4px rgba(12, 12, 13, 0.09)';
   for (const name of MOTION_DURATIONS) vars[`--qb-duration-${name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`] = `${theme.static ? 0 : DURATIONS[name]}ms`;
   vars['--qb-motion-scale'] = theme.static ? '0' : '1';
-  // 流体两层的中心不透明度与模糊半径按外观模式取值。
-  const fluid = tokens.motion.fluid;
-  const opacity = theme.mode === 'dark' ? fluid.darkOpacity : fluid.lightOpacity;
-  vars['--qb-fluid-a-opacity'] = String(opacity[0]);
-  vars['--qb-fluid-b-opacity'] = String(opacity[1]);
-  vars['--qb-fluid-blur'] = `${fluid.desktopBlur}px`;
   for (const [name, curve] of Object.entries(EASE)) vars[`--qb-ease-${name}`] = curve;
   return vars;
 }
