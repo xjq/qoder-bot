@@ -88,7 +88,7 @@ jobs:
           set -euo pipefail
           curl -Ls "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
-      - name: Prepare E2E output dir & optional Maestro flow
+      - name: Prepare E2E output dir, Android runner script & optional Maestro flow
         env:
           MAESTRO_FLOW_B64: ${{ inputs.maestro_flow_b64 }}
         run: |
@@ -100,6 +100,36 @@ jobs:
           else
             echo "HAS_FLOW=false" >> "$GITHUB_ENV"
           fi
+          cat <<'EOF' > e2e-output/run-android.sh
+          #!/usr/bin/env bash
+          set -euo pipefail
+          export PATH="$HOME/.maestro/bin:$PATH"
+          APK="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          adb wait-for-device
+          adb logcat -c || true
+          adb install -r "$APK"
+
+          if [ "${HAS_FLOW:-false}" = "true" ]; then
+            echo "Running custom Maestro feature flow..."
+            (
+              cd "$E2E_SCREENSHOT_DIR"
+              maestro test --no-ansi -e "PAT_TEST=${PAT_TEST:-}" "${GITHUB_WORKSPACE}/e2e-output/flow.yaml"
+            ) 2>&1 | tee e2e-output/logs/maestro.log
+          else
+            echo "Running baseline Android launch smoke..."
+            adb shell monkey -p com.qoderbot.mobile -c android.intent.category.LAUNCHER 1
+            sleep 10
+            adb shell pidof com.qoderbot.mobile >/dev/null
+          fi
+
+          adb exec-out screencap -p > "$E2E_SCREENSHOT_DIR/android-final.png"
+          adb logcat -d > e2e-output/logs/logcat.txt || true
+          if grep -E "FATAL EXCEPTION|AndroidRuntime:.*com\.qoderbot\.mobile" e2e-output/logs/logcat.txt; then
+            echo "::error::Fatal Android crash detected in logcat"
+            exit 1
+          fi
+          EOF
+          chmod +x e2e-output/run-android.sh
       - name: Enable KVM group perms for Android Emulator
         run: |
           set -euo pipefail
@@ -126,33 +156,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            set -euo pipefail
-            export PATH="$HOME/.maestro/bin:$PATH"
-            APK="mobile/android/app/build/outputs/apk/release/app-release.apk"
-            adb wait-for-device
-            adb logcat -c || true
-            adb install -r "$APK"
-
-            if [ "${HAS_FLOW:-false}" = "true" ]; then
-              echo "Running custom Maestro feature flow..."
-              (
-                cd "$E2E_SCREENSHOT_DIR"
-                maestro test --no-ansi -e "PAT_TEST=${PAT_TEST:-}" "${GITHUB_WORKSPACE}/e2e-output/flow.yaml"
-              ) 2>&1 | tee e2e-output/logs/maestro.log
-            else
-              echo "Running baseline Android launch smoke..."
-              adb shell monkey -p com.qoderbot.mobile -c android.intent.category.LAUNCHER 1
-              sleep 10
-              adb shell pidof com.qoderbot.mobile >/dev/null
-            fi
-
-            adb exec-out screencap -p > "$E2E_SCREENSHOT_DIR/android-final.png"
-            adb logcat -d > e2e-output/logs/logcat.txt || true
-            if grep -E "FATAL EXCEPTION|AndroidRuntime:.*com\.qoderbot\.mobile" e2e-output/logs/logcat.txt; then
-              echo "::error::Fatal Android crash detected in logcat"
-              exit 1
-            fi
+          script: bash e2e-output/run-android.sh
       - name: Sanitize logs before upload
         if: always()
         env:
@@ -231,6 +235,27 @@ jobs:
           APP=$(find mobile/build/ios/Build/Products -maxdepth 2 -name '*.app' | head -1)
           test -n "$APP"
           echo "app=$APP" >> "$GITHUB_OUTPUT"
+      - name: Ad-hoc sign simulator .app with Keychain entitlements
+        env:
+          APP: ${{ steps.build.outputs.app }}
+        run: |
+          set -euo pipefail
+          cat <<'EOF' > mobile/build/ios-sim.entitlements
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>application-identifier</key>
+            <string>SIMULATOR.com.qoderbot.mobile</string>
+            <key>keychain-access-groups</key>
+            <array>
+              <string>SIMULATOR.com.qoderbot.mobile</string>
+            </array>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --sign - --entitlements mobile/build/ios-sim.entitlements --timestamp=none "$APP"
+          codesign -d --entitlements - "$APP"
       - name: Install Maestro CLI
         if: inputs.maestro_flow_b64 != ''
         run: |
@@ -524,9 +549,12 @@ jobs:
           cache-dependency-path: |
             server/package-lock.json
             web/package-lock.json
-      - name: Install server, web & Chromium
+      - name: Install server, web, Chromium & CJK fonts
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fc-cache -f
           npm --prefix server ci
           npm --prefix web ci
           npx --prefix web playwright install chromium
