@@ -182,10 +182,9 @@ body {
 .qb-segment-option input:checked + span { background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); box-shadow: var(--qb-shadow-raised); }
 .qb-segment-option input:focus-visible + span { outline: 2px solid var(--qb-color-focus-ring); outline-offset: 2px; }
 
-/* 会话区：连接状态收在工作区顶部的空白带内；异常与恢复提示改为流式排布，不再避让已移除的顶栏。 */
-.qb-chat-status { position: absolute; top: 12px; right: 24px; left: 24px; text-align: center; font-size: 11px; line-height: 16px; color: var(--qb-color-text-secondary); pointer-events: none; z-index: 9; }
+/* 会话区：主界面不显示连接状态（Issue 112）；离线缓存、异常与恢复提示均为流式排布。 */
 .qb-chat-error { padding: 12px 24px 10px; display: flex; align-items: center; justify-content: center; gap: 12px; border-bottom: 1px solid var(--qb-color-border-subtle); }
-.qb-group-note, .qb-group-notice { padding: 12px 24px 0; text-align: center; }
+.qb-chat-stale, .qb-group-note, .qb-group-notice { padding: 12px 24px 0; text-align: center; }
 .qb-environment-error { margin: 8px 24px; }
 .qb-load-older { padding: 8px 12px; border: 0; border-radius: 8px; color: var(--qb-color-text-secondary); background: transparent; font-family: inherit; font-size: 12px; align-self: center; cursor: pointer; }
 .qb-load-older:hover { background: var(--qb-color-state-hover); }
@@ -225,7 +224,7 @@ body {
 .dsb-side { padding-bottom: 8px; background: var(--qb-color-surface-sidebar); border-right-color: var(--qb-color-border-subtle); }
 .dsb-frame[data-rail] .dsb-side { padding-bottom: 8px; }
 .dsb-main { background: var(--qb-color-surface-workspace); --dsh-chat-content-width: min(800px, 100%); }
-.dsb-chat .dsb-scroll { padding: calc(44px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) 16px calc(24px + env(safe-area-inset-left, 0px)); }
+.dsb-chat .dsb-scroll { padding: calc(24px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) 16px calc(24px + env(safe-area-inset-left, 0px)); }
 .dsb-column { max-width: min(800px, 100%); margin: 0 auto; }
 .dsb-composer-root { padding: 0 calc(24px + env(safe-area-inset-right, 0px)) calc(13px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px)); }
 .dsb-composer-wrap { max-width: min(848px, 100%); }
@@ -282,10 +281,11 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
   .qb-dialog-body { padding: 18px; }
   .qb-chat-error { flex-direction: column; gap: 6px; }
   .bt-bubble { max-width: 100%; }
-  .dsb-chat .dsb-scroll { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); }
+  .dsb-chat .dsb-scroll { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); padding-top: calc(48px + env(safe-area-inset-top, 0px)); }
   .dsb-composer-root { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); }
-  .qb-chat-status { left: 60px; right: 16px; }
   .qb-chat-error, .qb-group-note, .qb-group-notice { padding-inline: 16px; }
+  /* 顶部流式提示避开左上角固定的侧栏抽屉按钮（left: 12px + 宽 32px）。 */
+  .qb-chat-stale { padding-inline: 56px 16px; }
 }
 @media (max-width: 768px) and (pointer: coarse) {
   .qb-attach-btn { min-width: 40px; min-height: 40px; }

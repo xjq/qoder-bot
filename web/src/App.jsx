@@ -62,9 +62,9 @@ function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked,
   useEffect(() => { onBusy(session.id, busy || chat.canceling); }, [session.id, busy, chat.canceling, onBusy]);
   useEffect(() => { onPreview(bot.id, preview); }, [bot.id, preview, onPreview]);
   useEffect(() => { if (chat.error) onError(chat.error, revision); }, [chat.error, revision, onError]);
-  const connection = { loading: '正在读取历史', syncing: '正在同步会话状态', ready: '云端已连接', reconnecting: '连接中断，正在重新同步', error: '连接不可用' }[chat.connection];
+  // Issue 112: 主界面不再显示连接状态；仅离线缓存时保留独立的流式提示（含相对同步时间）。
   return <>
-    <div className="qb-chat-status" role="status">{connection}{chat.cache?.stale && <> · 当前为离线缓存 · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt} title={chat.cache.syncedAt}>{relativeSyncTime(chat.cache.syncedAt)}</time></> : '尚未同步'}</>}</div>
+    {chat.cache?.stale && <p className="qb-note qb-chat-stale" role="status">当前为离线缓存 · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt} title={chat.cache.syncedAt}>{relativeSyncTime(chat.cache.syncedAt)}</time></> : '尚未同步'}</p>}
     {bot.kind === 'group' && !members?.length && <p className="qb-note qb-group-note" role="status">群成员名录暂不可用，可直接发送由群聊自动择员。</p>}
     {chat.error?.code === 'GROUP_NO_MEMBER_REPLY'
       ? <p className="qb-note qb-group-notice" role="status">{chat.error.message}</p>
