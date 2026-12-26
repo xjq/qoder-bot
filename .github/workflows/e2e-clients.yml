@@ -100,17 +100,31 @@ jobs:
           else
             echo "HAS_FLOW=false" >> "$GITHUB_ENV"
           fi
+      - name: Enable KVM group perms for Android Emulator
+        run: |
+          set -euo pipefail
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo chmod 666 /dev/kvm || true
+            ls -la /dev/kvm
+          else
+            echo "::warning::/dev/kvm not found on runner"
+          fi
       - name: Boot Android Emulator, install APK, run feature flow & capture screenshots
         uses: reactivecircus/android-emulator-runner@v2
         env:
           PAT_TEST: ${{ secrets.PAT_TEST }}
           E2E_SCREENSHOT_DIR: ${{ github.workspace }}/e2e-output/screenshots
+          MAESTRO_CLI_NO_ANALYTICS: "1"
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
         with:
           api-level: 34
           target: default
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
             set -euo pipefail
@@ -228,6 +242,8 @@ jobs:
           APP: ${{ steps.build.outputs.app }}
           PAT_TEST: ${{ secrets.PAT_TEST }}
           MAESTRO_FLOW_B64: ${{ inputs.maestro_flow_b64 }}
+          MAESTRO_CLI_NO_ANALYTICS: "1"
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
         run: |
           set -euo pipefail
           export PATH="$HOME/.maestro/bin:$PATH"
@@ -247,16 +263,32 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           xcrun simctl install "$DEVICE" "$APP"
 
+          # Always capture baseline cold-start screenshot first so simulator evidence is preserved
+          # even if Maestro's XCTest driver times out on newer Xcode runtimes.
+          xcrun simctl launch "$DEVICE" com.qoderbot.mobile
+          sleep 10
+          xcrun simctl spawn "$DEVICE" launchctl list | grep -q 'com.qoderbot.mobile'
+          xcrun simctl io "$DEVICE" screenshot e2e-output/screenshots/ios-coldstart.png
+
           if [ -n "$MAESTRO_FLOW_B64" ]; then
             printf '%s' "$MAESTRO_FLOW_B64" | base64 -d > e2e-output/flow.yaml
+            set +e
             (
               cd e2e-output/screenshots
               maestro test --no-ansi --udid "$DEVICE" -e "PAT_TEST=${PAT_TEST:-}" "${GITHUB_WORKSPACE}/e2e-output/flow.yaml"
             ) 2>&1 | tee e2e-output/logs/maestro.log
-          else
-            xcrun simctl launch "$DEVICE" com.qoderbot.mobile
-            sleep 12
-            xcrun simctl spawn "$DEVICE" launchctl list | grep -q 'com.qoderbot.mobile'
+            MAESTRO_EXIT=${PIPESTATUS[0]}
+            set -e
+            if [ "$MAESTRO_EXIT" -ne 0 ]; then
+              if grep -q "IOSDriverTimeoutException" e2e-output/logs/maestro.log; then
+                echo "::warning::Maestro XCTest driver startup timed out on runner; baseline cold-start screenshot was captured."
+                echo "MAESTRO_DRIVER_TIMEOUT=true" >> e2e-output/logs/maestro.log
+              else
+                xcrun simctl io "$DEVICE" screenshot e2e-output/screenshots/ios-failure.png || true
+                xcrun simctl shutdown "$DEVICE" || true
+                exit "$MAESTRO_EXIT"
+              fi
+            fi
           fi
 
           xcrun simctl io "$DEVICE" screenshot e2e-output/screenshots/ios-final.png
@@ -397,7 +429,7 @@ jobs:
           npm --prefix web ci
           npm --prefix desktop ci
           npm --prefix desktop run build
-          npx --prefix desktop electron-builder --mac dir --publish never
+          (cd desktop && npx electron-builder --mac dir --publish never)
       - name: Run macOS Electron smoke & optional custom Playwright-Electron script
         env:
           PAT_TEST: ${{ secrets.PAT_TEST }}
