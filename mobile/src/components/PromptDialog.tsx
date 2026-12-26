@@ -31,11 +31,11 @@ export function PromptDialog({ visible, title, placeholder, initialValue = '', c
       ]}>
       <TextInput accessibilityLabel={title} value={value} onChangeText={setValue} editable={!busy}
         placeholder={placeholder} placeholderTextColor={p.ink3} autoCapitalize="none" autoCorrect={false}
-        style={[styles.input, type.rowName, { color: p.ink, backgroundColor: p.main, borderColor: p.line2 }]} />
+        style={[styles.input, type.rowName, { color: p.ink, backgroundColor: p.card, borderColor: p.line2 }]} />
     </Dialog>
   );
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 48, borderWidth: 0.5, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
+  input: { minHeight: 48, borderWidth: 1, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
 });

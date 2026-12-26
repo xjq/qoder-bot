@@ -30,10 +30,11 @@ export const ASSET_SYNC_MAP = Object.freeze([
     source: 'assets/brand/mascot-blink.svg',
     targets: Object.freeze(['web/src/assets/mascot-blink.svg']),
   }),
-  // 设计 Token 的运行时副本：web/Dockerfile 只能访问 ./web，Web 主题解析器从副本读取数值。
+  // 设计 Token 的运行时副本：web/Dockerfile 只能访问 ./web，Web 主题解析器从副本读取数值；
+  // 移动端与 Web/桌面消费同一套 v0.2.0 Token 数值与共享解析算法（web/src/theme/core.js）。
   Object.freeze({
     source: 'docs/design-tokens.json',
-    targets: Object.freeze(['web/src/theme/design-tokens.json']),
+    targets: Object.freeze(['web/src/theme/design-tokens.json', 'mobile/src/theme/design-tokens.json']),
   }),
 ]);
 

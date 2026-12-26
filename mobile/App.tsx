@@ -1,5 +1,5 @@
 import { useMemo, useReducer, useEffect, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, StatusBar, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from './src/business/owner';
 import { createMobileOwner } from './src/business/mobile-owner';
@@ -10,18 +10,18 @@ import { ChatScreen } from './src/screens/ChatScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { AppUpdateSection } from './src/components/AppUpdateSection';
 import { useAppUpdate } from './src/update/useAppUpdate';
-import { ThemeContext, palette, type, useTheme } from './src/ui/tokens';
+import { ThemeProvider } from './src/theme/ThemeProvider';
+import { ChevronLeftIcon } from './src/ui/icons';
+import { layout, type, useTheme } from './src/ui/tokens';
 
 type Route = { name: 'home' } | { name: 'config' } | { name: 'chat'; bot: Bot };
 
 function AppFrame({ owner }: { owner: BusinessOwner }) {
-  const scheme = useColorScheme();
-  const theme = useMemo(() => ({ dark: scheme === 'dark', p: palette(scheme === 'dark') }), [scheme]);
+  // 主题状态源只包裹表现层：换主题不重建 BusinessOwner、路由、会话或草稿。
   return (
-    <ThemeContext.Provider value={theme}>
-      <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
+    <ThemeProvider>
       <Shell owner={owner} />
-    </ThemeContext.Provider>
+    </ThemeProvider>
   );
 }
 
@@ -144,11 +144,12 @@ function Shell({ owner }: { owner: BusinessOwner }) {
   if (route.name === 'config') {
     return (
       <View style={{ flex: 1, backgroundColor: p.main }}>
-        <View style={[styles.configHeader, { paddingTop: Math.max(insets.top, 8), borderColor: p.line }]}>
+        <View style={[styles.configHeader, { paddingTop: insets.top, minHeight: layout.headerMinHeight + insets.top, borderColor: p.line }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="返回 Bot 列表" onPress={() => setRoute({ name: 'home' })} style={styles.back}>
-            <Text style={[type.rowName, { color: p.accent }]}>返回</Text>
+            <ChevronLeftIcon size={20} color={p.ink2} />
+            <Text style={[type.button, { color: p.ink2 }]}>返回</Text>
           </Pressable>
-          <Text style={[type.headerTitle, { color: p.ink }]}>连接设置</Text>
+          <Text style={[type.headerTitle, { color: p.ink }]}>设置</Text>
           <View style={styles.back} />
         </View>
         <ConfigScreen configured busy={busy} error={configError} onConnect={connect} onDisconnect={disconnect} updateSection={updateSection} />
@@ -182,7 +183,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 24 },
-  retry: { minHeight: 44, minWidth: 96, borderWidth: 0.5, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  configHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 8, borderBottomWidth: 0.5 },
-  back: { minWidth: 64, minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 },
+  retry: { minHeight: layout.touchTarget, minWidth: 96, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  configHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 8, borderBottomWidth: 1 },
+  back: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, flexDirection: 'row', gap: 2, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 },
 });

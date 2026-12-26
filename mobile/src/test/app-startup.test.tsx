@@ -1,5 +1,7 @@
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('../business/mobile-owner', () => ({ createMobileOwner: jest.fn() }));
+// 主题偏好存储在启动测试中走降级路径（默认外观）：不依赖真实 SQLite 原生模块。
+jest.mock('expo-sqlite', () => ({ openDatabaseSync: jest.fn(() => { throw new Error('sqlite unavailable in startup test'); }) }));
 
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';

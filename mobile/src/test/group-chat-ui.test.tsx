@@ -8,7 +8,7 @@ import { ChatScreen } from '../screens/ChatScreen';
 import { GroupMembersScreen } from '../screens/GroupMembersScreen';
 import { Composer, type MentionCandidate } from '../components/Composer';
 import { MessageList } from '../components/MessageList';
-import { ThemeContext, palette } from '../ui/tokens';
+import { ThemeContext, themeOf } from '../ui/tokens';
 
 const avatar = { shape: 'star', color: 'blue' };
 const chatBot1: Bot = { id: 'bot-1', name: '小星', avatar, group: null, kind: 'chat' };
@@ -25,7 +25,7 @@ const insets = { top: 24, right: 0, bottom: 34, left: 0 };
 
 const wrap = (node: React.ReactNode) => (
   <SafeAreaInsetsContext.Provider value={insets}>
-    <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>{node}</ThemeContext.Provider>
+    <ThemeContext.Provider value={themeOf(false)}>{node}</ThemeContext.Provider>
   </SafeAreaInsetsContext.Provider>
 );
 

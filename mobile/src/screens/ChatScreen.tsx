@@ -7,8 +7,9 @@ import type { Bot, CacheInfo, ErrorPayload, GroupMember, Session, Welcome } from
 import { useChatSession } from '../chat/useChatSession';
 import { Composer, type MentionCandidate } from '../components/Composer';
 import { MessageList } from '../components/MessageList';
+import { ChevronLeftIcon } from '../ui/icons';
 import { BotMark } from '../ui/marks';
-import { radius, type, useTheme } from '../ui/tokens';
+import { layout, radius, type, useTheme } from '../ui/tokens';
 import { GroupMembersScreen } from './GroupMembersScreen';
 
 export interface ChatScreenProps {
@@ -21,7 +22,7 @@ export interface ChatScreenProps {
 }
 
 export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }: ChatScreenProps) {
-  const { dark, p } = useTheme();
+  const { dark, p, status } = useTheme();
   const insets = useSafeAreaInsets();
   const [currentBot, setCurrentBot] = useState(bot);
   const [showMembers, setShowMembers] = useState(false);
@@ -104,9 +105,10 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   return (
     // Android edge-to-edge ignores adjustResize; keyboard-event padding lifts composer + @ picker (iOS unchanged).
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: p.main }}>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 8), borderColor: p.line }]}>
+      <View style={[styles.header, { paddingTop: insets.top, minHeight: layout.headerMinHeight + insets.top, borderColor: p.line }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回 Bot 列表" onPress={onBack} style={styles.back}>
-          <Text style={[type.rowName, { color: p.accent }]}>返回</Text>
+          <ChevronLeftIcon size={20} color={p.ink2} />
+          <Text style={[type.button, { color: p.ink2 }]}>返回</Text>
         </Pressable>
         <View style={styles.title}>
           <BotMark bot={currentBot} dark={dark} size={28} />
@@ -114,7 +116,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
         </View>
         {currentBot.kind === 'group' ? (
           <Pressable accessibilityRole="button" accessibilityLabel="群成员管理" onPress={() => { Keyboard.dismiss(); setShowMembers(true); }} style={styles.back}>
-            <Text style={[type.rowName, { color: p.accent }]}>成员</Text>
+            <Text style={[type.button, { color: p.accent }]}>成员</Text>
           </Pressable>
         ) : <View style={styles.back} />}
       </View>
@@ -137,8 +139,8 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
               {sessionError ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{sessionError.message}</Text> : null}
               <Pressable accessibilityRole="button" accessibilityLabel="开始会话" disabled={starting || cache?.stale === true}
                 onPress={() => void start()}
-                style={[styles.primary, { backgroundColor: p.accent, opacity: starting || cache?.stale ? 0.35 : 1 }]}>
-                <Text style={[type.rowName, { color: p.accentInk }]}>{starting ? '正在开始…' : '开始会话'}</Text>
+                style={[styles.primary, { backgroundColor: starting || cache?.stale ? p.primaryDisabledBg : p.primaryBg }]}>
+                <Text style={[type.button, { color: starting || cache?.stale ? p.primaryDisabledInk : p.primaryInk }]}>{starting ? '正在开始…' : '开始会话'}</Text>
               </Pressable>
               {cache?.stale ? <Pressable accessibilityRole="button" accessibilityLabel="重新读取" onPress={() => void load()}>
                 <Text style={[type.small, { color: p.accent }]}>重新读取</Text>
@@ -172,7 +174,7 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
   onRecover: (retry: boolean) => Promise<boolean>;
   onArchived: (botId: string) => void;
 }) {
-  const { p } = useTheme();
+  const { p, status } = useTheme();
   const chat = useChatSession(owner, session, revision, blocked, onWelcome, onRotated);
   const state = chat.state;
   const isGroup = bot.kind === 'group';
@@ -229,7 +231,7 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
       ) : null}
 
       {welcomeBlocked ? (
-        <View style={[styles.recovery, { backgroundColor: p.card, borderColor: p.line2 }]}>
+        <View style={[styles.recovery, { backgroundColor: p.card, borderColor: welcomeError || welcome?.status === 'unknown' ? status.danger.border : status.warning.border }]}>
           <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>
             {welcomeError?.message ?? (welcome?.status === 'unknown'
               ? '欢迎引导发送结果待确认；核对云端历史前不能发送消息，不会重复发送引导。'
@@ -261,12 +263,12 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 8, borderBottomWidth: 0.5 },
-  back: { minWidth: 64, minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 8, borderBottomWidth: 1 },
+  back: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, flexDirection: 'row', gap: 2, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 },
   title: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   start: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 28 },
-  primary: { minHeight: 48, minWidth: 160, borderRadius: radius.option, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
-  status: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 6, borderBottomWidth: 0.5 },
-  recovery: { marginHorizontal: 12, marginBottom: 6, padding: 12, gap: 10, borderRadius: radius.card, borderWidth: 0.5 },
-  smallButton: { minHeight: 40, paddingHorizontal: 12, borderRadius: radius.option, borderWidth: 0.5, alignItems: 'center', justifyContent: 'center' },
+  primary: { minHeight: 48, minWidth: 160, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
+  status: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 6, borderBottomWidth: 1 },
+  recovery: { marginHorizontal: 12, marginBottom: 6, padding: 12, gap: 10, borderRadius: radius.card, borderWidth: 1 },
+  smallButton: { minHeight: layout.touchTarget, paddingHorizontal: 12, borderRadius: radius.control, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });

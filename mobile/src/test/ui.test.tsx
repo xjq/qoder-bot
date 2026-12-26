@@ -10,7 +10,7 @@ import { BotList } from '../components/BotList';
 import { ConfigScreen } from '../screens/ConfigScreen';
 import { CreateBotScreen } from '../screens/CreateBotScreen';
 import { Mark } from '../ui/marks';
-import { ThemeContext, palette } from '../ui/tokens';
+import { ThemeContext, themeOf } from '../ui/tokens';
 import type { Avatar, Bot, Message } from '../types';
 
 const avatar: Avatar = { shape: 'star', color: 'blue' };
@@ -84,11 +84,15 @@ describe('可信头像的真实原生 SVG 渲染', () => {
     expect(screen.getByText('bunny:aurora')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: '颜色 aurora' })).toBeSelected();
   });
-  test.each([false, true])('气泡与字体从主题八色派生 dark=%s', dark => {
-    const p = palette(dark);
-    render(<ThemeContext.Provider value={{ dark, p }}><MessageList messages={[{ id: 'm', sessionId: 's', role: 'assistant', text: '主题文字', createdAt: '2026-11-28T00:00:00Z' }]} nextPage={null} onLoadOlder={() => {}} /></ThemeContext.Provider>);
-    expect(screen.getByText('主题文字')).toHaveStyle({ color: dark ? '#f2f2f2' : '#141414', fontSize: 16, lineHeight: 24 });
-    expect(screen.getByTestId('bubble-m')).toHaveStyle({ backgroundColor: dark ? '#262626' : '#eeeeee', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 9 });
+  test.each([false, true])('助手回复无底通透排在画布上，字体取 v0.2.0 语义色 dark=%s', dark => {
+    render(<ThemeContext.Provider value={themeOf(dark)}><MessageList messages={[{ id: 'm', sessionId: 's', role: 'assistant', text: '主题文字', createdAt: '2026-11-28T00:00:00Z' }]} nextPage={null} onLoadOlder={() => {}} /></ThemeContext.Provider>);
+    expect(screen.getByText('主题文字')).toHaveStyle({ color: dark ? '#EEEEEB' : '#141414', fontSize: 16, lineHeight: 24 });
+    expect(screen.getByTestId('bubble-m')).toHaveStyle({ backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 0, paddingVertical: 4, maxWidth: '100%' });
+  });
+  test.each([false, true])('用户消息为淡鼠尾草绿/暖炭灰气泡 dark=%s', dark => {
+    render(<ThemeContext.Provider value={themeOf(dark)}><MessageList messages={[{ id: 'u', sessionId: 's', role: 'user', text: '用户消息', createdAt: '2026-11-28T00:00:00Z' }]} nextPage={null} onLoadOlder={() => {}} /></ThemeContext.Provider>);
+    expect(screen.getByText('用户消息')).toHaveStyle({ color: dark ? '#EEEEEB' : '#141414' });
+    expect(screen.getByTestId('bubble-u')).toHaveStyle({ backgroundColor: dark ? '#22221F' : '#EFF3F2', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '88%', alignSelf: 'flex-end' });
   });
 });
 
@@ -249,9 +253,25 @@ describe('Composer 由消费者决定发送结果', () => {
   test.each([0, 34])('安全区与触控布局 bottom=%s', bottom => {
     render(boundary(<Composer {...base} />, bottom));
     expect(screen.getByTestId('composer-safe-area')).toHaveStyle({ marginBottom: bottom || 10 });
-    expect(screen.getByTestId('composer-card')).toHaveStyle({ borderRadius: 18, marginHorizontal: 12, paddingHorizontal: 7.5, paddingVertical: 7.5 });
-    expect(screen.getByRole('button', { name: '发送' })).toHaveStyle({ width: 36, height: 36, borderRadius: 18 });
+    expect(screen.getByTestId('composer-card')).toHaveStyle({ borderRadius: 16, marginHorizontal: 16, paddingHorizontal: 7.5, paddingVertical: 7.5, borderWidth: 1, borderColor: '#CDEFD9' });
+    expect(screen.getByRole('button', { name: '发送' })).toHaveStyle({ width: 36, height: 36, borderRadius: 18, backgroundColor: '#080807' });
     expect(screen.getByRole('button', { name: '发送' })).toHaveProp('hitSlop', 6);
+  });
+  test('输入卡片聚焦时薄荷绿边框加深，失焦恢复', () => {
+    render(boundary(<Composer {...base} />));
+    const card = () => screen.getByTestId('composer-card');
+    expect(card()).toHaveStyle({ borderColor: '#CDEFD9' });
+    fireEvent(screen.getByLabelText('消息'), 'focus');
+    expect(card()).toHaveStyle({ borderColor: '#B3E6C7' });
+    fireEvent(screen.getByLabelText('消息'), 'blur');
+    expect(card()).toHaveStyle({ borderColor: '#CDEFD9' });
+  });
+  test('禁用发送使用语义禁用态而非透明度', () => {
+    render(boundary(<Composer {...base} draft="  " />));
+    const send = screen.getByRole('button', { name: '发送' });
+    expect(send).toBeDisabled();
+    expect(send).toHaveStyle({ backgroundColor: '#EBEBEB' });
+    expect(send).not.toHaveStyle({ opacity: 0.35 });
   });
   test('ready 短暂变化不是发送确认，不能重复发送相同草稿', () => {
     const onSend = jest.fn();

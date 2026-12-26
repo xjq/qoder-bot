@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppearanceSection } from '../components/AppearanceSection';
 import { radius, type, useTheme } from '../ui/tokens';
 
 export interface ConfigScreenProps {
@@ -15,7 +16,7 @@ export interface ConfigScreenProps {
   updateSection?: ReactNode;
 }
 export function ConfigScreen({ onConnect, configured, onDisconnect, busy, error, updateSection }: ConfigScreenProps) {
-  const { p } = useTheme();
+  const { p, status } = useTheme();
   const insets = useSafeAreaInsets();
   const [pat, setPat] = useState('');
   const [pending, setPending] = useState(false);
@@ -60,18 +61,20 @@ export function ConfigScreen({ onConnect, configured, onDisconnect, busy, error,
         editable={!working} placeholder="输入 PAT" placeholderTextColor={p.ink3}
         style={[styles.input, { color: p.ink, backgroundColor: p.card, borderColor: p.line2 }]} />
       <Pressable accessibilityRole="button" accessibilityLabel={configured ? '更新连接' : '验证并连接'} disabled={working || pat.trim() === ''} accessibilityState={{ disabled: working || pat.trim() === '' }}
-        onPress={() => void connect()} style={[styles.button, { backgroundColor: p.accent, borderColor: p.accent, opacity: working || pat.trim() === '' ? 0.35 : 1 }]}>
-        <Text style={[type.rowName, { color: p.accentInk }]}>{working ? '验证中…' : configured ? '更新连接' : '验证并连接'}</Text></Pressable>
+        onPress={() => void connect()} style={[styles.button, { backgroundColor: working || pat.trim() === '' ? p.primaryDisabledBg : p.primaryBg, borderColor: 'transparent' }]}>
+        <Text style={[type.button, { color: working || pat.trim() === '' ? p.primaryDisabledInk : p.primaryInk }]}>{working ? '验证中…' : configured ? '更新连接' : '验证并连接'}</Text></Pressable>
       {configured ? <Pressable accessibilityRole="button" accessibilityLabel="断开连接" disabled={working} accessibilityState={{ disabled: working }} onPress={() => void disconnect()}
-        style={[styles.button, { backgroundColor: p.card, borderColor: p.line2, opacity: working ? 0.35 : 1 }]}><Text style={[type.rowName, { color: p.danger }]}>断开连接</Text></Pressable> : null}
+        style={[styles.button, { backgroundColor: p.card, borderColor: status.danger.border, opacity: working ? 0.35 : 1 }]}><Text style={[type.button, { color: p.danger }]}>断开连接</Text></Pressable> : null}
     </View>
     {error || failure ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{error || failure}</Text> : null}
+    {/* 外观分区无论是否已连接都可用：安装级本地偏好，独立于 PAT 与业务缓存。 */}
+    <AppearanceSection />
     {updateSection}
   </ScrollView>;
 }
 const styles = StyleSheet.create({
   screen: { paddingHorizontal: 20, gap: 16 },
   fields: { gap: 12 },
-  input: { ...type.rowName, minHeight: 48, borderWidth: 0.5, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
-  button: { minHeight: 48, borderWidth: 0.5, borderRadius: radius.option, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
+  input: { ...type.rowName, minHeight: 48, borderWidth: 1, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
+  button: { minHeight: 48, borderWidth: 1, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
 });

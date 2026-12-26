@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import { HomeScreen } from '../screens/HomeScreen';
-import { ThemeContext, palette } from '../ui/tokens';
+import { ThemeContext, themeOf } from '../ui/tokens';
 
 const avatar = { shape: 'star', color: 'blue' };
 const bot = { id: 'bot-1', name: '小星', avatar, group: null, kind: 'chat' as const };
@@ -29,7 +29,7 @@ function fakeOwner() {
 
 const renderHome = (owner: BusinessOwner, onOpenChat = jest.fn()) => render(
   <SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 34, left: 0 }}>
-    <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>
+    <ThemeContext.Provider value={themeOf(false)}>
       <HomeScreen owner={owner} revision="r1" onOpenChat={onOpenChat} onOpenConfig={jest.fn()} />
     </ThemeContext.Provider>
   </SafeAreaInsetsContext.Provider>,
@@ -86,6 +86,21 @@ describe('HomeScreen bot management', () => {
     fireEvent.press(screen.getByLabelText('确认归档'));
     await waitFor(() => expect(owner.archiveBot).toHaveBeenCalledWith('bot-1'));
     await waitFor(() => expect(screen.queryByText('小星')).toBeNull());
+  });
+});
+
+describe('HomeScreen 空态 (Issue #108)', () => {
+  test('无 Bot 时展示 88dp 原生眨眼形象与轻量文案，不遮挡创建入口', async () => {
+    const owner = fakeOwner();
+    owner.listBots.mockResolvedValue({ data: { items: [], nextPage: null, cache, previews: {} }, revision: 'r1' });
+    renderHome(owner);
+    // 形象对无障碍隐藏（装饰性），查询需显式包含隐藏元素。
+    const mascot = await screen.findByTestId('workspace-mascot', { includeHiddenElements: true });
+    expect(mascot.props.width).toBe(88);
+    expect(mascot.props.height).toBe(88);
+    expect(screen.getByText('暂无 Bot')).toBeTruthy();
+    expect(screen.getByLabelText('创建 Bot')).toBeTruthy();
+    expect(screen.getByLabelText('新建群聊')).toBeTruthy();
   });
 });
 
@@ -209,7 +224,7 @@ describe('HomeScreen 分组折叠与展开 (Issue #78)', () => {
   };
   const renderAt = (owner: BusinessOwner, revision: string) => render(
     <SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 34, left: 0 }}>
-      <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>
+      <ThemeContext.Provider value={themeOf(false)}>
         <HomeScreen owner={owner} revision={revision} onOpenChat={jest.fn()} onOpenConfig={jest.fn()} />
       </ThemeContext.Provider>
     </SafeAreaInsetsContext.Provider>,
@@ -308,7 +323,7 @@ describe('HomeScreen 分组折叠与展开 (Issue #78)', () => {
     owner.loadCollapsedGroups.mockResolvedValue([]);
     view.rerender(
       <SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 34, left: 0 }}>
-        <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>
+        <ThemeContext.Provider value={themeOf(false)}>
           <HomeScreen owner={owner} revision="r2" onOpenChat={jest.fn()} onOpenConfig={jest.fn()} />
         </ThemeContext.Provider>
       </SafeAreaInsetsContext.Provider>,
@@ -340,7 +355,7 @@ describe('HomeScreen 分组折叠与展开 (Issue #78)', () => {
     const onOpenChat = jest.fn();
     render(
       <SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 34, left: 0 }}>
-        <ThemeContext.Provider value={{ dark: false, p: palette(false) }}>
+        <ThemeContext.Provider value={themeOf(false)}>
           <HomeScreen owner={owner} revision="r1" onOpenChat={onOpenChat} onOpenConfig={jest.fn()} />
         </ThemeContext.Provider>
       </SafeAreaInsetsContext.Provider>,

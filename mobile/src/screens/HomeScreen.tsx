@@ -6,11 +6,13 @@ import { toUiError, unknownOutcome } from '../business/errors';
 import { buildSystemPrompt } from '../business/prompt';
 import type { Bot, BotGroup, CacheInfo, ErrorPayload } from '../business/types';
 import { BotMark } from '../ui/marks';
-import { radius, type, useTheme } from '../ui/tokens';
+import { DotsIcon, GearIcon, RefreshIcon } from '../ui/icons';
+import { layout, radius, type, useTheme } from '../ui/tokens';
 import { CreateBotScreen, type CreateBotInput } from './CreateBotScreen';
 import { CreateGroupScreen, type CreateGroupInput } from './CreateGroupScreen';
 import { Dialog } from '../components/Dialog';
 import { PromptDialog } from '../components/PromptDialog';
+import { WorkspaceMascot } from '../components/WorkspaceMascot';
 
 export interface HomeScreenProps {
   owner: BusinessOwner;
@@ -30,7 +32,7 @@ const validName = (name: string) => [...name].length >= 1 && [...name].length <=
   && !/[\u0000-\u001f\u007f-\u009f]/.test(name);
 
 export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeScreenProps) {
-  const { dark, p } = useTheme();
+  const { dark, p, status } = useTheme();
   const insets = useSafeAreaInsets();
   const [bots, setBots] = useState<Bot[]>([]);
   const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(new Set());
@@ -308,37 +310,41 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   const entry = menuBot ? pending[menuBot.id] : undefined;
   const menuBlocked = Boolean(entry);
   const header = (
-    <View style={{ paddingTop: Math.max(insets.top, 12), paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
+    <View style={{ paddingTop: Math.max(insets.top, 12), paddingHorizontal: layout.screenPadding, paddingBottom: 8, gap: 8 }}>
       <View style={styles.headerRow}>
-        <Text style={[type.largeTitle, { color: p.ink }]}>QoderBot</Text>
+        <Text style={[type.pageTitle, { color: p.ink }]}>QoderBot</Text>
         <View style={styles.headerActions}>
           <Pressable accessibilityRole="button" accessibilityLabel="刷新 Bot 列表" onPress={() => refresh()} style={styles.headerButton}>
-            <Text style={[type.small, { color: p.accent }]}>刷新</Text>
+            <RefreshIcon size={20} color={p.ink2} />
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="连接设置" onPress={onOpenConfig} style={styles.headerButton}>
-            <Text style={[type.small, { color: p.ink2 }]}>设置</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="设置" onPress={onOpenConfig} style={styles.headerButton}>
+            <GearIcon size={20} color={p.ink2} />
           </Pressable>
         </View>
       </View>
-      {cache?.stale ? <Text style={[type.caption, { color: p.danger }]}>离线缓存 · 只读</Text> : null}
+      {cache?.stale ? (
+        <Text style={[type.caption, styles.banner, { color: status.warning.text, backgroundColor: status.warning.background, borderColor: status.warning.border }]}>离线缓存 · 只读</Text>
+      ) : null}
       {notice ? (
-        <Pressable accessibilityRole="alert" accessibilityLabel="关闭提示" onPress={() => setNotice(null)}>
-          <Text style={[type.small, { color: p.danger }]}>{notice}（点按关闭）</Text>
+        <Pressable accessibilityRole="alert" accessibilityLabel="关闭提示" onPress={() => setNotice(null)}
+          style={[styles.banner, { backgroundColor: status.warning.background, borderColor: status.warning.border }]}>
+          <Text style={[type.small, { color: status.warning.text }]}>{notice}（点按关闭）</Text>
         </Pressable>
       ) : null}
       {listError ? (
-        <Pressable accessibilityRole="alert" accessibilityLabel="重新加载 Bot 列表" onPress={() => refresh()}>
-          <Text style={[type.small, { color: p.danger }]}>{listError.message}（点按重试）</Text>
+        <Pressable accessibilityRole="alert" accessibilityLabel="重新加载 Bot 列表" onPress={() => refresh()}
+          style={[styles.banner, { backgroundColor: status.danger.background, borderColor: status.danger.border }]}>
+          <Text style={[type.small, { color: status.danger.text }]}>{listError.message}（点按重试）</Text>
         </Pressable>
       ) : null}
       <View style={styles.createRow}>
         <Pressable accessibilityRole="button" accessibilityLabel="创建 Bot" onPress={() => { setCreateError(null); setShowCreate(true); }}
           style={[styles.create, { backgroundColor: p.card, borderColor: p.line2 }]}>
-          <Text style={[type.rowName, { color: p.accent }]}>＋ 创建 Bot</Text>
+          <Text style={[type.button, { color: p.ink }]}>＋ 创建 Bot</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="新建群聊" onPress={() => { setCreateGroupError(null); setShowCreateGroup(true); }}
           style={[styles.create, { backgroundColor: p.card, borderColor: p.line2 }]}>
-          <Text style={[type.rowName, { color: p.accent }]}>＋ 新建群聊</Text>
+          <Text style={[type.button, { color: p.ink }]}>＋ 新建群聊</Text>
         </Pressable>
       </View>
     </View>
@@ -360,13 +366,18 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           ListHeaderComponent={header}
           refreshControl={<RefreshControl refreshing={loading && bots.length === 0} onRefresh={() => refresh()} tintColor={p.ink2} />}
           ListEmptyComponent={loading ? <ActivityIndicator style={{ marginTop: 32 }} color={p.ink2} />
-            : <Text style={[type.small, { color: p.ink3, textAlign: 'center', marginTop: 32 }]}>暂无 Bot</Text>}
+            : (
+              <View style={styles.empty}>
+                <WorkspaceMascot />
+                <Text style={[type.caption, { color: p.ink3, textAlign: 'center' }]}>暂无 Bot</Text>
+              </View>
+            )}
           renderSectionHeader={({ section }) => {
             const expanded = !collapsedKeys.has(section.key);
             return (
               <Pressable accessibilityRole="button" accessibilityLabel={`展开或收起分组 ${section.title}`}
                 accessibilityState={{ expanded }} onPress={() => toggleGroup(section.key)} style={styles.sectionHeader}>
-                <Text style={[type.caption, { color: p.ink3 }]}>{expanded ? '▾' : '▸'} {section.title} · {section.count}</Text>
+                <Text style={[type.group, { color: p.ink2 }]}>{expanded ? '▾' : '▸'} {section.title} · {section.count}</Text>
               </Pressable>
             );
           }}
@@ -376,22 +387,22 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
               <View style={[styles.row, { backgroundColor: p.sidebar }]}>
                 <Pressable accessibilityRole="button" accessibilityLabel={blocked ? `核对 ${item.name}（只读）` : `选择 ${item.name}`}
                   onPress={() => openBot(item)} onLongPress={() => setMenuBot(item)} style={styles.select}>
-                  <BotMark bot={item} dark={dark} size={42} />
-                  <View style={{ flex: 1 }}>
+                  <BotMark bot={item} dark={dark} size={layout.rowAvatar} />
+                  <View style={{ flex: 1, gap: layout.rowTextGap }}>
                     <View style={styles.nameRow}>
                       <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flexShrink: 1 }]}>{item.name}</Text>
                       {item.kind === 'group' ? (
-                        <Text style={[type.caption, { color: p.tagInk, backgroundColor: p.tagBg, paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden' }]}>
+                        <Text style={[type.caption, { color: p.accent, backgroundColor: p.accentSoft, paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden' }]}>
                           群聊{item.members ? ` · ${item.members.length} 成员` : ''}
                         </Text>
                       ) : null}
                     </View>
                     {blocked ? <Text style={[type.caption, { color: p.ink2 }]}>结果待确认，点击管理并核对</Text>
-                      : <Text numberOfLines={1} style={[type.caption, { color: p.ink3 }]}>{previews[item.id] || '云端对话'}</Text>}
+                      : <Text numberOfLines={1} style={[type.rowPreview, { color: p.ink2 }]}>{previews[item.id] || '云端对话'}</Text>}
                   </View>
                 </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={`管理 ${item.name}`} onPress={() => setMenuBot(item)} style={styles.more}>
-                  <Text style={[type.headerTitle, { color: p.ink2 }]}>⋯</Text>
+                  <DotsIcon size={20} color={p.ink2} />
                 </Pressable>
               </View>
             );
@@ -487,13 +498,15 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
 const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerActions: { flexDirection: 'row', gap: 4 },
-  headerButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  create: { flex: 1, minHeight: 48, borderRadius: radius.row, borderWidth: 0.5, alignItems: 'center', justifyContent: 'center' },
+  headerButton: { minHeight: layout.touchTarget, minWidth: layout.touchTarget, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  banner: { borderWidth: 1, borderRadius: radius.control, paddingHorizontal: 10, paddingVertical: 6 },
+  create: { flex: 1, minHeight: layout.touchTarget, borderRadius: radius.control, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   createRow: { flexDirection: 'row', gap: 8 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sectionHeader: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 },
+  sectionHeader: { minHeight: layout.groupHeaderMinHeight, justifyContent: 'center', paddingHorizontal: 20, paddingTop: layout.groupGap, paddingBottom: 4 },
   row: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.row, marginHorizontal: 8, marginVertical: 2 },
-  select: { flex: 1, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8 },
-  more: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  choice: { minHeight: 48, borderWidth: 0.5, borderRadius: radius.option, paddingHorizontal: 14, justifyContent: 'center' },
+  select: { flex: 1, minHeight: layout.rowMinHeight, flexDirection: 'row', alignItems: 'center', gap: layout.avatarTextGap, paddingHorizontal: layout.rowHorizontalPadding, paddingVertical: layout.rowVerticalPadding },
+  more: { width: layout.touchTarget, minHeight: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
+  empty: { alignItems: 'center', gap: 12, marginTop: 48 },
+  choice: { minHeight: layout.touchTarget, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 14, justifyContent: 'center' },
 });

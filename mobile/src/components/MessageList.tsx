@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Id, Message } from '../types';
 import { Mark } from '../ui/marks';
-import { radius, type, useTheme } from '../ui/tokens';
+import { layout, radius, type, useTheme } from '../ui/tokens';
 import { Markdown } from './Markdown';
 
 const BOTTOM_STICK_THRESHOLD = 80;
@@ -18,7 +18,7 @@ export interface MessageListProps {
   groupBotId?: Id;
 }
 export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: MessageListProps) {
-  const { dark, p } = useTheme();
+  const { dark, p, colors } = useTheme();
   const listRef = useRef<FlatList<Message>>(null);
   const atBottomRef = useRef(true);
   // Only user drag/momentum may release the stick (F3): a programmatic scrollToEnd can
@@ -59,7 +59,7 @@ export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: Mes
     // Keyboard padding shrinks the viewport without changing content size (F2);
     // VirtualizedList updates visibleLength before onLayout, so the bottom offset is exact.
     onLayout={stickToBottom}
-    style={{ flex: 1, backgroundColor: p.main }} contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8 }}
+    style={{ flex: 1, backgroundColor: p.main }} contentContainerStyle={{ paddingHorizontal: layout.chatHorizontalPadding, paddingVertical: 8 }}
     ListEmptyComponent={<Text style={[type.small, { color: p.ink3, textAlign: 'center' }]}>暂无消息</Text>}
     ListHeaderComponent={nextPage !== null ? <Pressable accessibilityRole="button" accessibilityLabel="加载更早消息" onPress={() => onLoadOlder(nextPage)} style={styles.older}>
       <Text style={[type.small, { color: p.accent }]}>加载更早消息</Text></Pressable> : undefined}
@@ -68,9 +68,12 @@ export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: Mes
         <View testID={`speaker-${item.id}`} style={styles.speaker}>
           <Mark look={item.speaker.avatar} dark={dark} size={18} />
           <Text numberOfLines={1} style={[type.caption, { color: p.ink2, flexShrink: 1 }]}>{item.speaker.name}</Text>
-          {item.speaker.archived ? <Text style={[type.caption, { color: p.ink3 }]}>已归档</Text> : null}
+          {item.speaker.archived ? (
+            <Text style={[type.caption, { color: colors['text.disabled'], backgroundColor: p.hover, paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden' }]}>已归档</Text>
+          ) : null}
         </View>
       ) : null}
+      {/* v0.2.0：助手回复无底通透直接排在画布上；用户消息为淡鼠尾草绿/暖炭灰气泡。 */}
       <View testID={`bubble-${item.id}`} style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant, { backgroundColor: item.role === 'user' ? p.user : p.bubble }]}>
         {item.role === 'assistant' ? <Markdown text={item.text} />
           : <Text selectable style={[type.bubble, { color: p.userInk }]}>{item.text}</Text>}
@@ -80,9 +83,9 @@ export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: Mes
 }
 const styles = StyleSheet.create({
   item: { marginVertical: 2 },
-  speaker: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4, paddingBottom: 2, maxWidth: '92%' },
-  bubble: { borderRadius: radius.bubble, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '92%' },
+  speaker: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 2, maxWidth: '100%' },
+  bubble: { borderRadius: radius.bubble, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '88%' },
   user: { alignSelf: 'flex-end' },
-  assistant: { alignSelf: 'flex-start' },
-  older: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  assistant: { alignSelf: 'flex-start', backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 0, paddingVertical: 4, maxWidth: '100%' },
+  older: { minHeight: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
 });

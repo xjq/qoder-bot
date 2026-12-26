@@ -3,7 +3,7 @@ import { Image, PixelRatio, ScrollView } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 import { MessageList } from '../components/MessageList';
 import { Markdown } from '../components/Markdown';
-import { ThemeContext, palette, type } from '../ui/tokens';
+import { ThemeContext, palette, themeOf, type } from '../ui/tokens';
 import type { Message } from '../types';
 
 const message = (role: Message['role'], text: string, extra: Partial<Message> = {}): Message =>
@@ -26,7 +26,7 @@ describe('assistant 安全基础 Markdown 原生渲染', () => {
     expect(screen.getByTestId('md-code-scroll')).toBeOnTheScreen();
     expect(screen.getByText('const a = 1;')).toHaveStyle({ fontFamily: expect.stringMatching(/^(monospace|Menlo)$/) });
     expect(view.UNSAFE_getAllByType(ScrollView).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByTestId('bubble-m1')).toHaveStyle({ alignSelf: 'flex-start', maxWidth: '92%' });
+    expect(screen.getByTestId('bubble-m1')).toHaveStyle({ alignSelf: 'flex-start', maxWidth: '100%', backgroundColor: 'transparent', borderRadius: 0 });
   });
 
   test('纯段落 assistant 消息保持与旧纯文本一致的可选中文本', () => {
@@ -71,14 +71,16 @@ describe('assistant 安全基础 Markdown 原生渲染', () => {
     expect(screen.getByTestId('md-code-scroll')).toBeOnTheScreen();
   });
 
-  test('深色主题使用现有 palette 令牌，不新增颜色来源', () => {
+  test('深色主题代码块/行内代码使用 v0.2.0 语义色，不新增颜色来源', () => {
     const dark = palette(true);
-    render(<ThemeContext.Provider value={{ dark: true, p: dark }}>
-      <Markdown text={'正文\n\n```js\nconst a = 1;\n```'} />
+    render(<ThemeContext.Provider value={themeOf(true)}>
+      <Markdown text={'正文 `行内码`\n\n```js\nconst a = 1;\n```'} />
     </ThemeContext.Provider>);
-    expect(screen.getByText('正文')).toHaveStyle({ color: dark.ink });
-    expect(screen.getByText('const a = 1;')).toHaveStyle({ color: dark.ink });
-    expect(screen.getByTestId('md-code-card')).toHaveStyle({ backgroundColor: dark.card });
+    expect(screen.getByText('正文', { exact: false })).toHaveStyle({ color: dark.ink });
+    expect(screen.getByText('const a = 1;')).toHaveStyle({ color: dark.codeInk });
+    expect(screen.getByTestId('md-code-card')).toHaveStyle({ backgroundColor: dark.codeBg });
+    expect(screen.getByText('行内码')).toHaveStyle({ backgroundColor: dark.codeBg, color: dark.codeInk });
+    expect(dark.codeBg).toBe('#22221F');
   });
 });
 
