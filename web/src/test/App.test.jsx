@@ -64,6 +64,13 @@ async function connect() {
 // U173 后副标题也渲染最近消息首句，聊天消息断言限定在聊天 log 内，保持原有去重语义。
 const chatLog = () => within(screen.getByRole('log', { name: '聊天消息' }));
 
+// Issue 112: 主界面不再渲染任何连接状态文案或 .qb-chat-status 节点（侧栏底栏指示器不在范围内）。
+const CONNECTION_TEXTS = ['正在读取历史', '正在同步会话状态', '云端已连接', '连接中断，正在重新同步', '连接不可用'];
+function expectNoChatConnectionStatus() {
+  for (const text of CONNECTION_TEXTS) expect(screen.queryByText(text)).toBeNull();
+  expect(document.querySelector('.qb-chat-status')).toBeNull();
+}
+
 async function openBotAction(action = '删除 Bot') {
   await userEvent.click(screen.getByRole('button', { name: 'Bot 测试助手 操作' }));
   return within(screen.getByRole('menu')).getByRole('menuitem', { name: action, exact: true });
@@ -457,7 +464,7 @@ describe('完整前端流程', () => {
     if (target === 'session') expect(scope.getByRole('button', { name: '开始对话' })).toBeDisabled();
     if (target === 'history') expect(scope.getByRole('textbox', { name: '消息' })).toBeDisabled();
   });
-  it('在线时聊天状态栏与侧栏都隐藏上次同步时间', async () => {
+  it('在线时聊天区域与侧栏都隐藏上次同步时间与连接状态文案', async () => {
     const previousFetch = globalThis.fetch;
     vi.stubGlobal('fetch', async (url, options = {}) => {
       const path = new URL(url).pathname;
@@ -473,6 +480,111 @@ describe('完整前端流程', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     expect(screen.queryByText(/上次同步/)).toBeNull();
     expect(screen.queryByText('2026-11-03T10:00:00Z')).toBeNull();
+    expect(screen.queryByText(/离线缓存/)).toBeNull();
+    expect(document.querySelector('.qb-chat-stale')).toBeNull();
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.dsb-side-foot .qb-connected')).toHaveTextContent('已连接');
+  });
+  it('历史读取挂起时不显示连接状态且禁发，就绪后恢复发送', async () => {
+    const previousFetch = globalThis.fetch;
+    let releaseHistory;
+    vi.stubGlobal('fetch', (url, options = {}) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/sessions/s/messages' && (options.method || 'GET') === 'GET' && !releaseHistory?.released) {
+        return new Promise(resolve => { releaseHistory = () => { releaseHistory.released = true; resolve(previousFetch(url, options)); }; });
+      }
+      return previousFetch(url, options);
+    });
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await screen.findByRole('textbox', { name: '消息' });
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.dsb-side-foot .qb-connected')).toHaveTextContent('已连接');
+    await act(async () => releaseHistory());
+    expect(await chatLog().findByText('已有历史')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    expectNoChatConnectionStatus();
+    await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '你好{Enter}');
+    expect(await chatLog().findByText('云端回复')).toBeInTheDocument();
+    expectNoChatConnectionStatus();
+  });
+  it('ready后状态核对挂起时不显示连接状态且禁发，核对完成后恢复', async () => {
+    const previousFetch = globalThis.fetch;
+    let releaseStatus;
+    let held = false;
+    vi.stubGlobal('fetch', (url, options = {}) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/sessions/s' && (options.method || 'GET') === 'GET' && !held) {
+        held = true;
+        return new Promise(resolve => { releaseStatus = () => resolve(previousFetch(url, options)); });
+      }
+      return previousFetch(url, options);
+    });
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await chatLog().findByText('已有历史');
+    await waitFor(() => expect(releaseStatus).toBeTypeOf('function'));
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+    expectNoChatConnectionStatus();
+    await act(async () => releaseStatus());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    expectNoChatConnectionStatus();
+    await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '你好{Enter}');
+    expect(await chatLog().findByText('云端回复')).toBeInTheDocument();
+    expectNoChatConnectionStatus();
+  });
+  it('断流重连期间不显示连接状态且禁发，重连成功后恢复发送', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await chatLog().findByText('已有历史');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    // 断流后进入 reconnecting，退避约 1s 后自动重建订阅；窗口内足以观察禁发与无状态文案。
+    act(() => streamController.close());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled());
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.dsb-side-foot .qb-connected')).toHaveTextContent('已连接');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled(), { timeout: 2500 });
+    expectNoChatConnectionStatus();
+    await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '重连后继续{Enter}');
+    expect(await chatLog().findByText('云端回复')).toBeInTheDocument();
+    expectNoChatConnectionStatus();
+  });
+  it('可重试错误进入重连：无连接状态文案，异常提示与同步按钮保留', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await chatLog().findByText('已有历史');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    act(() => emit({ type: 'error', error: { code: 'CLOUD_ERROR', message: '云端暂时不可用', retryable: true } }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled());
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.qb-chat-error')).not.toBeNull();
+    expect(screen.getByRole('button', { name: '同步历史与状态' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled(), { timeout: 2500 });
+    expectNoChatConnectionStatus();
+    expect(screen.queryByRole('button', { name: '同步历史与状态' })).toBeNull();
+  });
+  it('不可重试错误停止连接：无连接状态文案，异常提示保留且持续禁发', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await chatLog().findByText('已有历史');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    act(() => emit({ type: 'error', error: { code: 'SESSION_UNAVAILABLE', message: '该会话已不可用', retryable: false } }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled());
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.qb-chat-error')).not.toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('该会话已不可用');
+    expect(screen.getByRole('button', { name: '同步历史与状态' })).toBeInTheDocument();
+    expect(document.querySelector('.dsb-side-foot .qb-connected')).toHaveTextContent('已连接');
+    await userEvent.click(screen.getByRole('button', { name: '同步历史与状态' }));
+    await waitFor(() => expect(requests.filter(r => r.path === '/api/sessions/s/messages' && r.method === 'GET').length).toBeGreaterThan(1));
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+    expectNoChatConnectionStatus();
   });
   it('生产创建使用收到的固定正文，界面不暴露提示词输入', async () => {
     vi.stubEnv('MODE', 'production');

@@ -442,7 +442,7 @@ describe('C161 打断、零发言兜底与身份隔离', () => {
     expect(await screen.findByText('本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '同步历史与状态' })).toBeNull();
     await waitFor(() => expect(input).not.toBeDisabled());
-    expect(screen.getByText('云端已连接')).toBeInTheDocument();
+    expect(screen.queryByText('云端已连接')).toBeNull();
     setScenario('group-chat');
     await sendAndWait(user, input, '再问一次');
     expect(screen.queryByText('本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试')).toBeNull();
