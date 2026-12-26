@@ -235,6 +235,27 @@ jobs:
           APP=$(find mobile/build/ios/Build/Products -maxdepth 2 -name '*.app' | head -1)
           test -n "$APP"
           echo "app=$APP" >> "$GITHUB_OUTPUT"
+      - name: Ad-hoc sign simulator .app with Keychain entitlements
+        env:
+          APP: ${{ steps.build.outputs.app }}
+        run: |
+          set -euo pipefail
+          cat <<'EOF' > mobile/build/ios-sim.entitlements
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>application-identifier</key>
+            <string>SIMULATOR.com.qoderbot.mobile</string>
+            <key>keychain-access-groups</key>
+            <array>
+              <string>SIMULATOR.com.qoderbot.mobile</string>
+            </array>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --sign - --entitlements mobile/build/ios-sim.entitlements --timestamp=none "$APP"
+          codesign -d --entitlements - "$APP"
       - name: Install Maestro CLI
         if: inputs.maestro_flow_b64 != ''
         run: |
