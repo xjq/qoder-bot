@@ -4,6 +4,7 @@ name: "E2E: Client Simulators & Screenshots"
 #   - android: ubuntu-latest (KVM) + 官方 Android Emulator + Maestro / adb 截图
 #   - ios:     macos-latest + iOS Simulator + Maestro / simctl 截图
 #   - windows: windows-latest + Electron 目录包 + Playwright-Electron 截图
+#   - macos:   macos-latest + Electron .app 目录包 + Playwright-Electron 截图
 #   - web:     ubuntu-latest + Server/Web 联调 + Playwright Chromium 截图
 # 安全纪律：
 #   - PAT_TEST 仅经 env 注入，绝不拼入 shell 命令或打印；
@@ -25,6 +26,7 @@ on:
           - android
           - ios
           - windows
+          - macos
           - web
       maestro_flow_b64:
         description: Optional Base64-encoded Maestro YAML flow (android/ios) using ${PAT_TEST} and takeScreenshot
@@ -32,7 +34,7 @@ on:
         default: ''
         type: string
       playwright_script_b64:
-        description: Optional Base64-encoded Node ESM Playwright script (web/windows) using process.env.PAT_TEST and E2E_SCREENSHOT_DIR
+        description: Optional Base64-encoded Node ESM Playwright script (web/windows/macos) using process.env.PAT_TEST and E2E_SCREENSHOT_DIR
         required: false
         default: ''
         type: string
@@ -367,6 +369,109 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: e2e-windows-screenshots
+          path: e2e-output/
+          retention-days: 14
+          if-no-files-found: warn
+
+  macos:
+    name: E2E macOS Electron & Screenshots
+    if: inputs.target == 'macos'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - name: Install dependencies & pack macOS unpacked .app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -euo pipefail
+          npm --prefix web ci
+          npm --prefix desktop ci
+          npm --prefix desktop run build
+          npx --prefix desktop electron-builder --mac dir --publish never
+      - name: Run macOS Electron smoke & optional custom Playwright-Electron script
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+          PLAYWRIGHT_SCRIPT_B64: ${{ inputs.playwright_script_b64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p e2e-output/screenshots e2e-output/logs
+          export E2E_SCREENSHOT_DIR="${GITHUB_WORKSPACE}/e2e-output/screenshots"
+          EXE=$(find desktop/dist-pack -type f -path '*.app/Contents/MacOS/QoderBot' | head -1)
+          test -n "$EXE"
+          APP_BUNDLE=$(dirname "$(dirname "$(dirname "$EXE")")")
+          xattr -cr "$APP_BUNDLE" 2>/dev/null || true
+          export E2E_ELECTRON_EXE="${GITHUB_WORKSPACE}/${EXE}"
+
+          if [ -n "$PLAYWRIGHT_SCRIPT_B64" ]; then
+            printf '%s' "$PLAYWRIGHT_SCRIPT_B64" | base64 -d > e2e-output/feature.mjs
+            node e2e-output/feature.mjs 2>&1 | tee e2e-output/logs/macos-e2e.log
+          else
+            node --input-type=module -e '
+              import { mkdtemp, rm } from "node:fs/promises";
+              import { tmpdir } from "node:os";
+              import { join } from "node:path";
+              import { _electron } from "./web/node_modules/playwright-core/index.mjs";
+
+              const dataDir = await mkdtemp(join(tmpdir(), "qoderbot-macos-e2e-"));
+              const env = { ...process.env, QODERBOT_DATA_DIR: dataDir };
+              delete env.ELECTRON_RUN_AS_NODE;
+              let app;
+              try {
+                app = await _electron.launch({
+                  executablePath: process.env.E2E_ELECTRON_EXE,
+                  env,
+                  timeout: 30000,
+                });
+                const page = await app.firstWindow();
+                await page.waitForLoadState("domcontentloaded");
+                await page.getByLabel("Qoder PAT").waitFor({ timeout: 15000 });
+                await page.screenshot({ path: join(process.env.E2E_SCREENSHOT_DIR, "macos-startup.png") });
+              } finally {
+                await app?.close();
+                await rm(dataDir, { recursive: true, force: true });
+              }
+            ' 2>&1 | tee e2e-output/logs/macos-e2e.log
+          fi
+      - name: Sanitize logs before upload
+        if: always()
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const secret = process.env.PAT_TEST || "";
+            if (!secret) process.exit(0);
+            function walk(dir) {
+              if (!fs.existsSync(dir)) return;
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) walk(full);
+                else if (/\.(log|txt|json|mjs|js)$/i.test(ent.name)) {
+                  const raw = fs.readFileSync(full, "utf8");
+                  if (raw.includes(secret)) {
+                    fs.writeFileSync(full, raw.split(secret).join("***REDACTED***"), "utf8");
+                  }
+                }
+              }
+            }
+            walk("e2e-output");
+          '
+      - name: Upload macOS E2E screenshots & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-macos-screenshots
           path: e2e-output/
           retention-days: 14
           if-no-files-found: warn
