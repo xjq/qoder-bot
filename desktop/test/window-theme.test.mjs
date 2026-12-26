@@ -52,10 +52,32 @@ test('main.mjs 创建窗口按 nativeTheme 取底色，订阅系统主题并在�
   assert.match(main, /unwatchNativeTheme\?\.\(\)/);
   // 安全边界与首帧显示策略不变：不新增 IPC，ready-to-show 后才显示窗口。
   assert.match(main, /window\.once\('ready-to-show', \(\) => window\?\.show\(\)\)/);
-  assert.match(main, /partition: 'qoderbot-ui'/);
+});
+
+test('渲染层使用持久分区，外观偏好退出重启后保留（验收标准 3 回归守卫）', () => {
+  const main = readFileSync(new URL('../src/main.mjs', import.meta.url), 'utf8');
+  // 非持久 partition（无 persist: 前缀）的 Session 为内存态，localStorage 退出即丢弃，
+  // 会导致「选深色→退出→重启回到浅色」。必须使用 persist: 前缀的独立分区。
+  const match = main.match(/partition:\s*'([^']+)'/);
+  assert.ok(match, 'BrowserWindow 必须显式声明 partition');
+  assert.equal(match[1], 'persist:qoderbot-ui');
+  assert.ok(match[1].startsWith('persist:'), 'partition 必须为持久会话，渲染层 localStorage 才能落盘');
+  // 分区仍独立于 defaultSession/更新器会话；冻结的安全配置零改动。
+  assert.match(main, /contextIsolation: true/);
+  assert.match(main, /sandbox: true/);
+  assert.match(main, /nodeIntegration: false/);
+  assert.match(main, /preload: join\(here, 'preload\.cjs'\)/);
 });
 
 test('web/index.html 初始 theme-color 对齐 v0.2.0 浅色画布', () => {
   const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
   assert.match(html, /<meta name="theme-color" content="#FFFFFF" \/>/);
+});
+
+test('持久分区只落盘偏好：前端静态资源 no-store，应用更新不会命中陈旧缓存', () => {
+  const http = readFileSync(new URL('../src/http.mjs', import.meta.url), 'utf8');
+  // 持久 Session 会落盘 localStorage（主题偏好），但静态资源与 API 均 no-store，
+  // 因此 web/dist 更新后不会从磁盘缓存读到旧 index.html/旧哈希资源。
+  const noStore = http.match(/'Cache-Control':\s*'no-store'/g) ?? [];
+  assert.ok(noStore.length >= 2, '静态资源与 JSON 响应都必须 no-store');
 });

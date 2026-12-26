@@ -28,7 +28,10 @@ async function createWindow() {
     // v0.2.0 画布色随系统深浅：深色冷启动不再白闪；渲染进程 startTheme() 首帧前写入 --qb-* 变量。
     backgroundColor: resolveWindowBackgroundColor(nativeTheme.shouldUseDarkColors),
     show: false, autoHideMenuBar: true, icon: join(here, '../assets/icon.png'),
-    webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, partition: 'qoderbot-ui', spellcheck: false },
+    // persist: 前缀让渲染层 Session 落盘（userData/Partitions/persist:qoderbot-ui），外观偏好 localStorage
+    // 退出重启后保留（验收标准 3）。该分区仍独立于 defaultSession 与更新器 netSession；渲染层只写主题偏好，
+    // PAT/凭据与业务缓存均在主进程 safeStorage/SQLite，不进入渲染层存储。CSP/权限/导航/IPC 白名单不变。
+    webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, partition: 'persist:qoderbot-ui', spellcheck: false },
   });
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
