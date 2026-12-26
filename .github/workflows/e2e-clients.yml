@@ -1,0 +1,569 @@
+name: "E2E: Client Simulators & Screenshots"
+
+# 免费云端多端 E2E 验证与新功能截图工作流（由独立测试 Agent 或人工通过 workflow_dispatch 触发）：
+#   - android: ubuntu-latest (KVM) + 官方 Android Emulator + Maestro / adb 截图
+#   - ios:     macos-latest + iOS Simulator + Maestro / simctl 截图
+#   - windows: windows-latest + Electron 目录包 + Playwright-Electron 截图
+#   - macos:   macos-latest + Electron .app 目录包 + Playwright-Electron 截图
+#   - web:     ubuntu-latest + Server/Web 联调 + Playwright Chromium 截图
+# 安全纪律：
+#   - PAT_TEST 仅经 env 注入，绝不拼入 shell 命令或打印；
+#   - 上传 Artifact 前强制对全部文本日志脱敏，避免公开仓库泄露测试密钥。
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to test (defaults to the selected branch)
+        required: false
+        default: ''
+        type: string
+      target:
+        description: Client platform to verify
+        required: true
+        type: choice
+        options:
+          - android
+          - ios
+          - windows
+          - macos
+          - web
+      maestro_flow_b64:
+        description: Optional Base64-encoded Maestro YAML flow (android/ios) using ${PAT_TEST} and takeScreenshot
+        required: false
+        default: ''
+        type: string
+      playwright_script_b64:
+        description: Optional Base64-encoded Node ESM Playwright script (web/windows/macos) using process.env.PAT_TEST and E2E_SCREENSHOT_DIR
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-clients-${{ inputs.target }}-${{ inputs.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: E2E Android Emulator & Screenshots
+    if: inputs.target == 'android'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+      - name: Install Android SDK packages
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+      - name: Install mobile dependencies & prebuild Android
+        run: |
+          set -euo pipefail
+          npm --prefix mobile ci
+          npm --prefix mobile run prebuild:android -- --no-install
+      - name: Build standalone APK (embedded Hermes JS bundle, debug keystore)
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease --no-daemon --console=plain
+          test -f app/build/outputs/apk/release/app-release.apk
+      - name: Install Maestro CLI
+        run: |
+          set -euo pipefail
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Prepare E2E output dir & optional Maestro flow
+        env:
+          MAESTRO_FLOW_B64: ${{ inputs.maestro_flow_b64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p e2e-output/screenshots e2e-output/logs
+          if [ -n "$MAESTRO_FLOW_B64" ]; then
+            printf '%s' "$MAESTRO_FLOW_B64" | base64 -d > e2e-output/flow.yaml
+            echo "HAS_FLOW=true" >> "$GITHUB_ENV"
+          else
+            echo "HAS_FLOW=false" >> "$GITHUB_ENV"
+          fi
+      - name: Boot Android Emulator, install APK, run feature flow & capture screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+          E2E_SCREENSHOT_DIR: ${{ github.workspace }}/e2e-output/screenshots
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            export PATH="$HOME/.maestro/bin:$PATH"
+            APK="mobile/android/app/build/outputs/apk/release/app-release.apk"
+            adb wait-for-device
+            adb logcat -c || true
+            adb install -r "$APK"
+
+            if [ "${HAS_FLOW:-false}" = "true" ]; then
+              echo "Running custom Maestro feature flow..."
+              (
+                cd "$E2E_SCREENSHOT_DIR"
+                maestro test --no-ansi -e "PAT_TEST=${PAT_TEST:-}" "${GITHUB_WORKSPACE}/e2e-output/flow.yaml"
+              ) 2>&1 | tee e2e-output/logs/maestro.log
+            else
+              echo "Running baseline Android launch smoke..."
+              adb shell monkey -p com.qoderbot.mobile -c android.intent.category.LAUNCHER 1
+              sleep 10
+              adb shell pidof com.qoderbot.mobile >/dev/null
+            fi
+
+            adb exec-out screencap -p > "$E2E_SCREENSHOT_DIR/android-final.png"
+            adb logcat -d > e2e-output/logs/logcat.txt || true
+            if grep -E "FATAL EXCEPTION|AndroidRuntime:.*com\.qoderbot\.mobile" e2e-output/logs/logcat.txt; then
+              echo "::error::Fatal Android crash detected in logcat"
+              exit 1
+            fi
+      - name: Sanitize logs before upload
+        if: always()
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const secret = process.env.PAT_TEST || "";
+            if (!secret) process.exit(0);
+            function walk(dir) {
+              if (!fs.existsSync(dir)) return;
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) walk(full);
+                else if (/\.(log|txt|json|yaml|yml|xml)$/i.test(ent.name)) {
+                  const raw = fs.readFileSync(full, "utf8");
+                  if (raw.includes(secret)) {
+                    fs.writeFileSync(full, raw.split(secret).join("***REDACTED***"), "utf8");
+                  }
+                }
+              }
+            }
+            walk("e2e-output");
+          '
+      - name: Upload Android E2E screenshots & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-android-screenshots
+          path: e2e-output/
+          retention-days: 14
+          if-no-files-found: warn
+
+  ios:
+    name: E2E iOS Simulator & Screenshots
+    if: inputs.target == 'ios'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install mobile dependencies & prebuild iOS
+        run: |
+          set -euo pipefail
+          npm --prefix mobile ci
+          CI=1 npm --prefix mobile run prebuild:ios
+          if [ ! -d mobile/ios/Pods ]; then
+            pod install --project-directory=mobile/ios
+          fi
+          printf 'unset SKIP_BUNDLING\n' > mobile/ios/.xcode.env.updates
+      - name: Build unsigned iOS simulator .app (embedded Hermes JS bundle)
+        id: build
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(find mobile/ios -maxdepth 1 -name '*.xcworkspace' | head -1)
+          test -n "$WORKSPACE"
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath mobile/build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            FORCE_BUNDLING=1 \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            build
+          APP=$(find mobile/build/ios/Build/Products -maxdepth 2 -name '*.app' | head -1)
+          test -n "$APP"
+          echo "app=$APP" >> "$GITHUB_OUTPUT"
+      - name: Install Maestro CLI
+        if: inputs.maestro_flow_b64 != ''
+        run: |
+          set -euo pipefail
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Boot iOS Simulator, install .app, run flow & capture screenshots
+        env:
+          APP: ${{ steps.build.outputs.app }}
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+          MAESTRO_FLOW_B64: ${{ inputs.maestro_flow_b64 }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.maestro/bin:$PATH"
+          mkdir -p e2e-output/screenshots e2e-output/logs
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c '
+            import json, sys
+            data = json.load(sys.stdin)
+            for runtime, devices in data["devices"].items():
+                if "iOS" not in runtime:
+                    continue
+                for d in devices:
+                    if d.get("isAvailable") and "iPhone" in d["name"]:
+                        print(d["udid"]); sys.exit(0)
+            sys.exit(1)
+          ')
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" "$APP"
+
+          if [ -n "$MAESTRO_FLOW_B64" ]; then
+            printf '%s' "$MAESTRO_FLOW_B64" | base64 -d > e2e-output/flow.yaml
+            (
+              cd e2e-output/screenshots
+              maestro test --no-ansi --udid "$DEVICE" -e "PAT_TEST=${PAT_TEST:-}" "${GITHUB_WORKSPACE}/e2e-output/flow.yaml"
+            ) 2>&1 | tee e2e-output/logs/maestro.log
+          else
+            xcrun simctl launch "$DEVICE" com.qoderbot.mobile
+            sleep 12
+            xcrun simctl spawn "$DEVICE" launchctl list | grep -q 'com.qoderbot.mobile'
+          fi
+
+          xcrun simctl io "$DEVICE" screenshot e2e-output/screenshots/ios-final.png
+          xcrun simctl shutdown "$DEVICE" || true
+      - name: Sanitize logs before upload
+        if: always()
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const secret = process.env.PAT_TEST || "";
+            if (!secret) process.exit(0);
+            function walk(dir) {
+              if (!fs.existsSync(dir)) return;
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) walk(full);
+                else if (/\.(log|txt|json|yaml|yml|xml)$/i.test(ent.name)) {
+                  const raw = fs.readFileSync(full, "utf8");
+                  if (raw.includes(secret)) {
+                    fs.writeFileSync(full, raw.split(secret).join("***REDACTED***"), "utf8");
+                  }
+                }
+              }
+            }
+            walk("e2e-output");
+          '
+      - name: Upload iOS E2E screenshots & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-ios-screenshots
+          path: e2e-output/
+          retention-days: 14
+          if-no-files-found: warn
+
+  windows:
+    name: E2E Windows Electron & Screenshots
+    if: inputs.target == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - name: Install dependencies & pack Windows unpacked app
+        shell: pwsh
+        run: |
+          npm --prefix web ci
+          npm --prefix desktop ci
+          npm --prefix desktop run pack
+      - name: Run baseline Windows startup smoke & optional custom Playwright-Electron script
+        shell: pwsh
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+          PLAYWRIGHT_SCRIPT_B64: ${{ inputs.playwright_script_b64 }}
+        run: |
+          New-Item -ItemType Directory -Force -Path e2e-output\screenshots, e2e-output\logs | Out-Null
+          $env:E2E_SCREENSHOT_DIR = (Resolve-Path e2e-output\screenshots).Path
+          $env:E2E_ELECTRON_EXE = (Resolve-Path desktop\dist-pack\win-unpacked\QoderBot.exe).Path
+
+          npm --prefix desktop run test:startup
+          if (Test-Path desktop\build\windows-startup.png) {
+            Copy-Item desktop\build\windows-startup.png e2e-output\screenshots\windows-startup.png -Force
+          }
+
+          if ($env:PLAYWRIGHT_SCRIPT_B64) {
+            $bytes = [Convert]::FromBase64String($env:PLAYWRIGHT_SCRIPT_B64)
+            [IO.File]::WriteAllBytes((Join-Path (Resolve-Path e2e-output).Path "feature.mjs"), $bytes)
+            node e2e-output\feature.mjs 2>&1 | Tee-Object -FilePath e2e-output\logs\windows-e2e.log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Sanitize logs before upload
+        if: always()
+        shell: pwsh
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const secret = process.env.PAT_TEST || "";
+            if (!secret) process.exit(0);
+            function walk(dir) {
+              if (!fs.existsSync(dir)) return;
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) walk(full);
+                else if (/\.(log|txt|json|mjs|js)$/i.test(ent.name)) {
+                  const raw = fs.readFileSync(full, "utf8");
+                  if (raw.includes(secret)) {
+                    fs.writeFileSync(full, raw.split(secret).join("***REDACTED***"), "utf8");
+                  }
+                }
+              }
+            }
+            walk("e2e-output");
+          '
+      - name: Upload Windows E2E screenshots & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-windows-screenshots
+          path: e2e-output/
+          retention-days: 14
+          if-no-files-found: warn
+
+  macos:
+    name: E2E macOS Electron & Screenshots
+    if: inputs.target == 'macos'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - name: Install dependencies & pack macOS unpacked .app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -euo pipefail
+          npm --prefix web ci
+          npm --prefix desktop ci
+          npm --prefix desktop run build
+          npx --prefix desktop electron-builder --mac dir --publish never
+      - name: Run macOS Electron smoke & optional custom Playwright-Electron script
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+          PLAYWRIGHT_SCRIPT_B64: ${{ inputs.playwright_script_b64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p e2e-output/screenshots e2e-output/logs
+          export E2E_SCREENSHOT_DIR="${GITHUB_WORKSPACE}/e2e-output/screenshots"
+          EXE=$(find desktop/dist-pack -type f -path '*.app/Contents/MacOS/QoderBot' | head -1)
+          test -n "$EXE"
+          APP_BUNDLE=$(dirname "$(dirname "$(dirname "$EXE")")")
+          xattr -cr "$APP_BUNDLE" 2>/dev/null || true
+          export E2E_ELECTRON_EXE="${GITHUB_WORKSPACE}/${EXE}"
+
+          if [ -n "$PLAYWRIGHT_SCRIPT_B64" ]; then
+            printf '%s' "$PLAYWRIGHT_SCRIPT_B64" | base64 -d > e2e-output/feature.mjs
+            node e2e-output/feature.mjs 2>&1 | tee e2e-output/logs/macos-e2e.log
+          else
+            node --input-type=module -e '
+              import { mkdtemp, rm } from "node:fs/promises";
+              import { tmpdir } from "node:os";
+              import { join } from "node:path";
+              import { _electron } from "./web/node_modules/playwright-core/index.mjs";
+
+              const dataDir = await mkdtemp(join(tmpdir(), "qoderbot-macos-e2e-"));
+              const env = { ...process.env, QODERBOT_DATA_DIR: dataDir };
+              delete env.ELECTRON_RUN_AS_NODE;
+              let app;
+              try {
+                app = await _electron.launch({
+                  executablePath: process.env.E2E_ELECTRON_EXE,
+                  env,
+                  timeout: 30000,
+                });
+                const page = await app.firstWindow();
+                await page.waitForLoadState("domcontentloaded");
+                await page.getByLabel("Qoder PAT").waitFor({ timeout: 15000 });
+                await page.screenshot({ path: join(process.env.E2E_SCREENSHOT_DIR, "macos-startup.png") });
+              } finally {
+                await app?.close();
+                await rm(dataDir, { recursive: true, force: true });
+              }
+            ' 2>&1 | tee e2e-output/logs/macos-e2e.log
+          fi
+      - name: Sanitize logs before upload
+        if: always()
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const secret = process.env.PAT_TEST || "";
+            if (!secret) process.exit(0);
+            function walk(dir) {
+              if (!fs.existsSync(dir)) return;
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) walk(full);
+                else if (/\.(log|txt|json|mjs|js)$/i.test(ent.name)) {
+                  const raw = fs.readFileSync(full, "utf8");
+                  if (raw.includes(secret)) {
+                    fs.writeFileSync(full, raw.split(secret).join("***REDACTED***"), "utf8");
+                  }
+                }
+              }
+            }
+            walk("e2e-output");
+          '
+      - name: Upload macOS E2E screenshots & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-macos-screenshots
+          path: e2e-output/
+          retention-days: 14
+          if-no-files-found: warn
+
+  web:
+    name: E2E Web Browser & Screenshots
+    if: inputs.target == 'web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+      - name: Install server, web & Chromium
+        run: |
+          set -euo pipefail
+          npm --prefix server ci
+          npm --prefix web ci
+          npx --prefix web playwright install chromium
+      - name: Start server + web and run Playwright feature screenshots
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+          PLAYWRIGHT_SCRIPT_B64: ${{ inputs.playwright_script_b64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p e2e-output/screenshots e2e-output/logs
+          export E2E_SCREENSHOT_DIR="${GITHUB_WORKSPACE}/e2e-output/screenshots"
+          export E2E_WEB_URL="http://127.0.0.1:5173"
+
+          npm --prefix server start > e2e-output/logs/server.log 2>&1 &
+          SERVER_PID=$!
+          npm --prefix web run dev -- --port 5173 > e2e-output/logs/web.log 2>&1 &
+          WEB_PID=$!
+          trap 'kill $SERVER_PID $WEB_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:5173 >/dev/null 2>&1 && curl -sf http://127.0.0.1:4000/api/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          if [ -n "$PLAYWRIGHT_SCRIPT_B64" ]; then
+            printf '%s' "$PLAYWRIGHT_SCRIPT_B64" | base64 -d > e2e-output/feature.mjs
+            node e2e-output/feature.mjs 2>&1 | tee e2e-output/logs/web-e2e.log
+          else
+            node --input-type=module -e '
+              import { chromium } from "./web/node_modules/playwright/index.mjs";
+              const browser = await chromium.launch();
+              const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+              await page.goto(process.env.E2E_WEB_URL, { waitUntil: "networkidle" });
+              await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/web-initial.png`, fullPage: true });
+              await browser.close();
+            '
+          fi
+      - name: Sanitize logs before upload
+        if: always()
+        env:
+          PAT_TEST: ${{ secrets.PAT_TEST }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const secret = process.env.PAT_TEST || "";
+            if (!secret) process.exit(0);
+            function walk(dir) {
+              if (!fs.existsSync(dir)) return;
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) walk(full);
+                else if (/\.(log|txt|json|mjs|js)$/i.test(ent.name)) {
+                  const raw = fs.readFileSync(full, "utf8");
+                  if (raw.includes(secret)) {
+                    fs.writeFileSync(full, raw.split(secret).join("***REDACTED***"), "utf8");
+                  }
+                }
+              }
+            }
+            walk("e2e-output");
+          '
+      - name: Upload Web E2E screenshots & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-web-screenshots
+          path: e2e-output/
+          retention-days: 14
+          if-no-files-found: warn
