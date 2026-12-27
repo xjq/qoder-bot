@@ -24,7 +24,7 @@
 | 群聊（C161） | [group-chat.js](../web/src/group-chat.js)、[CreateGroupDialog.jsx](../web/src/components/CreateGroupDialog.jsx)、[GroupMembersDialog.jsx](../web/src/components/GroupMembersDialog.jsx)、[useGroupMembers.js](../web/src/useGroupMembers.js) | 只消费契约 v17 群聊端点与 `speaker`/`mentions`；输入辅助与名录呈现，不复制共享核心名录权威、归属解析或接力排序 |
 | 会话与聊天 | [SessionStart.jsx](../web/src/components/SessionStart.jsx)、[MessageList.jsx](../web/src/components/MessageList.jsx)、[Composer.jsx](../web/src/components/Composer.jsx) | 会话入口、消息排版/滚动、键盘与按钮事件适配 |
 | 头像与提示词适配 | [avatar.js](../web/src/avatar.js)、[BotAvatar.jsx](../web/src/components/BotAvatar.jsx)、[AvatarPicker.jsx](../web/src/components/AvatarPicker.jsx)、[bot-prompt.js](../web/src/bot-prompt.js) | 归一化/受控 SVG、选择器与创建正文生成入口 |
-| 主题与外观 | [theme](../web/src/theme/)、[AppearanceSection.jsx](../web/src/components/AppearanceSection.jsx) | 纯函数解析设计 Token 并写入 `--qb-*` 变量；偏好只存本浏览器，不进入凭据、缓存或接口 |
+| 主题与外观 | [theme](../web/src/theme/)、[SettingsMenu.jsx](../web/src/components/SettingsMenu.jsx)、[AppearanceSection.jsx](../web/src/components/AppearanceSection.jsx) | 纯函数解析设计 Token 并写入 `--qb-*` 变量；偏好只存本浏览器，不进入凭据、缓存或接口。连接后由侧栏底部的设置菜单（二级菜单）切换外观与动态效果，未连接时在连接弹窗的「外观」分区切换 |
 | 主题表现层 | [WorkspaceFluid.jsx](../web/src/components/WorkspaceFluid.jsx)、[WorkspaceMascot.jsx](../web/src/components/WorkspaceMascot.jsx) | 流体背景与眨眼形象只读取 CSS 变量与主题状态，不读取聊天状态 |
 | 视觉数据与页面组合 | [dsbot-ui](../web/src/dsbot-ui/)、[styles.css](../web/src/styles.css) | 冻结源的视觉值、DOM 与状态样式，业务状态由本项目控制 |
 | 独立模拟运行 | [fixtures.js](../web/src/mocks/fixtures.js)、[handlers.js](../web/src/mocks/handlers.js)、[scenarios.js](../web/src/mocks/scenarios.js)、[browser.js](../web/src/mocks/browser.js) | 合成身份/场景、内存 Map 与 MSW worker 生命周期 |

@@ -102,20 +102,23 @@ describe('工作区眨眼形象', () => {
 });
 
 describe('设置中的外观分区', () => {
-  it('已连接时弹窗标题为「设置」；未连接时保留强制连接标题且同样可调整外观，且不提供多主色切换', () => {
+  it('已连接的「更新 PAT」小窗只含 PAT 表单；未连接时保留强制连接标题且同样可调整外观，且不提供多主色切换', () => {
     const { rerender } = render(<ConfigDialog configured onSubmit={vi.fn()} onDisconnect={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.getByRole('dialog', { name: '设置' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '外观' })).toBeInTheDocument();
+    const compact = screen.getByRole('dialog', { name: '更新 PAT' });
+    expect(within(compact).getByLabelText('Qoder PAT')).toBeInTheDocument();
+    expect(within(compact).queryByRole('heading', { name: '外观' })).not.toBeInTheDocument();
+    expect(within(compact).queryByRole('button', { name: '断开连接' })).not.toBeInTheDocument();
+    rerender(<ConfigDialog configured={false} onSubmit={vi.fn()} onDisconnect={vi.fn()} onRetry={vi.fn()} />);
+    const forced = screen.getByRole('dialog', { name: '连接 Qoder Cloud Agents' });
+    expect(within(forced).getByRole('button', { name: '清除已保存的 PAT' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '深色' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: '主题主色' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: '自定义颜色' })).not.toBeInTheDocument();
-    rerender(<ConfigDialog configured={false} onSubmit={vi.fn()} onRetry={vi.fn()} />);
-    expect(screen.getByRole('dialog', { name: '连接 Qoder Cloud Agents' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: '深色' })).toBeInTheDocument();
   });
 
-  it('外观模式与动效开关即时生效并写入本浏览器存储，弹窗保持打开', async () => {
+  it('未连接时外观模式与动效开关即时生效并写入本浏览器存储，弹窗保持打开', async () => {
     const user = userEvent.setup();
-    render(<ConfigDialog configured onSubmit={vi.fn()} onDisconnect={vi.fn()} onClose={vi.fn()} />);
+    render(<ConfigDialog configured={false} onSubmit={vi.fn()} />);
     expect(root().dataset.qbTheme).toBe('light');
     expect(root().style.getPropertyValue('--qb-color-surface-workspace')).toBe('#FFFFFF');
     await user.click(screen.getByRole('radio', { name: '深色' }));
@@ -127,7 +130,7 @@ describe('设置中的外观分区', () => {
     expect(root().dataset.qbTheme).toBe('light');
     await user.click(within(screen.getByRole('group', { name: '动态效果' })).getByRole('radio', { name: '关闭动效' }));
     expect(root().dataset.qbMotion).toBe('off');
-    expect(screen.getByRole('dialog', { name: '设置' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '连接 Qoder Cloud Agents' })).toBeInTheDocument();
   });
 
   it('存储被拒绝时如实提示本次选择仅在当前页面有效', async () => {

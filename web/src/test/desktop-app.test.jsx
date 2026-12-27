@@ -94,8 +94,12 @@ it('真实界面通过preload和受限IPC完成配置、历史、两轮聊天与
       await waitFor(() => expect(composer).not.toBeDisabled());
     }
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
     expect(screen.getByLabelText('Qoder PAT')).toHaveValue('');
-    await userEvent.click(screen.getByRole('button', { name: '断开连接' }));
+    await userEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    expect(screen.getByRole('menuitem', { name: '检查更新' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('menuitem', { name: '断开连接' }));
     expect(await screen.findByLabelText('Qoder PAT')).toHaveValue('');
     expect(screen.queryByText('桌面回复：第一轮')).toBeNull();
     expect(forbiddenFetch).not.toHaveBeenCalled();
