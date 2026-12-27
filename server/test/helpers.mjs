@@ -323,12 +323,20 @@ export function mockCloud() {
       const suffix = sessionMatch[2] ?? '';
       if (method === 'GET' && !suffix) return json(session);
       if (method === 'POST' && !suffix) {
-        if (session.archived_at || Object.keys(body).some(key => key !== 'metadata')
-          || Object.values(body.metadata ?? {}).some(value => value !== null && (typeof value !== 'string' || [...value].length > 512))) return error(400);
-        for (const [key, value] of Object.entries(body.metadata ?? {})) {
-          if (value === null) delete session.metadata[key]; else session.metadata[key] = value;
+        if (session.archived_at || Object.keys(body).some(key => !['metadata', 'agent'].includes(key))) return error(400);
+        if (Object.hasOwn(body, 'agent')) {
+          if (headers.get('x-qoder-beta') !== 'session-agent-patch-2026-07-21'
+            || !body.agent || typeof body.agent !== 'object' || Array.isArray(body.agent)
+            || !Object.hasOwn(body.agent, 'model')) return error(400);
+          session.agent = { ...session.agent, model: body.agent.model };
         }
-        emit(id, { id: `evt_updated_${++state.metadataSequence}`, type: 'session.updated', metadata: session.metadata });
+        if (Object.hasOwn(body, 'metadata')) {
+          if (Object.values(body.metadata ?? {}).some(value => value !== null && (typeof value !== 'string' || [...value].length > 512))) return error(400);
+          for (const [key, value] of Object.entries(body.metadata ?? {})) {
+            if (value === null) delete session.metadata[key]; else session.metadata[key] = value;
+          }
+          emit(id, { id: `evt_updated_${++state.metadataSequence}`, type: 'session.updated', metadata: session.metadata });
+        }
         return json(session);
       }
       if (suffix === '/cancel' && method === 'POST') {

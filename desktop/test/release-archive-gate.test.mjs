@@ -3,7 +3,22 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { checkReleaseArchive } from '../../scripts/check-release-archive.mjs';
+import { checkReleaseArchive, collectMergedPrNumbers } from '../../scripts/check-release-archive.mjs';
+
+test('collectMergedPrNumbers: 同时收集合并提交与单提交合入的 PR，排除归档分支并去重', () => {
+  const numbers = collectMergedPrNumbers([
+    'feat(web): 新增顶部 Bot 属性入口 (#124)',
+    'Merge pull request #110 from xjq/ui/issue108-refactor-clients-ui',
+    'docs(archive): 单提交合入的归档 PR 无法从标题判断，先收集 (#126)',
+    'Merge pull request #103 from xjq/docs/archive-c001',
+    'Merge pull request #104 from xjq/chore/archive-v015',
+    'feat(web): 重复出现的 PR (#124)',
+    "Merge branch 'master' of github.com:xjq/qoder-bot",
+    'chore: 直接提交到 master',
+    'feat: 变基合入保留原提交标题',
+  ]);
+  assert.deepEqual(numbers, [124, 110, 126]);
+});
 
 async function withTempRepo(fn) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'qoderbot-archive-gate-'));

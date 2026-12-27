@@ -40,6 +40,8 @@ class MockFault extends Error {
 }
 function reject(code) { throw new MockFault(code); }
 const opaque = (prefix) => `${prefix}_${crypto.randomUUID()}`;
+const contextWindows = entry => (Array.isArray(entry.available_context_windows) ? entry.available_context_windows : [])
+  .filter(window => Number.isSafeInteger(window) && window > 0);
 let stores;
 let config;
 let candidateGeneration = 0;
@@ -537,9 +539,7 @@ export const handlers = [
     const items = bots.slice(start, start + 2);
     return reply({ items, nextPage, cache: cache(store), previews: botPreviews(store, items) }, 200, revision);
   }),
-  // Issue #120/v20: read-only model catalog for the creation dialog. Same whitelist as the
-  // shared core: enabled entries with a usable tier, first entry per id, upstream order,
-  // 1M tier when offered (else the largest tier), nothing else from the cloud entry.
+  // Shared model catalog for creation and properties, with separate context tiers.
   route('get', '/api/models', ({ url, store, revision }) => {
     if ([...url.searchParams.keys()].length > 0) reject('INVALID_INPUT');
     if (getScenario() === 'models-unavailable') reject('CLOUD_ERROR');
@@ -547,10 +547,11 @@ export const handlers = [
     for (const entry of store.models) {
       if (!entry || typeof entry.id !== 'string' || !entry.id || entry.is_enabled === false) continue;
       if (items.some(item => item.id === entry.id)) continue;
-      const windows = (Array.isArray(entry.available_context_windows) ? entry.available_context_windows : [])
-        .filter(window => Number.isSafeInteger(window) && window > 0);
+      const windows = contextWindows(entry);
       if (!windows.length) continue;
-      items.push({ id: entry.id, displayName: entry.display_name?.trim() || entry.id, contextWindow: windows.includes(1000000) ? 1000000 : Math.max(...windows) });
+      const maxContextWindow = Math.max(...windows);
+      items.push({ id: entry.id, displayName: entry.display_name?.trim() || entry.id,
+        contextWindow: windows.includes(1000000) ? 1000000 : maxContextWindow, maxContextWindow });
     }
     if (getScenario() === 'models-empty') return reply({ items: [], defaultModelId: null }, 200, revision);
     const defaultModelId = items.find(item => item.displayName.replace(/[^a-z0-9]/gi, '').toLowerCase() === 'qwen4max')?.id ?? null;
@@ -571,8 +572,12 @@ export const handlers = [
     if (getScenario() === 'context-window-unsupported') reject('CONTEXT_WINDOW_UNSUPPORTED');
     // A given model must be a currently selectable catalog entry: unknown or disabled ids are
     // never mapped to another model. An omitted model keeps the fixed default.
-    if (body.modelId !== undefined && !store.models.some(entry => entry.id === body.modelId && entry.is_enabled !== false
-      && (entry.available_context_windows ?? []).some(window => Number.isSafeInteger(window) && window > 0))) reject('MODEL_UNAVAILABLE');
+    const modelId = body.modelId ?? store.models.find(entry => entry.display_name === 'Qwen4-Max')?.id;
+    const matches = store.models.filter(entry => entry.id === modelId && entry.is_enabled !== false);
+    if (!matches.length) reject('MODEL_UNAVAILABLE');
+    const windows = matches.map(entry => contextWindows(entry)).find(tiers => tiers.length) ?? [];
+    if (!windows.length || (body.modelId === undefined && !windows.includes(1000000))) reject('CONTEXT_WINDOW_UNSUPPORTED');
+    const contextWindow = windows.includes(1000000) ? 1000000 : Math.max(...windows);
     const existing = store.operations.get(body.operationId);
     if (existing) {
       if (existing.input !== JSON.stringify(body)) reject('INVALID_INPUT');
@@ -582,6 +587,8 @@ export const handlers = [
     }
     const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: body.avatar.shape, color: body.avatar.color }, group: null, kind: 'chat', welcomeEnabled: true };
     store.bots.set(bot.id, { bot, archived: false });
+    store.botModels.set(bot.id, { id: modelId, contextWindow });
+    store.routines.set(bot.id, []);
     store.operations.set(body.operationId, { input: JSON.stringify(body), bot });
     if (getScenario() === 'create-unknown') reject('CREATE_OUTCOME_UNKNOWN');
     return reply({ bot, ...initializeBot(store, bot.id) }, 201, revision, true);
@@ -838,5 +845,101 @@ export const handlers = [
   parameterRoute('get', '/api/vaults/[^/?]+/entries', ({ id, store, revision }) => {
     if (!store.vaults.some(vault => vault.id === id)) reject('VAULT_UNAVAILABLE');
     return reply({ authEntries: (store.vaultEntries.get(id) ?? []).map(entry => ({ ...entry })), nextPage: null }, 200, revision);
+  }),
+  parameterRoute('get', '/api/bots/[^/?]+/model', ({ id, store, revision }) => {
+    const record = findBot(store, id, true);
+    if (isGroup(record)) reject('INVALID_INPUT');
+    return reply({ model: store.botModels.get(id) ?? null }, 200, revision);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/model', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['modelId']);
+    requireCurrent(revision);
+    const { modelId } = body;
+    if (typeof modelId !== 'string' || !modelId || modelId.length > 256 || !modelId.isWellFormed()
+      || modelId.trim() !== modelId || /\p{Cc}/u.test(modelId)) reject('INVALID_INPUT');
+    const record = findBot(store, id, true);
+    if (isGroup(record)) reject('INVALID_INPUT');
+    if (getScenario() === 'model-update-conflict') reject('BOT_UPDATE_CONFLICT');
+    const matches = store.models.filter(entry => entry.id === modelId && entry.is_enabled !== false);
+    if (!matches.length || getScenario() === 'model-unavailable') reject('MODEL_UNAVAILABLE');
+    const windows = matches.map(entry => contextWindows(entry)).find(tiers => tiers.length) ?? [];
+    if (!windows.length) reject('CONTEXT_WINDOW_UNSUPPORTED');
+    const target = { id: modelId, contextWindow: Math.max(...windows) };
+    const current = store.botModels.get(id) ?? null;
+    const noWrite = JSON.stringify(current) === JSON.stringify(target);
+    const baseVersion = record.version ?? 1;
+    record.modelObservation = { modelId, target, baseVersion, noWrite };
+    if (!noWrite) {
+      record.version = baseVersion + 1;
+      store.botModels.set(id, target);
+    }
+    if (getScenario() === 'model-update-unknown') reject('UPDATE_OUTCOME_UNKNOWN');
+    const live = oldestAvailable(store, id)[0] || null;
+    const sessionSync = !live
+      ? { status: 'no_session', sessionId: null }
+      : getScenario() === 'model-session-sync-failed'
+        ? { status: 'failed', sessionId: live.id }
+        : { status: 'updated', sessionId: live.id };
+    return reply({ model: target, sessionSync }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/model/check', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['modelId']);
+    requireCurrent(revision);
+    const { modelId } = body;
+    if (typeof modelId !== 'string' || !modelId || modelId.length > 256 || !modelId.isWellFormed()
+      || modelId.trim() !== modelId || /\p{Cc}/u.test(modelId)) reject('INVALID_INPUT');
+    const record = findBot(store, id);
+    if (isGroup(record)) reject('INVALID_INPUT');
+    const archived = isArchived(record);
+    const model = store.botModels.get(id) ?? null;
+    const obs = record.modelObservation;
+    const confirmed = !archived && obs?.modelId === modelId
+      && JSON.stringify(model) === JSON.stringify(obs.target)
+      && (obs.noWrite || (record.version ?? 1) > obs.baseVersion);
+    return reply({ model, archived, confirmed }, 200, revision);
+  }),
+  parameterRoute('get', '/api/bots/[^/?]+/routines', ({ id, store, revision }) => {
+    findBot(store, id, true);
+    const items = (store.routines.get(id) ?? []).map(item => ({ ...item, upcomingRunsAt: [...item.upcomingRunsAt] }));
+    return reply({ items, nextPage: null, cache: cache(store) }, 200, revision);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/routines/[^/?]+/pause', async ({ request, url, id, store, revision }) => {
+    await jsonBody(request, []);
+    requireCurrent(revision);
+    findBot(store, id, true);
+    const routineId = decodeURIComponent(url.pathname.split('/')[5]);
+    const list = store.routines.get(id) ?? [];
+    const target = list.find(item => item.id === routineId);
+    if (!target) reject('ROUTINE_NOT_FOUND');
+    target.enabled = false;
+    target.upcomingRunsAt = [];
+    target.updatedAt = new Date().toISOString();
+    if (getScenario() === 'routine-toggle-unknown') reject('UPDATE_OUTCOME_UNKNOWN');
+    return reply({ routine: { ...target, upcomingRunsAt: [...target.upcomingRunsAt] } }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/routines/[^/?]+/resume', async ({ request, url, id, store, revision }) => {
+    await jsonBody(request, []);
+    requireCurrent(revision);
+    findBot(store, id, true);
+    const routineId = decodeURIComponent(url.pathname.split('/')[5]);
+    const list = store.routines.get(id) ?? [];
+    const target = list.find(item => item.id === routineId);
+    if (!target) reject('ROUTINE_NOT_FOUND');
+    target.enabled = true;
+    target.upcomingRunsAt = ['2026-01-03T01:00:00.000Z'];
+    target.updatedAt = new Date().toISOString();
+    if (getScenario() === 'routine-toggle-unknown') reject('UPDATE_OUTCOME_UNKNOWN');
+    return reply({ routine: { ...target, upcomingRunsAt: [...target.upcomingRunsAt] } }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/routines/[^/?]+/check', async ({ request, url, id, store, revision }) => {
+    const body = await jsonBody(request, ['operation', 'content', 'cron', 'timezone', 'baselineUpdatedAt']);
+    requireCurrent(revision);
+    findBot(store, id, true);
+    const routineId = decodeURIComponent(url.pathname.split('/')[5]);
+    const list = store.routines.get(id) ?? [];
+    const target = list.find(item => item.id === routineId);
+    if (!target) return reply({ status: 'unknown', routine: null }, 200, revision);
+    const confirmed = (body.operation === 'pause' && !target.enabled) || (body.operation === 'resume' && target.enabled);
+    return reply({ status: confirmed ? 'confirmed' : 'unknown', routine: { ...target, upcomingRunsAt: [...target.upcomingRunsAt] } }, 200, revision);
   }),
 ];

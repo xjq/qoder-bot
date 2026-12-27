@@ -129,7 +129,7 @@ assert.deepEqual(normalizeAgent(cloudAgent), {
 
 ### 3.6 既有 Bot 改模（Issue #114）
 
-功能范围与安全边界只见[默认模型](./features/2026-11-29-default-model.md)。改模是内部共享核心能力，不挂载 HTTP 路由、不进入 `runtime.mjs` 操作表，UI 没有模型入口；唯一调用方是 [scripts/migrate-bot-model.mjs](../scripts/migrate-bot-model.mjs)。
+[默认模型](./features/2026-11-29-default-model.md)的批量迁移仅由 [scripts/migrate-bot-model.mjs](../scripts/migrate-bot-model.mjs) 调用，不挂载 HTTP 路由。Web 属性面板走独立的单聊模型切换流程（见[接口契约 v21](./api-contract.md)），两者共用 Agent 部分更新接口与元数据互斥守卫；仅 Web 切换会尝试热更新既有 Session。
 
 - `qca-client.mjs` 的 `updateAgentModel(id, model, version)` 只发送 `{model:{id,context_window},version}`（id 为 `validateDefaultModel` 解析出的目录真实 id），不携带其它 Agent 字段，不重发群聊 Bot 的 `multiagent` 名录（名录含已归档成员时上游按 C001 取证返回 404）。不发 `Idempotency-Key`、无隐式重试；错误映射沿用 `updateAgent`：401→`PAT_INVALID`、403→`CLOUD_FORBIDDEN`、404→`BOT_NOT_FOUND`、400→`INVALID_INPUT`、409→`BOT_UPDATE_CONFLICT`、429→`CLOUD_RATE_LIMIT`，5xx 与提交后的网络故障为 `UPDATE_OUTCOME_UNKNOWN`，不读取错误正文。
 - `updateBotModel(context, id, {model, dryRun})`：未传入已校验的 `model` 时先以当前 PAT 目录执行 `validateDefaultModel`（目录不满足即失败，Agent 写次数为 0）；使用与重命名、分组、Skill、记忆、Vault 相同的 `metadataMutation` 守卫，不占用 `withBotMutation`，不阻断会话创建、发送与 SSE。精确读取 Agent 后，`model` 已达标则零云写返回 `skipped`，`dryRun` 时零云写返回 `planned`。写入后须同时满足：`id` 一致、未归档、`version` 严格递增、`model` 等于目标，且 `name`、`description`、`system`、`tools`、`skills`、`metadata`（与键顺序无关）、群成员集合及既有投影字段均与写入前一致；不满足按 `UPDATE_OUTCOME_UNKNOWN` 处理，只做一次只读 `getAgent` 核对，不重放 POST。409 等明确错误直接上抛。

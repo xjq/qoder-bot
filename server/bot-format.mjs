@@ -354,11 +354,18 @@ export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL)
 // The tier sent upstream for a user-selected model: the 1M tier when the entry offers it (the
 // same tier as the default model), otherwise the largest tier it offers. `max_input_tokens` is
 // never consulted. Entries without a positive safe-integer tier are not selectable.
-function selectModelContextWindow(entry) {
-  const windows = Array.isArray(entry.available_context_windows)
-    ? entry.available_context_windows.filter(window => Number.isSafeInteger(window) && window > 0) : [];
-  if (!windows.length) return null;
-  return windows.includes(DEFAULT_AGENT_MODEL.context_window) ? DEFAULT_AGENT_MODEL.context_window : Math.max(...windows);
+function maxContextWindowOf(entry) {
+  const windows = Array.isArray(entry.available_context_windows) ? entry.available_context_windows : [];
+  let max = null;
+  for (const window of windows) {
+    if (Number.isSafeInteger(window) && window > (max ?? 0)) max = window;
+  }
+  return max;
+}
+
+function selectModelContextWindow(entry, max = maxContextWindowOf(entry)) {
+  return max !== null && entry.available_context_windows.includes(DEFAULT_AGENT_MODEL.context_window)
+    ? DEFAULT_AGENT_MODEL.context_window : max;
 }
 
 // Issue #120: whitelist projection of the current PAT's model catalog for the creation dialog.
@@ -370,12 +377,12 @@ export function projectModelCatalog(catalog) {
   const items = [], seen = new Set();
   for (const entry of catalog.data) {
     if (!object(entry) || typeof entry.id !== 'string' || !entry.id || entry.is_enabled === false || seen.has(entry.id)) continue;
-    const contextWindow = selectModelContextWindow(entry);
-    if (contextWindow === null) continue;
+    const maxContextWindow = maxContextWindowOf(entry);
+    if (maxContextWindow === null) continue;
     seen.add(entry.id);
     items.push({ id: entry.id,
       displayName: typeof entry.display_name === 'string' && entry.display_name.trim() ? entry.display_name.trim() : entry.id,
-      contextWindow });
+      contextWindow: selectModelContextWindow(entry, maxContextWindow), maxContextWindow });
   }
   let defaultModelId = null;
   try {
@@ -400,4 +407,52 @@ export function resolveBotModel(catalog, modelId) {
     if (context_window !== null) return { id: entry.id, context_window };
   }
   throw new AppError('CONTEXT_WINDOW_UNSUPPORTED');
+}
+
+// Real QCA Agents return `model` either as an opaque string ID or as `{ id, context_window, ... }`.
+export function parseAgentModel(value) {
+  if (typeof value === 'string') {
+    const id = value.trim();
+    return id ? { id, contextWindow: null } : null;
+  }
+  if (object(value) && typeof value.id === 'string') {
+    const id = value.id.trim();
+    if (!id) return null;
+    const contextWindow = Number.isSafeInteger(value.context_window) && value.context_window > 0
+      ? value.context_window : null;
+    return { id, contextWindow };
+  }
+  return null;
+}
+
+export function validateBotModelInput(input) {
+  if (!object(input) || Object.keys(input).length !== 1 || !Object.hasOwn(input, 'modelId')) {
+    throw new AppError('INVALID_INPUT');
+  }
+  return validateModelId(input.modelId);
+}
+
+// Single-model selection automatically picks the maximum available positive safe-integer context
+// window tier; enabled entries without any valid tier fail with CONTEXT_WINDOW_UNSUPPORTED.
+export function resolveModelChoice(catalog, modelId) {
+  if (!object(catalog) || !Array.isArray(catalog.data)) throw new AppError('CLOUD_ERROR');
+  const matches = catalog.data.filter(entry => object(entry) && entry.id === modelId && entry.is_enabled !== false);
+  if (!matches.length) throw new AppError('MODEL_UNAVAILABLE');
+  for (const entry of matches) {
+    const contextWindow = maxContextWindowOf(entry);
+    if (contextWindow !== null) {
+      return {
+        cloud: { id: entry.id, context_window: contextWindow },
+        model: { id: entry.id, contextWindow },
+      };
+    }
+  }
+  throw new AppError('CONTEXT_WINDOW_UNSUPPORTED');
+}
+
+export function sameAgentModel(rawModel, target) {
+  if (!target) return false;
+  const parsed = parseAgentModel(rawModel);
+  if (!parsed || parsed.id !== target.id) return false;
+  return target.contextWindow === null || parsed.contextWindow === target.contextWindow;
 }

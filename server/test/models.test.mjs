@@ -37,13 +37,13 @@ test('the catalog projection keeps order, whitelists fields and drops disabled, 
   ], has_more: false };
   const result = projectModelCatalog(catalog);
   assert.deepEqual(result, { items: [
-    { id: ULTRA, displayName: '旗舰（Ultra）', contextWindow: 1000000 },
+    { id: ULTRA, displayName: '旗舰（Ultra）', contextWindow: 1000000, maxContextWindow: 1000000 },
     // No usable tier at all: dropped. Only 400000 is a positive safe integer: kept, max tier.
-    { id: 'mode-bad-tiers', displayName: 'Bad tiers', contextWindow: 400000 },
+    { id: 'mode-bad-tiers', displayName: 'Bad tiers', contextWindow: 400000, maxContextWindow: 400000 },
     // First usable entry per id wins; a blank display name falls back to the id.
-    { id: 'mode-dup', displayName: 'mode-dup', contextWindow: 1000000 },
-    { id: QWEN4_MAX_ID, displayName: 'Qwen4-Max', contextWindow: 1000000 },
-    { id: DEEPSEEK, displayName: 'DeepSeek-V4-Pro', contextWindow: 204000 },
+    { id: 'mode-dup', displayName: 'mode-dup', contextWindow: 1000000, maxContextWindow: 1000000 },
+    { id: QWEN4_MAX_ID, displayName: 'Qwen4-Max', contextWindow: 1000000, maxContextWindow: 1000000 },
+    { id: DEEPSEEK, displayName: 'DeepSeek-V4-Pro', contextWindow: 204000, maxContextWindow: 204000 },
   ], defaultModelId: QWEN4_MAX_ID });
   for (const key of ['is_enabled', 'is_new', 'is_vl', 'efforts', 'default_effort', 'secret', 'max_input_tokens', 'default_context_window', 'available_context_windows']) {
     assert.equal(JSON.stringify(result).includes(`"${key}"`), false, `leaked upstream field: ${key}`);
@@ -54,8 +54,8 @@ test('the catalog projection keeps order, whitelists fields and drops disabled, 
 test('defaultModelId is null, not an error, when the default model is missing or lacks its tier', () => {
   const rest = [realCatalogEntry(ULTRA, '旗舰（Ultra）'), realCatalogEntry(GLM, 'GLM-5.4')];
   assert.deepEqual(projectModelCatalog({ data: rest }), { items: [
-    { id: ULTRA, displayName: '旗舰（Ultra）', contextWindow: 1000000 },
-    { id: GLM, displayName: 'GLM-5.4', contextWindow: 1000000 },
+    { id: ULTRA, displayName: '旗舰（Ultra）', contextWindow: 1000000, maxContextWindow: 1000000 },
+    { id: GLM, displayName: 'GLM-5.4', contextWindow: 1000000, maxContextWindow: 1000000 },
   ], defaultModelId: null });
   const qwenWithoutTier = realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max', { available_context_windows: [200000, 400000] });
   assert.deepEqual(projectModelCatalog({ data: [...rest, qwenWithoutTier] }).defaultModelId, null);
@@ -126,11 +126,11 @@ test('GET /api/models is business-protected, returns a whitelisted no-store proj
     assert.equal(result.headers.get('cache-control'), 'no-store');
     assert.equal(result.headers.get('x-qoderbot-revision'), revision);
     assert.deepEqual(result.data, { items: [
-      { id: ULTRA, displayName: '旗舰（Ultra）', contextWindow: 1000000 },
-      { id: 'mode-8a8dd030c1ac46eab434e59b9b9a951a', displayName: '高级（Pro）', contextWindow: 1000000 },
-      { id: QWEN4_MAX_ID, displayName: 'Qwen4-Max', contextWindow: 1000000 },
-      { id: GLM, displayName: 'GLM-5.4', contextWindow: 1000000 },
-      { id: DEEPSEEK, displayName: 'DeepSeek-V4-Pro', contextWindow: 204000 },
+      { id: ULTRA, displayName: '旗舰（Ultra）', contextWindow: 1000000, maxContextWindow: 1000000 },
+      { id: 'mode-8a8dd030c1ac46eab434e59b9b9a951a', displayName: '高级（Pro）', contextWindow: 1000000, maxContextWindow: 1000000 },
+      { id: QWEN4_MAX_ID, displayName: 'Qwen4-Max', contextWindow: 1000000, maxContextWindow: 1000000 },
+      { id: GLM, displayName: 'GLM-5.4', contextWindow: 1000000, maxContextWindow: 1000000 },
+      { id: DEEPSEEK, displayName: 'DeepSeek-V4-Pro', contextWindow: 204000, maxContextWindow: 204000 },
     ], defaultModelId: QWEN4_MAX_ID });
     assert.equal(Object.hasOwn(result.data, 'cache'), false);
     // The catalog read is the only cloud call since the revision check, and it carries no query.
@@ -140,7 +140,7 @@ test('GET /api/models is business-protected, returns a whitelisted no-store proj
     // No local cache: a changed cloud catalog is visible on the next read.
     cloud.models.splice(0, cloud.models.length, realCatalogEntry(GLM, 'GLM-5.4'));
     assert.deepEqual((await api(origin, '/api/models', { revision })).data,
-      { items: [{ id: GLM, displayName: 'GLM-5.4', contextWindow: 1000000 }], defaultModelId: null });
+      { items: [{ id: GLM, displayName: 'GLM-5.4', contextWindow: 1000000, maxContextWindow: 1000000 }], defaultModelId: null });
     assert.equal(cloud.calls.filter(call => call.path === '/models').length, 2);
   });
 });

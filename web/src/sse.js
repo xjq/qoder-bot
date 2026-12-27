@@ -83,6 +83,9 @@ function checkedEvent(value, sessionId) {
       if (string(value.botId) && value.botId.length && string(value.newSessionId) && value.newSessionId.length
         && value.newSessionId !== sessionId) return value;
       break;
+    case 'routine.result':
+      if (string(value.eventId) && value.eventId.length && ['created', 'failed', 'unknown'].includes(value.status)) return value;
+      break;
     case 'error':
       if (value.error && string(value.error.code) && string(value.error.message) && typeof value.error.retryable === 'boolean') return value;
       break;

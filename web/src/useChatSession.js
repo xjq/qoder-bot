@@ -15,11 +15,11 @@ const unknown = error => error.code?.endsWith('OUTCOME_UNKNOWN') || !error.statu
 const outcome = (code, message) => Object.assign(new Error(message), { code, retryable: false });
 const persistentError = error => error?.code?.endsWith('OUTCOME_UNKNOWN') || error?.code === 'CACHE_ERROR';
 
-export function useChatSession(session, revision, blocked = false, { onRotated = null, restoreDraft = null, onRestoreDone = null } = {}) {
+export function useChatSession(session, revision, blocked = false, { onRotated = null, restoreDraft = null, onRestoreDone = null, onRoutineChanged = null } = {}) {
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
-  const rotationRef = useRef({ onRotated, restoreDraft, onRestoreDone });
-  rotationRef.current = { onRotated, restoreDraft, onRestoreDone };
+  const rotationRef = useRef({ onRotated, restoreDraft, onRestoreDone, onRoutineChanged });
+  rotationRef.current = { onRotated, restoreDraft, onRestoreDone, onRoutineChanged };
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const stateRef = useRef(state);
   const current = useRef(null);
@@ -121,6 +121,7 @@ export function useChatSession(session, revision, blocked = false, { onRotated =
                   return;
                 }
                 if (['message.start', 'message.delta', 'message.complete', 'session.status'].includes(event.type)) context.statusEpoch++;
+                if (event.type === 'routine.result') rotationRef.current.onRoutineChanged?.(event);
                 if (event.type === 'error' && persistentError(event.error)) context.actionError = event.error;
                 commit({ type: 'stream.event', payload });
                 if (event.type === 'session.status' && event.status === 'idle' && stateRef.current.cancelHttp) void confirmCancellation(context);

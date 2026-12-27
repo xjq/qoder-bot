@@ -8,6 +8,7 @@ export const SCENARIOS = Object.freeze([
   'send-unknown', 'cancel-unknown', 'session-unavailable',
   'welcome-pending', 'welcome-no-session', 'welcome-unknown', 'welcome-rejected',
   'group-chat', 'group-no-reply', 'group-member-conflict', 'group-member-unknown', 'group-slow-reply',
+  'model-update-conflict', 'model-update-unknown', 'model-session-sync-failed', 'routine-toggle-unknown',
 ]);
 
 let currentScenario = 'normal';
