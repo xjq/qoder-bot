@@ -39,6 +39,8 @@
 - [runtime.integration.mjs](../desktop/test/runtime.integration.mjs) 使用真实缓存运行时验证主进程加密与业务装配。
 - [startup.smoke.mjs](../desktop/test/startup.smoke.mjs) 使用普通目录中的同字节实际目录包验证主进程与可见 GUI，并生成 JSON/截图证据。
 - 包内集成 [package.integration.mjs](../desktop/test/package.integration.mjs) 与 GUI 烟测分别由 manifest 的 `test:package`/`test:startup` 定位。
+- 新建 Bot 模型选择桥接回归（Issue #122）[ipc.test.mjs](../desktop/test/ipc.test.mjs)（`listModels` 零输入字段与 revision 校验、`createBot.modelId` 经共享 `validateModelId` 校验且非法值与原始覆盖字段不触达运行时、含私密键的目录结果被拦截、abort/窗口销毁/配置变更中止在途目录请求）与 [preload.test.mjs](../desktop/test/preload.test.mjs)（`listModels` 具名方法、方法表与 IPC 通道精确一致）。
+- 新建 Bot 模型选择全链路回归（Issue #122）[ipc-models.test.mjs](../desktop/test/ipc-models.test.mjs)：沙箱加载真实 `preload.cjs` → 真实业务 IPC → 真实共享运行时 → 模拟 QCA，中间无桩。断言界面选定的非默认模型 id 与 1000000 档位（无 1M 时取该模型最大档位）确实写入上游 `POST /agents`，省略 `modelId` 走默认模型，未知/禁用/按显示名匹配的 id 报 `MODEL_UNAVAILABLE` 且 Agent 写入为零，非法 `modelId` 与原始覆盖字段在桥接层拒绝且上游调用为零；win32 与 darwin 两个平台标记各跑一遍。
 - 群聊受限桥接回归 [ipc-group.test.mjs](../desktop/test/ipc-group.test.mjs)（vm 真实 preload → 真实 IPC handler 全链路）与 [preload.test.mjs](../desktop/test/preload.test.mjs)（具名方法表与 IPC 注册通道防漂移断言）；Windows 真实窗口群聊端到端验收已由 C162 交付，见 [C162 归档](./features/2026-12-15-C162-group-chat-windows.md)。
 
 包内 Node 模式、模拟 IPC/加密或浏览器证据不能替代真实运行时与 GUI 结果。桌面重建/打包命令与原生测试边界取用 [桌面端功能文档](./features/2026-11-29-desktop.md)。
@@ -50,6 +52,7 @@
 | 范围 | 已有证据与可追溯入口 | 仍需完成/不可外推的边界 |
 |---|---|---|
 | V2 桌面产物与 GUI | 运行层及包内 Node/后端无凭据启动/API 门禁有通过记录。最新当日产物为 [installable-229/QoderBot Setup 0.1.0.exe](../desktop/build/installable-229/QoderBot%20Setup%200.1.0.exe)，未发布、未安装；旧产物锁定后改用新输出目录，未删旧包或强杀未知进程 | GUI 旧烟测失败仍未恢复；只读诊断显示初始 Low 完整性与 CreateWindowStation 错误 5。未修改 Token/ACL/权限/沙箱或换权限环境绕过；普通用户 GUI、安装、签名、产品图标及 macOS/原生视觉均待验 |
+| 新建 Bot 模型选择（Issue #122，2026-12-28） | `desktop/src/ipc.mjs` 与 `desktop/src/preload.cjs` 补齐 `listModels` 与 `createBot.modelId`，Windows/macOS 共用的 Web 新建弹窗启用模型菜单；`desktop/test/ipc.test.mjs`、`desktop/test/preload.test.mjs` 与全链路 `desktop/test/ipc-models.test.mjs` 回归通过，`platform` 与 darwin 的 `data-mac` 标记未改动 | 仅自动化回归：未在真实 Electron 窗口操作模型菜单，未用真实云目录在选择模型后创建 Bot；macOS 原生构建与真机验收未执行 |
 | 桌面生成产物 | 桌面生成产物与对应生成器由 [prepare-runtime.mjs](../desktop/scripts/prepare-runtime.mjs) 产出，视觉来源与许可见[Web 前端 §8](./web.md#8-视觉来源生成产物与回归v1v2) | 生成文件不手工修改；不更新目标截图掩盖还原差异 |
 
 ### 待补证据的定位

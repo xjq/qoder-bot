@@ -58,6 +58,8 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   const [showCreate, setShowCreate] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  // Code paired with createError: drives the model-retry and outcome-unknown states of the screen.
+  const [createErrorCode, setCreateErrorCode] = useState<string | null>(null);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [createGroupBusy, setCreateGroupBusy] = useState(false);
   const [createGroupError, setCreateGroupError] = useState<string | null>(null);
@@ -105,7 +107,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
     setPending({});
     setCollapsedKeys(new Set());
     setMenuBot(null); setRenameTarget(null); setMoveTarget(null); setArchiveTarget(null);
-    setShowCreate(false); setCreateError(null); setNotice(null);
+    setShowCreate(false); setCreateError(null); setCreateErrorCode(null); setNotice(null);
     setShowCreateGroup(false); setCreateGroupError(null);
   }, [revision]);
 
@@ -163,20 +165,47 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
     onOpenChat(bot);
   };
 
+  // Issue #122: the catalog is read live for the creation screen and never cached by this screen.
+  const loadModels = useCallback((signal: AbortSignal) => owner.listModels({ signal }).then(result => result.data), [owner]);
+  const newOperationId = useCallback(() => owner.newOperationId(), [owner]);
+
   const create = async (input: CreateBotInput) => {
     if (createBusy) return;
     setCreateBusy(true);
-    setCreateError(null);
+    setCreateError(null); setCreateErrorCode(null);
     try {
-      const result = await owner.createBot(input.name, input.avatar, buildSystemPrompt(input.name), owner.newOperationId());
+      // The screen owns the operation id of the draft it submits; an older caller without one gets a fresh id.
+      const result = await owner.createBot(input.name, input.avatar, buildSystemPrompt(input.name), input.operationId ?? owner.newOperationId(), input.modelId);
       setShowCreate(false);
       setBots(before => [result.data.bot, ...before.filter(bot => bot.id !== result.data.bot.id)]);
       if (result.cacheWarning) setNotice('Bot 已创建，本地缓存写入失败，请刷新同步');
       if (result.data.initializationError) setNotice(`Bot 已创建，欢迎初始化未完成：${result.data.initializationError.message}`);
       onOpenChat(result.data.bot);
     } catch (error) {
-      setCreateError(toUiError(error).message);
+      const ui = toUiError(error);
+      setCreateError(ui.message); setCreateErrorCode(ui.code);
     } finally {
+      setCreateBusy(false);
+    }
+  };
+
+  // Read-only: refreshes the list so the user can see whether the Bot exists. It never reports success
+  // from a name match and never resends the creation.
+  const checkCreatedBots = async () => {
+    if (createBusy) return;
+    setCreateBusy(true);
+    try {
+      const result = await owner.listBots();
+      const data = result.data;
+      epoch.current++;
+      setBots(data.items); setPreviews(data.previews ?? {}); setNextPage(data.nextPage); setCache(data.cache ?? null);
+      setLoading(false); setListError(null);
+      setCreateError('已核对 Bot 列表，创建结果仍待确认；不会按同名判断成功或自动重发');
+    } catch (error) {
+      setCreateError(`无法核对 Bot 列表：${toUiError(error).message}；创建结果仍待确认`);
+    } finally {
+      // The outcome stays unknown whichever way the read-only check went.
+      setCreateErrorCode('CREATE_OUTCOME_UNKNOWN');
       setCreateBusy(false);
     }
   };
@@ -353,7 +382,9 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   return (
     <View style={{ flex: 1, backgroundColor: p.sidebar }}>
       {showCreate ? (
-        <CreateBotScreen canCreate busy={createBusy} error={createError} onClose={() => setShowCreate(false)} onCreate={create} />
+        <CreateBotScreen canCreate busy={createBusy} error={createError} errorCode={createErrorCode} revision={revision}
+          onClose={() => setShowCreate(false)} onCreate={create} loadModels={loadModels} newOperationId={newOperationId}
+          onClearError={() => { setCreateError(null); setCreateErrorCode(null); }} onCheckBots={checkCreatedBots} />
       ) : showCreateGroup ? (
         <CreateGroupScreen busy={createGroupBusy} error={createGroupError} onClose={() => setShowCreateGroup(false)} onCreate={createGroup}
           candidates={bots.filter(bot => bot.kind !== 'group')} hasMore={nextPage !== null} loadingMore={loading}

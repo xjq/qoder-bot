@@ -2,8 +2,8 @@ import * as Crypto from 'expo-crypto';
 import type { UiPrefs } from './ui-prefs';
 import type {
   AuthEntryPage, BotGroup, BotPage, BotState, BotVaultsCheck, BotVaultsUpdate, ConfigState, CreateBotResult, CreateGroupBotResult,
-  Envelope, GroupMembersCheck, GroupMembersResult, GroupMembersUpdate, HistoryPage, SendResult, SessionLookup, SessionStart,
-  StreamFrame, TimelinePage, VaultPage, SendMessageOptions,
+  Envelope, GroupMembersCheck, GroupMembersResult, GroupMembersUpdate, HistoryPage, ModelCatalog, SendResult, SendMessageOptions,
+  SessionLookup, SessionStart, StreamFrame, TimelinePage, VaultPage,
 } from './types';
 
 export interface SubscriptionHandlers {
@@ -76,10 +76,18 @@ export class BusinessOwner {
     return this.reconciling;
   }
 
-  private async run<T>(method: string, input: Record<string, unknown> = {}, { config = false, signal }: { config?: boolean; signal?: AbortSignal } = {}): Promise<Envelope<T>> {
+  // `signal` lets a caller cancel one call locally (for example closing the creation screen while the
+  // model catalog loads). Calls that pass none send exactly the options they always did.
+  private async run<T>(
+    method: string,
+    input: Record<string, unknown> = {},
+    { config = false, signal }: { config?: boolean; signal?: AbortSignal } = {},
+  ): Promise<Envelope<T>> {
+    const options: { revision?: string; signal?: AbortSignal } = {};
+    if (this.revision) options.revision = this.revision;
+    if (signal) options.signal = signal;
     try {
-      const result = await this.runtime.execute(method, input, this.revision
-        ? { revision: this.revision, ...(signal ? { signal } : {}) } : {});
+      const result = await this.runtime.execute(method, input, options);
       if (config) {
         this.adopt(result.data as ConfigState);
       } else if (result.revision !== this.revision) {
@@ -90,7 +98,9 @@ export class BusinessOwner {
       return result as Envelope<T>;
     } catch (error) {
       const code = (error as { code?: string } | null)?.code;
-      if (code === 'CONFIG_CHANGED' || code === 'PAT_INVALID') {
+      // A locally cancelled call reports CONFIG_CHANGED too; that is not a configuration change,
+      // so it must not start a reconcile. A real change or a rejected PAT still does.
+      if (!signal?.aborted && (code === 'CONFIG_CHANGED' || code === 'PAT_INVALID')) {
         try { await this.reconcile(); } catch { /* The original safe error is returned. */ }
       }
       throw error;
@@ -105,8 +115,16 @@ export class BusinessOwner {
 
   listBots(page?: string) { return this.run<BotPage>('listBots', page ? { page } : {}); }
 
-  createBot(name: string, avatar: { shape: string; color: string }, system: string, operationId: string) {
-    return this.run<CreateBotResult>('createBot', { name, avatar, system, operationId });
+  // Issue #122: cloud-authoritative read-through of the model catalog; nothing is cached locally.
+  listModels(options?: { signal?: AbortSignal }) {
+    return this.run<ModelCatalog>('listModels', {}, { signal: options?.signal });
+  }
+
+  // An omitted `modelId` keeps the default model. The input keeps its original shape for those callers.
+  createBot(name: string, avatar: { shape: string; color: string }, system: string, operationId: string, modelId?: string) {
+    const input: Record<string, unknown> = { name, avatar, system, operationId };
+    if (modelId !== undefined) input.modelId = modelId;
+    return this.run<CreateBotResult>('createBot', input);
   }
 
   getBot(botId: string) { return this.run<BotState>('getBot', { botId }); }
