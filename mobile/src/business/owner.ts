@@ -3,7 +3,7 @@ import type { UiPrefs } from './ui-prefs';
 import type {
   AuthEntryPage, BotGroup, BotPage, BotState, BotVaultsCheck, BotVaultsUpdate, ConfigState, CreateBotResult, CreateGroupBotResult,
   Envelope, GroupMembersCheck, GroupMembersResult, GroupMembersUpdate, HistoryPage, SendResult, SessionLookup, SessionStart,
-  StreamFrame, TimelinePage, VaultPage,
+  StreamFrame, TimelinePage, VaultPage, SendMessageOptions,
 } from './types';
 
 export interface SubscriptionHandlers {
@@ -76,9 +76,10 @@ export class BusinessOwner {
     return this.reconciling;
   }
 
-  private async run<T>(method: string, input: Record<string, unknown> = {}, { config = false } = {}): Promise<Envelope<T>> {
+  private async run<T>(method: string, input: Record<string, unknown> = {}, { config = false, signal }: { config?: boolean; signal?: AbortSignal } = {}): Promise<Envelope<T>> {
     try {
-      const result = await this.runtime.execute(method, input, this.revision ? { revision: this.revision } : {});
+      const result = await this.runtime.execute(method, input, this.revision
+        ? { revision: this.revision, ...(signal ? { signal } : {}) } : {});
       if (config) {
         this.adopt(result.data as ConfigState);
       } else if (result.revision !== this.revision) {
@@ -168,8 +169,22 @@ export class BusinessOwner {
     return this.run<TimelinePage>('getTimeline', page ? { botId, page } : { botId });
   }
 
-  sendMessage(sessionId: string, text: string, mentions?: string[]) {
-    return this.run<SendResult>('sendMessage', mentions ? { sessionId, text, mentions } : { sessionId, text });
+  // The array form keeps the original text + mentions contract; the object form adds image
+  // and file parts (validated, uploaded and mounted by the shared core) and an abort signal.
+  sendMessage(sessionId: string, text: string, mentionsOrOptions?: string[] | SendMessageOptions): Promise<Envelope<SendResult>> {
+    const input: Record<string, unknown> = { sessionId, text };
+    let signal: AbortSignal | undefined;
+    if (Array.isArray(mentionsOrOptions) || mentionsOrOptions === undefined) {
+      const mentions = mentionsOrOptions as string[] | undefined;
+      if (mentions?.length) input.mentions = mentions;
+    } else {
+      const options = mentionsOrOptions as SendMessageOptions;
+      if (options.mentions?.length) input.mentions = options.mentions;
+      if (options.images?.length) input.images = options.images;
+      if (options.files?.length) input.files = options.files;
+      signal = options.signal;
+    }
+    return this.run<SendResult>('sendMessage', input, signal ? { signal } : {});
   }
 
   cancelSession(sessionId: string) { return this.run<{ status: string }>('cancelSession', { sessionId }); }

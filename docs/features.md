@@ -25,6 +25,7 @@
 | SSE 聊天与重连 | 安全发送、增量展示、最终消息与断线补齐 | [2026-11-29-sse-chat.md](./features/2026-11-29-sse-chat.md) |
 | 文件上传 | 图片 base64 随消息、文件上传挂载、气泡渲染与缓存元数据 | [2026-11-29-file-upload.md](./features/2026-11-29-file-upload.md) |
 | 桌面客户端文件上传 | 附件分块暂存 IPC、共享核心编排复用与桌面附件入口 | [2026-12-03-desktop-file-upload.md](./features/2026-12-03-desktop-file-upload.md) |
+| Android 客户端文件与图片上传 | 无 Node 字节适配、纯字节 multipart 上传、系统选择器与临时副本所有权、视图隔离（Issue #116；真机验收未执行） | [2026-12-27-issue116-android-file-image-upload.md](./features/2026-12-27-issue116-android-file-image-upload.md) |
 | 非安全上下文 UUID 回退与错误边界 | 公网 HTTP 操作 ID 回退、顶层渲染异常降级 | [2026-12-03-nonsecure-context-uuid.md](./features/2026-12-03-nonsecure-context-uuid.md) |
 | 打断当前轮 | 用户取消、真实停止确认与同会话继续 | [2026-11-29-cancel-turn.md](./features/2026-11-29-cancel-turn.md) |
 | Bot 归档 | 二次确认、全部活动检查、保留历史与未知结果 | [2026-11-29-bot-archive.md](./features/2026-11-29-bot-archive.md) |
