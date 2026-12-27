@@ -6,9 +6,32 @@ import { fileURLToPath } from 'node:url';
 const FORMAL_TAG_RE = /^v\d+\.\d+\.\d+$/;
 const ANY_RELEASE_TAG_RE = /^v\d+\.\d+\.\d+(-rc\.\d+|-beta\.\d+)?$/;
 const MERGE_PR_SUBJECT_RE = /^Merge pull request #(\d+) from [^/]+\/(\S+)/;
+// 单提交合入（squash merge）：GitHub 在提交标题末尾追加 "(#N)"，不保留分支名。
+const SQUASH_PR_SUBJECT_RE = /^(.+?)\s+\(#(\d+)\)$/;
+// 单提交合入后拿不到分支名，按仓库现有的归档提交标题约定识别归档 PR。
+const ARCHIVE_TITLE_RE = /^(docs|chore)\(archive\)\s*:/;
 
-function isArchiveBranch(headRef) {
+export function isArchiveBranch(headRef) {
   return headRef.startsWith('docs/archive-') || headRef.startsWith('chore/archive-');
+}
+
+/**
+ * 从主干提交标题识别 PR：合并提交（Merge pull request #N from …）或
+ * 单提交合入（标题以 "(#N)" 结尾）。不是 PR 时返回 null。
+ */
+export function parsePrSubject(rawSubject) {
+  const subject = String(rawSubject || '').trim();
+  const mergeMatch = MERGE_PR_SUBJECT_RE.exec(subject);
+  if (mergeMatch) {
+    return { number: Number(mergeMatch[1]), headRef: mergeMatch[2], subjectTitle: '' };
+  }
+  const squashMatch = SQUASH_PR_SUBJECT_RE.exec(subject);
+  if (!squashMatch) return null;
+  return { number: Number(squashMatch[2]), headRef: '', subjectTitle: squashMatch[1].trim() };
+}
+
+function isArchivePr({ headRef, title }) {
+  return headRef ? isArchiveBranch(headRef) : ARCHIVE_TITLE_RE.test(title);
 }
 
 export function findLatestReleaseTag(tags, { includePrerelease = false } = {}) {
@@ -26,15 +49,16 @@ export function parseMergedPrCommits(records, { excludeArchive = true } = {}) {
   const excludedPrs = [];
 
   for (const record of records || []) {
-    const subject = String(record.subject || '').trim();
-    const match = MERGE_PR_SUBJECT_RE.exec(subject);
-    if (!match) continue;
+    const parsed = parsePrSubject(record.subject);
+    if (!parsed) continue;
 
-    const number = Number(match[1]);
+    const number = parsed.number;
     if (!Number.isInteger(number) || seen.has(number)) continue;
     seen.add(number);
 
-    const headRef = match[2];
+    // 合并提交保留 PR 分支名；单提交合入的分支名在历史中不可得。
+    const headRef = parsed.headRef;
+    const subjectTitle = parsed.subjectTitle;
     const bodyLines = String(record.body || '')
       .replace(/\r\n/g, '\n')
       .split('\n')
@@ -44,11 +68,11 @@ export function parseMergedPrCommits(records, { excludeArchive = true } = {}) {
     const item = {
       number,
       headRef,
-      title: bodyLines[0] || '',
+      title: subjectTitle || bodyLines[0],
       sha: String(record.sha || '').trim(),
     };
 
-    if (excludeArchive && isArchiveBranch(headRef)) {
+    if (excludeArchive && isArchivePr(item)) {
       excludedPrs.push(item);
     } else {
       prs.push(item);
@@ -67,8 +91,10 @@ function readGitTags(rootDir, ref) {
   return out ? out.split(/\r?\n/).filter(Boolean) : [];
 }
 
+// 只取主干第一父链上的提交：合并 PR 的合并提交与单提交合入的 PR 都在这条链上，
+// 而 PR 分支内部的提交（可能带有同类标题）不会被重复计入。
 function readGitMergeCommits(rootDir, range) {
-  const out = execFileSync('git', ['log', range, '--merges', '--format=%H%x1f%s%x1f%b%x1e'], {
+  const out = execFileSync('git', ['log', range, '--first-parent', '--format=%H%x1f%s%x1f%b%x1e'], {
     cwd: rootDir,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],

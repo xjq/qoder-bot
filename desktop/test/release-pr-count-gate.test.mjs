@@ -34,11 +34,11 @@ async function withTempGitRepo(fn) {
     git(dir, ['commit', '-m', 'chore: init']);
     git(dir, ['tag', 'v0.1.0']);
 
-    const mergePr = async (branch, file, prNum, title) => {
+    const mergePr = async (branch, file, prNum, title, commitTitle = title) => {
       git(dir, ['checkout', '-b', branch]);
       await writeFile(path.join(dir, file), `${title}\n`, 'utf8');
       git(dir, ['add', file]);
-      git(dir, ['commit', '-m', title]);
+      git(dir, ['commit', '-m', commitTitle]);
       git(dir, ['checkout', 'master']);
       git(dir, [
         'merge',
@@ -49,10 +49,31 @@ async function withTempGitRepo(fn) {
       ]);
     };
 
+    // 单提交合入（squash merge）：主干上只有一个提交，标题末尾带 "(#N)"。
+    const squashPr = async (file, prNum, title) => {
+      await writeFile(path.join(dir, file), `${title}\n`, 'utf8');
+      git(dir, ['add', file]);
+      git(dir, ['commit', '-m', `${title} (#${prNum})`]);
+    };
+
+    const directCommit = async (file, subject) => {
+      await writeFile(path.join(dir, file), `${subject}\n`, 'utf8');
+      git(dir, ['add', file]);
+      git(dir, ['commit', '-m', subject]);
+    };
+
     await mergePr('core/c001-a', 'a.txt', 101, 'feat: feature A');
     await mergePr('ui/u002-b', 'b.txt', 102, 'feat: feature B');
     await mergePr('docs/archive-c001', 'archive.txt', 103, 'docs(archive): c001');
     await mergePr('core/c003-c', 'c.txt', 104, 'feat: feature C');
+    // PR 分支内部的提交标题即使形如 "(#N)" 也不单独计数。
+    await mergePr('core/c004-d', 'd.txt', 108, 'feat: feature H', 'feat: inner commit (#999)');
+    await squashPr('e.txt', 105, 'feat: feature E');
+    await squashPr('archive-f.txt', 106, 'docs(archive): f001');
+    await squashPr('g.txt', 107, 'feat: feature G');
+    // 变基合入（rebase merge）与直接提交的标题不带 "(#N)"，无法识别为 PR，不计数。
+    await directCommit('h.txt', 'feat: feature I');
+    await directCommit('i.txt', 'chore: direct commit');
 
     await fn(dir);
   } finally {
@@ -67,7 +88,7 @@ test('findLatestReleaseTag: 默认跳过 prerelease 仅取最新正式版 tag', 
   assert.equal(findLatestReleaseTag(['v0.1.0-rc.1']), '');
 });
 
-test('parseMergedPrCommits: 提取合并 PR、排除纯归档分支并按 PR 编号去重', () => {
+test('parseMergedPrCommits: 提取合并提交与单提交合入的 PR、排除纯归档 PR 并按 PR 编号去重', () => {
   const { prs, excludedPrs } = parseMergedPrCommits([
     {
       sha: 'aaa111',
@@ -94,6 +115,31 @@ test('parseMergedPrCommits: 提取合并 PR、排除纯归档分支并按 PR 编
       subject: 'Merge pull request #104 from xjq/ui/issue103-console-theme-web',
       body: 'duplicate pr number',
     },
+    {
+      sha: 'fff666',
+      subject: 'feat(web): squash feature (#107)',
+      body: 'PR 描述首行不是标题',
+    },
+    {
+      sha: 'ggg777',
+      subject: 'docs(archive): squash archive (#108)',
+      body: '',
+    },
+    {
+      sha: 'hhh888',
+      subject: 'feat: rebase merge keeps original subject',
+      body: '',
+    },
+    {
+      sha: 'iii999',
+      subject: 'chore: direct commit on master',
+      body: '',
+    },
+    {
+      sha: 'jjj000',
+      subject: 'feat: duplicate squash number (#107)',
+      body: '',
+    },
   ]);
 
   assert.deepEqual(prs, [
@@ -103,10 +149,16 @@ test('parseMergedPrCommits: 提取合并 PR、排除纯归档分支并按 PR 编
       title: 'feat(web): console theme',
       sha: 'aaa111',
     },
+    {
+      number: 107,
+      headRef: '',
+      title: 'feat(web): squash feature',
+      sha: 'fff666',
+    },
   ]);
   assert.deepEqual(
     excludedPrs.map((p) => p.number),
-    [105, 106]
+    [105, 106, 108]
   );
 });
 
@@ -152,11 +204,15 @@ test('check-release-pr-count CLI: 真实 git 仓库中达标返回 0、未达标
     const okJson = JSON.parse(okOut);
     assert.equal(okJson.ok, true);
     assert.equal(okJson.prevTag, 'v0.1.0');
-    assert.equal(okJson.count, 3);
-    assert.equal(okJson.excludedPrs.length, 1);
+    assert.equal(okJson.count, 6);
+    assert.equal(okJson.excludedPrs.length, 2);
     assert.deepEqual(
       okJson.prs.map((p) => p.number).sort((a, b) => a - b),
-      [101, 102, 104]
+      [101, 102, 104, 105, 107, 108]
+    );
+    assert.deepEqual(
+      okJson.excludedPrs.map((p) => p.number).sort((a, b) => a - b),
+      [103, 106]
     );
 
     let belowExitCode = 0;
@@ -164,7 +220,7 @@ test('check-release-pr-count CLI: 真实 git 仓库中达标返回 0、未达标
     try {
       execFileSync(
         process.execPath,
-        [scriptPath, '--root', tempRepo, '--min', '4', '--json'],
+        [scriptPath, '--root', tempRepo, '--min', '7', '--json'],
         { cwd: tempRepo, encoding: 'utf8' }
       );
     } catch (err) {
