@@ -37,10 +37,14 @@ async function chain(t, platform = 'win32') {
     realCatalogEntry(RETIRED, 'Retired', { is_enabled: false }),
   ];
   const directory = await mkdtemp(join(tmpdir(), 'qoderbot-desktop-models-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-
   let storedPat = null;
   let cache = null;
+  let installed = null;
+  t.after(async () => {
+    try { installed?.close(); } catch { /* Nothing to release. */ }
+    try { cache?.close(); } catch { /* Nothing to release. */ }
+    await rm(directory, { recursive: true, force: true });
+  });
   const runtime = createBusinessRuntime({
     credentials: {
       read: async () => storedPat,
@@ -62,8 +66,7 @@ async function chain(t, platform = 'win32') {
   wc.mainFrame = { url: `${origin}/index.html` };
   wc.send = () => {};
   window.webContents = wc;
-  const installed = installBusinessIpc({ ipcMain, runtime, getWindow: () => window, origin });
-  t.after(() => { installed.close(); try { cache?.close(); } catch { /* Nothing to release. */ } });
+  installed = installBusinessIpc({ ipcMain, runtime, getWindow: () => window, origin });
 
   // The real preload, with only the Electron surface it touches replaced.
   const document = { documentElement: { dataset: {} } };
@@ -120,7 +123,7 @@ test('the renderer reads the whitelisted catalog projection and nothing upstream
   const result = await bridge.listModels({}, { requestId: randomUUID(), revision });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(Object.keys(result.data).sort(), ['defaultModelId', 'items']);
-  assert.deepEqual(Object.keys(result.data.items[0]).sort(), ['contextWindow', 'displayName', 'id']);
+  assert.deepEqual(Object.keys(result.data.items[0]).sort(), ['contextWindow', 'displayName', 'id', 'maxContextWindow']);
   assert.equal(result.data.defaultModelId, QWEN4_MAX_ID);
   assert.equal(result.data.items.some(model => model.id === RETIRED), false, 'a disabled model never reaches the renderer');
   for (const key of ['available_context_windows', 'default_context_window', 'default_effort', 'is_enabled', 'efforts', 'is_vl', 'display_name']) {
