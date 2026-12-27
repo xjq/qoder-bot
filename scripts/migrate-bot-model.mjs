@@ -56,21 +56,26 @@ const service = createBotService();
 
 async function probeModels() {
   const catalog = await client.listModels();
-  const models = (Array.isArray(catalog?.data) ? catalog.data : []).filter(object).map(model => ({
+  const entries = Array.isArray(catalog?.data) ? catalog.data : [];
+  // Catalog ids can be opaque; display_name is what lets an operator tell entries apart.
+  const models = entries.filter(object).map(model => ({
     id: typeof model.id === 'string' ? model.id : null,
+    display_name: typeof model.display_name === 'string' ? model.display_name : null,
     is_enabled: typeof model.is_enabled === 'boolean' ? model.is_enabled : 'unspecified',
     available_context_windows: Array.isArray(model.available_context_windows)
       ? model.available_context_windows.filter(window => Number.isSafeInteger(window) && window > 0) : null,
-    max_input_tokens: Number.isSafeInteger(model.max_input_tokens) ? model.max_input_tokens : null,
+    default_context_window: Number.isSafeInteger(model.default_context_window) ? model.default_context_window : null,
   }));
   let validation;
   try {
-    validation = { ok: true, model: validateDefaultModel(catalog, DEFAULT_AGENT_MODEL) };
+    const resolved = validateDefaultModel(catalog, DEFAULT_AGENT_MODEL);
+    validation = { ok: true, model: resolved,
+      display_name: entries.find(model => object(model) && model.id === resolved.id)?.display_name ?? null };
   } catch (error) {
     validation = { ok: false, code: codeOf(error) };
   }
   emit({ ok: validation.ok, mode, defaultModel: DEFAULT_AGENT_MODEL, models, validation,
-    note: 'The catalog listing proves the current PAT sees this model id and tier; it does not by itself prove the update contract.' });
+    note: 'The catalog listing proves the current PAT resolves the default to this catalog entry and tier; it does not by itself prove the update contract.' });
   return validation.ok;
 }
 

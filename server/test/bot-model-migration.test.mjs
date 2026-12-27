@@ -4,12 +4,15 @@ import { randomUUID } from 'node:crypto';
 import { createQcaClient } from '../qca-client.mjs';
 import { createBotService } from '../bot-service.mjs';
 import { DEFAULT_AGENT_MODEL } from '../bot-defaults.mjs';
+import { realCatalogEntry, QWEN4_MAX_ID } from './helpers.mjs';
 import { api, withApp, mockCloud, cloudAgent, cloudSession, deferred } from './helpers.mjs';
 
 // Issue #114: synthetic upstream only. These tests prove the adaptation logic (default model
 // for new Bots, partial model update, batch migration and error isolation); they do not prove
 // that any real account catalog lists the default model id or tier.
-const TARGET = DEFAULT_AGENT_MODEL;
+// The value the cloud must receive: the opaque catalog id of "Qwen4-Max" in the real account
+// (E2E run 52095149785), written as a literal rather than derived from the default under test.
+const TARGET = { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 };
 const LEGACY = 'auto';
 const PAT = 'test-only-migration-pat';
 const SECRET = 'TEST ONLY upstream secret must not escape';
@@ -44,17 +47,18 @@ test('new chat and group Bots are created with the default model after a strict 
   await service.createGroupBot(context, { name: '研发群', operationId: randomUUID(), members: ['agent_alice', 'agent_bob'] });
   const created = cloud.calls.filter(call => call.method === 'POST' && call.path === '/agents');
   assert.equal(created.length, 2);
-  assert.deepEqual(TARGET, { id: 'qwen4max', context_window: 1000000 });
+  // The default names the product; the catalog supplies its id.
+  assert.deepEqual(DEFAULT_AGENT_MODEL, { id: 'qwen4max', name: 'Qwen4-Max', context_window: 1000000 });
   for (const call of created) {
     assert.deepEqual(call.body.model, TARGET);
     assert.deepEqual(Object.keys(call.body).sort(), ['description', 'metadata', 'model', 'name', 'system', 'tools', ...('multiagent' in call.body ? ['multiagent'] : [])].sort());
   }
 
   for (const [models, expected] of [
-    [[{ id: TARGET.id, is_enabled: false, available_context_windows: [1000000] }], 'MODEL_UNAVAILABLE'],
+    [[realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max', { is_enabled: false, available_context_windows: [1000000] })], 'MODEL_UNAVAILABLE'],
     [[{ id: LEGACY, is_enabled: true, available_context_windows: [200000, 1000000] }], 'MODEL_UNAVAILABLE'],
-    [[{ id: TARGET.id, is_enabled: true, available_context_windows: [200000, 400000] }], 'CONTEXT_WINDOW_UNSUPPORTED'],
-    [[{ id: TARGET.id, is_enabled: true, available_context_windows: [1048576] }], 'CONTEXT_WINDOW_UNSUPPORTED'],
+    [[realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max', { is_enabled: true, available_context_windows: [200000, 400000] })], 'CONTEXT_WINDOW_UNSUPPORTED'],
+    [[realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max', { is_enabled: true, available_context_windows: [1048576] })], 'CONTEXT_WINDOW_UNSUPPORTED'],
   ]) {
     const missing = mockCloud();
     missing.models.splice(0, missing.models.length, ...models);
@@ -265,8 +269,8 @@ test('archived Bots, invalid targets and a catalog without the model never reach
     await assert.rejects(unit.service.updateBotModel(unit.context, 'agent_demo', { model }), { code: 'MODEL_UNAVAILABLE' });
   }
   assert.equal(cloud.calls.length, 0);
-  for (const models of [[], [{ id: TARGET.id, is_enabled: false, available_context_windows: [1000000] }],
-    [{ id: TARGET.id, is_enabled: true, available_context_windows: [400000] }]]) {
+  for (const models of [[], [realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max', { is_enabled: false, available_context_windows: [1000000] })],
+    [realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max', { is_enabled: true, available_context_windows: [400000] })]]) {
     const missing = mockCloud();
     missing.models.splice(0, missing.models.length, ...models);
     const gated = setup(missing);
@@ -395,8 +399,8 @@ test('account-level failures abort the batch and a failing catalog gate lists no
   await assert.rejects(invalid.service.migrateBotModels(invalid.context, { modelConfig: TARGET }), { code: 'PAT_INVALID' });
   assert.deepEqual(invalid.cloud.calls.map(call => call.path), ['/models']);
 
-  for (const models of [[], [{ id: TARGET.id, is_enabled: false, available_context_windows: [1000000] }],
-    [{ id: TARGET.id, is_enabled: true, available_context_windows: [400000] }]]) {
+  for (const models of [[], [realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max', { is_enabled: false, available_context_windows: [1000000] })],
+    [realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max', { is_enabled: true, available_context_windows: [400000] })]]) {
     const missing = mockCloud();
     missing.models.splice(0, missing.models.length, ...models);
     missing.agents[0].model = 'auto';
@@ -406,6 +410,44 @@ test('account-level failures abort the batch and a failing catalog gate lists no
     await assert.rejects(gated.service.migrateBotModels(gated.context, { modelConfig: TARGET }), { code: expected, retryable: false });
     assert.deepEqual(missing.calls.map(call => call.path), ['/models']);
   }
+});
+
+test('the real-account scenario: default resolution moves Bots carrying the legacy auto id to the Qwen4-Max catalog id', async () => {
+  // Replica of the test account (E2E run 52095149785): the catalog lists no `auto` and no
+  // product-name id, while nine managed chat Bots still carry {id:'auto',context_window:1000000}.
+  const cloud = mockCloud();
+  cloud.models.splice(0, cloud.models.length,
+    realCatalogEntry('mode-d98246c0ef8840b399161f798f5831b1', '旗舰（Ultra）'),
+    realCatalogEntry('mode-71f3ff8000224185ad27d33ba218d4fa', 'Qwen3.8-Flash'),
+    realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max'));
+  cloud.agents[0].model = { id: 'auto', context_window: 1000000 };
+  for (let index = 1; index < 9; index++) cloud.agents.push(cloudAgent(`agent_legacy_${index}`, { name: `qoderbot_legacy_${index}`, model: { id: 'auto', context_window: 1000000 } }));
+  cloud.agents.push(cloudAgent('agent_other', { name: 'User Agent', model: 'mode-71f3ff8000224185ad27d33ba218d4fa' }),
+    cloudAgent('agent_other2', { name: 'User Agent 2', model: { id: 'gfmodel', context_window: 200000 } }));
+  const { service, context } = setup(cloud);
+  // Creation uses the resolved catalog id by default.
+  await service.createBot(context, chatInput());
+  const created = cloud.calls.find(call => call.method === 'POST' && call.path === '/agents');
+  assert.deepEqual(created.body.model, { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 });
+  const summary = await service.migrateBotModels(context);
+  // Ten managed Bots (two unmanaged Agents are only scanned): nine migrated, the one just
+  // created already on the target.
+  assert.deepEqual(summary.totals, { scanned: 12, eligible: 10, updated: 9, planned: 0, skipped: 1, failed: 0 });
+  assert.deepEqual(summary.targetModel, { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 });
+  for (const agent of cloud.agents.filter(item => item.name.startsWith('qoderbot_'))) {
+    assert.deepEqual(agent.model, { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 }, agent.id);
+  }
+  assert.deepEqual([byId(cloud, 'agent_other').model, byId(cloud, 'agent_other2').model],
+    ['mode-71f3ff8000224185ad27d33ba218d4fa', { id: 'gfmodel', context_window: 200000 }]);
+  for (const call of agentPosts(cloud)) assert.deepEqual(call.body.model, { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 }, call.path);
+  // Without the Qwen4-Max entry the same account is not migrated at all.
+  const missing = mockCloud();
+  missing.models.splice(0, missing.models.length, realCatalogEntry('mode-d98246c0ef8840b399161f798f5831b1', '旗舰（Ultra）'), realCatalogEntry('mode-legacy', 'Auto'));
+  missing.agents[0].model = { id: 'auto', context_window: 1000000 };
+  const unit = setup(missing);
+  await assert.rejects(unit.service.migrateBotModels(unit.context), { code: 'MODEL_UNAVAILABLE', retryable: false });
+  await assert.rejects(unit.service.updateBotModel(unit.context, 'agent_demo'), { code: 'MODEL_UNAVAILABLE', retryable: false });
+  assert.deepEqual(missing.calls.map(call => call.path), ['/models', '/models']);
 });
 
 test('the model update stays internal: no HTTP route exposes it and no cloud write happens on its own', async () => {

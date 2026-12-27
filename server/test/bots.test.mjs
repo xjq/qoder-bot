@@ -5,7 +5,7 @@ import { api, withApp, withServer, mockCloud, deferred , textBody } from './help
 import { createApp } from '../app.mjs';
 import { createSseParser } from '../stream.mjs';
 import { ROUTINE_TOOL, SKILL_TOOL } from '../bot-format.mjs';
-import { DEFAULT_AGENT_MODEL } from '../bot-defaults.mjs';
+import { realCatalogEntry, QWEN4_MAX_ID } from './helpers.mjs';
 
 const input = () => ({ name: ' abc ', system: 'TEST ONLY: name=abc', avatar: { shape: 'star', color: 'blue' }, operationId: randomUUID() });
 const connect = async origin => (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-pat' } })).data.revision;
@@ -45,7 +45,7 @@ test('creating Bot uses fixed model and starts one welcome Session without files
     assert.equal(result.status, 201);
     assert.deepEqual(result.data.bot, { id: 'agent_2', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null, kind: 'chat', welcomeEnabled: true });
     const call = cloud.calls.find(call => call.path === '/agents' && call.method === 'POST');
-    assert.deepEqual(call.body, { name: 'qoderbot_abc', model: DEFAULT_AGENT_MODEL, system: body.system, description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL], metadata: { qoderbot_welcome_v1: 'enabled' } });
+    assert.deepEqual(call.body, { name: 'qoderbot_abc', model: { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 }, system: body.system, description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL], metadata: { qoderbot_welcome_v1: 'enabled' } });
     assert.equal(call.headers.get('idempotency-key'), body.operationId);
     assert.equal(result.data.session.botId, result.data.bot.id);
     assert.equal(result.data.session.environmentId, 'env_default');
@@ -132,14 +132,17 @@ test('invalid Bot input cannot override tools/model/description or make cloud wr
 });
 
 test('an unavailable or disabled default model and an unsupported 1M tier are explicit instead of silently downgraded', async () => {
-  // Issue #114: the default is qwen4max; auto in the catalog is no longer a fallback.
-  const enabled = { id: DEFAULT_AGENT_MODEL.id, is_enabled: true, max_input_tokens: 200000, available_context_windows: [200000] };
+  // Issue #114: the default is the catalog entry named Qwen4-Max. Entries are shaped like the
+  // real catalog (opaque ids, display_name); neither `auto` nor another product is a fallback.
+  const qwen4Max = (change = {}) => realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max', change);
+  const glm54 = realCatalogEntry('mode-0effee77178043b29c05089b0adb2f83', 'GLM-5.4');
   for (const [models, code] of [
-    [[{ id: 'other', is_enabled: true, max_input_tokens: 1000000, available_context_windows: [1000000] }], 'MODEL_UNAVAILABLE'],
-    [[{ ...enabled, is_enabled: false }], 'MODEL_UNAVAILABLE'],
-    [[{ id: 'auto', is_enabled: true, max_input_tokens: 200000, available_context_windows: [200000, 1000000] }], 'MODEL_UNAVAILABLE'],
-    [[enabled], 'CONTEXT_WINDOW_UNSUPPORTED'],
-    [[{ ...enabled, available_context_windows: [1048576] }], 'CONTEXT_WINDOW_UNSUPPORTED'],
+    [[glm54], 'MODEL_UNAVAILABLE'],
+    [[realCatalogEntry('mode-legacy', 'Auto')], 'MODEL_UNAVAILABLE'],
+    [[realCatalogEntry('mode-preview', 'Qwen4-Max-Preview')], 'MODEL_UNAVAILABLE'],
+    [[qwen4Max({ is_enabled: false })], 'MODEL_UNAVAILABLE'],
+    [[qwen4Max({ available_context_windows: [200000] })], 'CONTEXT_WINDOW_UNSUPPORTED'],
+    [[qwen4Max({ available_context_windows: [1048576] })], 'CONTEXT_WINDOW_UNSUPPORTED'],
   ]) {
     const cloud = mockCloud(); cloud.models.splice(0, cloud.models.length, ...models);
     await withApp(cloud, async origin => {
@@ -147,6 +150,11 @@ test('an unavailable or disabled default model and an unsupported 1M tier are ex
       const result = await api(origin, '/api/bots', { method: 'POST', body: input(), revision });
       assert.equal(result.status, 409);
       assert.equal(result.data.error.code, code);
+      // Group Bots fail the same way: neither can be created without the Qwen4-Max entry.
+      const group = await api(origin, '/api/bots/group', { method: 'POST', revision,
+        body: { name: '研发群', operationId: randomUUID(), members: ['agent_demo'] } });
+      assert.equal(group.status, 409);
+      assert.equal(group.data.error.code, code);
       assert.equal(cloud.calls.some(call => call.method === 'POST' && call.path === '/agents'), false);
     });
   }

@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { randomInt } from 'node:crypto';
-import { DEFAULT_AGENT_MODEL } from '../bot-defaults.mjs';
+// The opaque catalog id of "Qwen4-Max" in the real test account, verified 2026-12-27 (E2E run
+// 52095149785). Tests assert it as a literal so a wrong default cannot pass by agreeing with itself.
+export const QWEN4_MAX_ID = 'mode-6b51c5e2eee3482b95357e47b3509642';
 
 // Fetch rejects some kernel-assigned ports; use the dynamic/private range.
 export async function listenFetchSafe(server) {
@@ -105,7 +107,7 @@ export function cloudAgent(id = 'agent_demo', overrides = {}) {
   return {
     id, type: 'agent', name: 'qoderbot_demo', description: '{"shape":"star","color":"blue"}',
     // Issue #114: a freshly listed Agent already carries the explicit default model object.
-    model: { id: DEFAULT_AGENT_MODEL.id, context_window: DEFAULT_AGENT_MODEL.context_window },
+    model: { id: QWEN4_MAX_ID, context_window: 1000000 },
     system: 'TEST ONLY', tools: [], mcp_servers: [], skills: [], metadata: {},
     version: 1, archived_at: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -150,11 +152,21 @@ export function cloudDeployment(id = 'dep_demo', botId = 'agent_demo', overrides
   };
 }
 
+// Shape of a real /models entry as observed in the test account (no `type` or `source` field).
+export function realCatalogEntry(id, displayName, { is_enabled = true,
+  available_context_windows = [200000, 400000, 600000, 800000, 1000000], ...rest } = {}) {
+  return { id, display_name: displayName, is_enabled, is_new: false, is_vl: true, support_disable_reasoning: true,
+    efforts: ['none', 'low', 'high', 'xhigh'], default_effort: 'high', default_context_window: 200000,
+    available_context_windows, ...rest };
+}
+
 export function mockCloud() {
   const state = {
     agents: [cloudAgent()], sessions: [cloudSession()], events: new Map([['sess_demo', []]]), threads: new Map(),
     environments: [{ id: 'env_default', type: 'environment', name: 'qoder-bot-env', config: { type: 'cloud' }, archived_at: null, created_at: '2026-01-01T00:00:00Z' }],
-    models: [{ id: DEFAULT_AGENT_MODEL.id, type: 'model', display_name: 'Default', is_enabled: true, max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] }],
+    // Replica of the real-account "Qwen4-Max" catalog entry (E2E run 52095149785, 2026-12-27):
+    // an opaque id with a human-readable display_name, not a product-name id.
+    models: [realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max')],
     calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0, metadataSequence: 0,
     deployments: [], deploymentSequence: 0,
     skills: [], skillSequence: 0,

@@ -312,12 +312,30 @@ export function matchesAgentModel(agentModel, targetModel = DEFAULT_AGENT_MODEL)
     && agentModel.context_window === targetModel.context_window;
 }
 
+// Catalog ids and display names are compared case- and separator-insensitively
+// ("Qwen4-Max", "qwen4 max" and "qwen4max" name the same entry).
+const modelKey = (value) => typeof value === 'string' ? value.toLowerCase().replace(/[^a-z0-9]/g, '') : null;
+
+// Resolves the default model against the current PAT's catalog and returns the exact value to
+// send upstream. Never falls back to another model or a lower tier.
 export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL) {
+  if (!object(modelConfig) || typeof modelConfig.id !== 'string' || !modelConfig.id
+    || modelConfig.name !== undefined && (typeof modelConfig.name !== 'string' || !modelConfig.name.trim())
+    || !Number.isSafeInteger(modelConfig.context_window) || modelConfig.context_window <= 0) {
+    throw new AppError('MODEL_UNAVAILABLE');
+  }
   if (!object(catalog) || !Array.isArray(catalog.data)) throw new AppError('CLOUD_ERROR');
-  const model = catalog.data.find((entry) => object(entry) && entry.id === modelConfig.id && entry.is_enabled !== false);
-  if (!model) throw new AppError('MODEL_UNAVAILABLE');
+  const id = modelKey(modelConfig.id);
+  // A catalog may identify the model by a product-style id or only by its display name.
+  const name = modelConfig.name === undefined ? null : modelKey(modelConfig.name);
+  const matches = catalog.data.filter((entry) => object(entry) && entry.is_enabled !== false
+    && (modelKey(entry.id) === id || name !== null && modelKey(entry.display_name) === name));
+  if (!matches.length) throw new AppError('MODEL_UNAVAILABLE');
+  // Two different catalog entries for one target would mean guessing which one the Bot gets.
+  if (new Set(matches.map(entry => entry.id)).size !== 1) throw new AppError('MODEL_UNAVAILABLE');
+  const model = matches[0];
   const context = modelConfig.context_window;
-  if (!Number.isSafeInteger(context) || context <= 0 || !Array.isArray(model.available_context_windows)
+  if (!Array.isArray(model.available_context_windows)
     || !model.available_context_windows.includes(context)) throw new AppError('CONTEXT_WINDOW_UNSUPPORTED');
-  return { id: modelConfig.id, context_window: context };
+  return { id: model.id, context_window: context };
 }
