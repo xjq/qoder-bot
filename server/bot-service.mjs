@@ -5,7 +5,8 @@ import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel,
   isGroupAgent, groupRosterIds, assertGroupMemberEligible, validateGroupBotInput, validateGroupMembersInput, buildGroupAgentBody,
   parseMemoryStorePointer, mergeMemoryStorePointer, validateMemoryStoreId, MEMORY_STORE_POINTER_KEY,
   parseVaultIds, mergeVaultIds, validateVaultIdsInput, VAULT_IDS_KEY, matchesAgentModel,
-  projectModelCatalog, resolveBotModel } from './bot-format.mjs';
+  projectModelCatalog, resolveBotModel,
+  parseAgentModel, validateBotModelInput, resolveModelChoice, sameAgentModel } from './bot-format.mjs';
 import { buildGroupSystemPrompt, groupPromptMemberIds } from './group-prompt.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 import { botPreviews } from './bot-preview.mjs';
@@ -541,8 +542,7 @@ export function createBotService() {
         cache: { source: 'cache', syncedAt: cached.cache?.syncedAt ?? null, stale: true } };
     }
   };
-  // Issue #120: cloud-authoritative read-through of the model catalog for the creation dialog.
-  // No SQLite cache, no stale fallback and no cache field, like vault discovery.
+  // Like vault discovery, the model catalog has no stale fallback.
   const listModels = async context => {
     assertCurrent(context);
     const raw = await context.client.listModels();
@@ -703,8 +703,84 @@ export function createBotService() {
     }
     return { bot, archived, confirmed };
   };
+  const getBotModel = async (context, id) => {
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    const raw = await getRawAgent(context, id);
+    if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    if (isGroupAgent(raw)) throw new AppError('INVALID_INPUT');
+    return { model: parseAgentModel(raw.model) };
+  };
+  const matchesModelObservation = (agent, id, observation) => {
+    if (!observation || agent?.id !== id || agent.archived_at || !Number.isSafeInteger(agent.version)
+      || agent.version < observation.version || !observation.noWrite && agent.version === observation.version) return false;
+    if (isGroupAgent(agent)) return false;
+    return sameAgentModel(agent.model, observation.target);
+  };
+  // User-facing single-chat Bot model switcher (v21): validates exact catalog modelId, selects
+  // the largest context window tier, updates Agent with OCC version, and returns cloudModel so
+  // runtime can hot-patch the active Session. Group Bots are rejected with INVALID_INPUT.
+  const setBotModel = async (context, id, input) => {
+    const modelId = validateBotModelInput(input);
+    assertCurrent(context);
+    const guard = guardFor(context, id);
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    // Same metadata mutex as rename/group/members/vaults: never blocks Session creation, sending or SSE.
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) throw new AppError('BOT_UPDATE_CONFLICT');
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    try {
+      const raw = await getRawAgent(context, id);
+      assertCurrent(context);
+      if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+      if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+      if (isGroupAgent(raw)) throw new AppError('INVALID_INPUT');
+      if (!Number.isSafeInteger(raw.version) || raw.version <= 0) throw new AppError('CLOUD_ERROR');
+      const catalog = await context.client.listModels();
+      assertCurrent(context);
+      const choice = resolveModelChoice(catalog, modelId);
+      const noWrite = sameAgentModel(raw.model, choice.model);
+      const observation = { modelId, target: choice.model, version: raw.version, noWrite };
+      guard.modelObservation = observation;
+      let updated = raw;
+      if (!noWrite) {
+        const confirmedUpdate = candidate => matchesModelObservation(candidate, id, observation);
+        try {
+          updated = await context.client.updateAgentModel(id, choice.cloud, raw.version);
+          assertCurrent(context);
+          if (!confirmedUpdate(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+        } catch (error) {
+          assertCurrent(context);
+          if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
+          try {
+            updated = context.withFreshClient
+              ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+            assertCurrent(context);
+          } catch (confirmationError) {
+            assertCurrent(context);
+            if (confirmationError.code === 'PAT_INVALID') throw confirmationError;
+            updated = null;
+          }
+          if (!confirmedUpdate(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+        }
+      }
+      return { model: parseAgentModel(updated.model) ?? choice.model, cloudModel: choice.cloud };
+    } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
+  };
+  const checkBotModel = async (context, id, input) => {
+    const modelId = validateBotModelInput(input);
+    const guard = guardFor(context, id);
+    const observation = guard.modelObservation;
+    const raw = await getRawAgent(context, id);
+    if (isGroupAgent(raw)) throw new AppError('INVALID_INPUT');
+    if (raw.archived_at && !guard.archived) markArchived(context, id, raw.archived_at);
+    const archived = Boolean(raw.archived_at) || archivedLocally(context, id);
+    const confirmed = !archived && guard.modelObservation === observation && observation?.modelId === modelId
+      && matchesModelObservation(raw, id, observation);
+    return { model: parseAgentModel(raw.model), archived, confirmed };
+  };
   // Issue #114: move one existing Bot to a model. Internal core only (no HTTP route, not in
-  // the runtime operation table): the UI keeps no model entry point. It shares the metadata
+  // the runtime operation table): used by batch model migration. It shares the metadata
   // mutex with rename/group/skills/memory/vault and, like them, never takes withBotMutation, so
   // Session creation, sending and live streams are not blocked. QCA Sessions keep their
   // creation-time Agent snapshot: the new Agent version only applies to Sessions created later.
@@ -843,7 +919,7 @@ export function createBotService() {
     return summary;
   };
   return {
-    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, listModels, createBot,
+    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, listModels, getBotModel, setBotModel, checkBotModel, createBot,
     createGroupBot, getGroupMembers, updateGroupMembers, checkGroupMembers,
     reserveSession, isSessionPending, updateBotModel, migrateBotModels,
     registerBotStream(context, id, stop) {

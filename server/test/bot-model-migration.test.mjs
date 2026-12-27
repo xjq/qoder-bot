@@ -450,15 +450,17 @@ test('the real-account scenario: default resolution moves Bots carrying the lega
   assert.deepEqual(missing.calls.map(call => call.path), ['/models', '/models']);
 });
 
-test('the model update stays internal: no HTTP route exposes it and no cloud write happens on its own', async () => {
+test('batch model migration stays internal and the per-Bot model endpoint rejects raw models', async () => {
   const cloud = mockCloud();
   await withApp(cloud, async origin => {
     const revision = (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-migration-pat' } })).data.revision;
-    for (const method of ['POST', 'GET', 'PATCH']) {
-      const result = await api(origin, '/api/bots/agent_demo/model', { method, ...(method === 'GET' ? {} : { body: { model: 'auto' } }), revision });
-      assert.equal(result.status, 404);
-    }
-    // The Agent projection is covered above ('model' is never a Bot field).
+    const path = '/api/bots/agent_demo/model';
+    assert.equal((await api(origin, '/api/bots/migrate-models', { method: 'POST', body: {}, revision })).status, 404);
+    assert.equal((await api(origin, path, { method: 'PATCH', body: { model: 'auto' }, revision })).status, 404);
+    const rejected = await api(origin, path, { method: 'POST', body: { model: 'auto' }, revision });
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.data.error.code, 'INVALID_INPUT');
+    assert.equal((await api(origin, path, { revision })).status, 200);
     assert.equal(cloud.calls.some(call => call.method === 'POST'), false);
   });
 });

@@ -3,7 +3,7 @@ import { ensureDefaultEnvironment as defaultEnsure } from './environment-service
 import { assertCurrent, cloudPage, collectPages, normalizeSession, normalizeMessage, cacheGeneration, writeCache } from './sync-service.mjs';
 import { orderSessions, mergeMessages, encodeTimelineToken, decodeTimelineToken } from './timeline-service.mjs';
 import { validateAndBuild, fileNote, buildContent, hasFileTools } from './attachments.mjs';
-import { groupRosterIds } from './bot-format.mjs';
+import { groupRosterIds, parseAgentModel, sameAgentModel } from './bot-format.mjs';
 import { normalizeThreads, groupMessageContext } from './group-speakers.mjs';
 
 const defaultHashPrompt = async text => {
@@ -465,7 +465,31 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
     assertCurrent(context);
     return result;
   };
+  // Plan A: hot-patch the Bot's active (oldest available) Session runtime model via QCA
+  // session-agent-patch beta header. Failure never undoes an already-confirmed Agent update.
+  const patchActiveSessionModel = async (context, botId, cloudModel) => {
+    let sessionId = null;
+    try {
+      const { session, rawSession } = await findFresh(context, botId);
+      assertCurrent(context);
+      if (!session) return { status: 'no_session', sessionId: null };
+      sessionId = session.id;
+      const target = parseAgentModel(cloudModel);
+      if (sameAgentModel(rawSession?.agent?.model, target)) return { status: 'updated', sessionId };
+      const patched = await context.client.updateSessionModel(sessionId, cloudModel);
+      assertCurrent(context);
+      if (patched?.id === sessionId && sameAgentModel(patched?.agent?.model, target)) {
+        return { status: 'updated', sessionId };
+      }
+      return { status: 'failed', sessionId };
+    } catch (error) {
+      assertCurrent(context);
+      if (['PAT_INVALID', 'PAT_REQUIRED', 'CONFIG_CHANGED', 'BOT_ARCHIVED'].includes(error.code)) throw error;
+      return { status: 'failed', sessionId };
+    }
+  };
   return { findSession, startSession, getHistory, getTimeline, getSessionState, sendMessage, cancelSession,
+    patchActiveSessionModel,
     beginStatusObservation, observeSessionStatus, isCanceling, isSessionBusy,
     shutdown() { for (const control of sessions.values()) control.cancel?.release?.(); sessions.clear(); starts.clear(); uncertainStarts.clear(); } };
 }

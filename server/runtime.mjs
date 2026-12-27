@@ -237,6 +237,13 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     listVaultAuthEntries: (ctx, { vaultId, page }) => vaultService.listVaultAuthEntries(ctx, vaultId, validatePage(page)),
     updateBotVaults: (ctx, { botId, ...body }) => botService.updateBotVaults(ctx, botId, body),
     checkBotVaults: (ctx, { botId, ...body }) => botService.checkBotVaults(ctx, botId, body),
+    getBotModel: (ctx, { botId }) => botService.getBotModel(ctx, botId),
+    updateBotModel: async (ctx, { botId, ...body }) => {
+      const { model, cloudModel } = await botService.setBotModel(ctx, botId, body);
+      const sessionSync = await sessionService.patchActiveSessionModel(ctx, botId, cloudModel);
+      return { model, sessionSync };
+    },
+    checkBotModel: (ctx, { botId, ...body }) => botService.checkBotModel(ctx, botId, body),
   };
   const fields = {
     listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId', 'modelId'], listModels: [],
@@ -253,6 +260,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     checkSkillCreate: ['botId', 'operationId', 'name'],
     listVaults: ['page'], listVaultAuthEntries: ['vaultId', 'page'],
     updateBotVaults: ['botId', 'vaultIds'], checkBotVaults: ['botId', 'vaultIds'],
+    getBotModel: ['botId'], updateBotModel: ['botId', 'modelId'], checkBotModel: ['botId', 'modelId'],
   };
   const executeInContext = (method, input, context) => {
     if (typeof method !== 'string' || !Object.hasOwn(operations, method)) throw new AppError('INVALID_INPUT');

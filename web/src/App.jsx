@@ -3,9 +3,10 @@ import { apiRequest } from './api.js';
 import { useChatSession } from './useChatSession.js';
 import { mergeWelcome } from './chat-state.js';
 import { relativeSyncTime } from './sync-time.js';
-import { SidebarIcon } from './dsbot-ui/icons.jsx';
+import { SidebarIcon, ChevronRightIcon } from './dsbot-ui/icons.jsx';
 import { BotAvatar } from './components/BotAvatar.jsx';
 import { BotSidebar } from './components/BotSidebar.jsx';
+import { BotPropertiesPanel } from './components/BotPropertiesPanel.jsx';
 import { WorkspaceMascot } from './components/WorkspaceMascot.jsx';
 import { ConfigDialog } from './components/ConfigDialog.jsx';
 import { UpdateDialog } from './components/UpdateDialog.jsx';
@@ -17,6 +18,7 @@ import { MoveBotDialog } from './components/MoveBotDialog.jsx';
 import { useBotGroups } from './useBotGroups.js';
 import { useBotRename } from './useBotRename.js';
 import { useGroupMembers } from './useGroupMembers.js';
+import { useBotProperties } from './useBotProperties.js';
 import { SessionStart } from './components/SessionStart.jsx';
 import { MessageList } from './components/MessageList.jsx';
 import { Composer } from './components/Composer.jsx';
@@ -28,17 +30,22 @@ const backendError = error => error.status === 404 ? { ...error, message: '后�
 
 // 窄窗口（≤768 CSS px，与冻结 frame.css 的抽屉断点一致）下侧栏改为浮层抽屉。
 const NARROW_QUERY = '(max-width: 768px)';
-let narrowList = null;
-const readNarrow = () => (narrowList ??= globalThis.matchMedia?.(NARROW_QUERY) ?? null)?.matches ?? false;
-function useNarrow() {
-  const subscribe = useCallback(callback => {
-    const list = (narrowList ??= globalThis.matchMedia?.(NARROW_QUERY) ?? null);
-    if (!list?.addEventListener) return undefined;
-    list.addEventListener('change', callback);
-    return () => list.removeEventListener('change', callback);
-  }, []);
-  return useSyncExternalStore(subscribe, readNarrow, () => false);
+const COMPACT_PROPS_QUERY = '(max-width: 1024px)';
+function createMediaStore(query) {
+  let list = null;
+  const read = () => (list ??= globalThis.matchMedia?.(query) ?? null)?.matches ?? false;
+  return function useMedia() {
+    const subscribe = useCallback(callback => {
+      const target = (list ??= globalThis.matchMedia?.(query) ?? null);
+      if (!target?.addEventListener) return undefined;
+      target.addEventListener('change', callback);
+      return () => target.removeEventListener('change', callback);
+    }, []);
+    return useSyncExternalStore(subscribe, read, () => false);
+  };
 }
+const useNarrow = createMediaStore(NARROW_QUERY);
+const useCompactProps = createMediaStore(COMPACT_PROPS_QUERY);
 
 function WelcomeRecovery({ status, error, busy, blocked, onRecover }) {
   const canRetry = status !== 'unknown' && !error?.code?.endsWith('OUTCOME_UNKNOWN');
@@ -49,9 +56,9 @@ function WelcomeRecovery({ status, error, busy, blocked, onRecover }) {
   </div>;
 }
 
-function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked, initializationError, recovering, onRecover, onWelcome, onRotated, restoreDraft, onRestoreDone, members }) {
+function ChatView({ session, revision, bot, onError, onBusy, onPreview, onConnection, onRoutineChanged, blocked, initializationError, recovering, onRecover, onWelcome, onRotated, restoreDraft, onRestoreDone, members }) {
   const chat = useChatSession(session, revision, blocked, {
-    onRotated: newSessionId => onRotated?.(newSessionId, chat.draft), restoreDraft, onRestoreDone,
+    onRotated: newSessionId => onRotated?.(newSessionId, chat.draft), restoreDraft, onRestoreDone, onRoutineChanged,
   });
   const busy = chat.submitting || chat.turnPending || chat.status === 'running';
   const welcome = chat.welcome || session.welcome;
@@ -63,9 +70,14 @@ function ChatView({ session, revision, bot, onError, onBusy, onPreview, blocked,
   useEffect(() => { onBusy(session.id, busy || chat.canceling); }, [session.id, busy, chat.canceling, onBusy]);
   useEffect(() => { onPreview(bot.id, preview); }, [bot.id, preview, onPreview]);
   useEffect(() => { if (chat.error) onError(chat.error, revision); }, [chat.error, revision, onError]);
-  // Issue 112: 主界面不再显示连接状态；仅离线缓存时保留独立的流式提示（含相对同步时间）。
+  const connection = { loading: '正在读取历史', syncing: '正在同步会话状态', ready: '云端已连接', reconnecting: '连接中断，正在重新同步', error: '连接不可用' }[chat.connection];
+  const stale = chat.cache?.stale === true;
+  useEffect(() => {
+    const tone = chat.connection === 'error' ? 'danger' : stale || chat.connection === 'reconnecting' ? 'warning' : chat.connection === 'ready' ? 'success' : 'neutral';
+    onConnection?.({ tone, text: stale ? '离线缓存' : connection, stale });
+  }, [chat.connection, connection, stale, onConnection]);
   return <>
-    {chat.cache?.stale && <p className="qb-note qb-chat-stale" role="status">当前为离线缓存 · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt} title={chat.cache.syncedAt}>{relativeSyncTime(chat.cache.syncedAt)}</time></> : '尚未同步'}</p>}
+    {stale && <p className="qb-note qb-chat-stale" role="status">当前为离线缓存 · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt} title={chat.cache.syncedAt}>{relativeSyncTime(chat.cache.syncedAt)}</time></> : '尚未同步'}</p>}
     {bot.kind === 'group' && !members?.length && <p className="qb-note qb-group-note" role="status">群成员名录暂不可用，可直接发送由群聊自动择员。</p>}
     {chat.error?.code === 'GROUP_NO_MEMBER_REPLY'
       ? <p className="qb-note qb-group-notice" role="status">{chat.error.message}</p>
@@ -129,9 +141,14 @@ export default function App() {
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [groupRoster, setGroupRoster] = useState(null);
+  const [groupRosterLoading, setGroupRosterLoading] = useState(false);
   const [rosterRefresh, setRosterRefresh] = useState(0);
   const rosterEpoch = useRef(0);
   const rosterController = useRef(null);
+  const [propsOpen, setPropsOpen] = useState(false);
+  const propsOpener = useRef(null);
+  const [routineVersion, setRoutineVersion] = useState(0);
+  const [chatConnection, setChatConnection] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -146,13 +163,15 @@ export default function App() {
   const [drawer, setDrawer] = useState(false);
   const sidebarOpener = useRef(null);
   const narrow = useNarrow();
+  const compactProps = useCompactProps();
   const [bootRefresh, setBootRefresh] = useState(0);
   const alive = useRef(true);
 
   const select = useCallback(bot => {
     if (bot && selectedRef.current?.id === bot.id) return;
     sessionController.current?.abort(); sessionEpoch.current++;
-    selectedRef.current = bot; sessionRef.current = null; sessionGuard.current = false; setSessionStarting(false); setSelected(bot); setSession(null); setSessionError(null); setActiveBusy(false); setSessionStale(false); setSessionCache(null); setSelectedPreview(null);
+    selectedRef.current = bot; sessionRef.current = null; sessionGuard.current = false; setSessionStarting(false); setSelected(bot); setSession(null); setSessionError(null); setActiveBusy(false); setSessionStale(false); setSessionCache(null); setSelectedPreview(null); setChatConnection(null);
+    if (!bot) setPropsOpen(false);
   }, []);
   const activate = useCallback(value => {
     const previous = configRef.current;
@@ -265,14 +284,17 @@ export default function App() {
     rosterController.current?.abort();
     const epoch = ++rosterEpoch.current;
     setGroupRoster(null);
-    if (!selected || selected.kind !== 'group' || !config?.configured) return undefined;
+    if (!selected || selected.kind !== 'group' || !config?.configured) { setGroupRosterLoading(false); return undefined; }
     const controller = new AbortController(); rosterController.current = controller;
     const revision = config.revision;
+    setGroupRosterLoading(true);
     apiRequest(`/api/bots/${encodeURIComponent(selected.id)}/members`, { revision, signal: controller.signal }).then(value => {
       if (epoch !== rosterEpoch.current || controller.signal.aborted || configRef.current?.revision !== revision) return;
       if (Array.isArray(value?.members)) setGroupRoster(value.members);
     }).catch(error => {
       if (epoch === rosterEpoch.current && !controller.signal.aborted) businessError(error, revision);
+    }).finally(() => {
+      if (epoch === rosterEpoch.current && !controller.signal.aborted) setGroupRosterLoading(false);
     });
     return () => controller.abort();
   }, [selected?.id, selected?.kind, config?.revision, config?.configured, rosterRefresh, businessError]);
@@ -439,8 +461,29 @@ export default function App() {
   const groups = [...new Map(bots.filter(bot => bot.group).map(bot => [bot.group.id, bot.group])).values()];
   const busyChanged = useCallback((sessionId, busy) => { setActiveBusy(busy); }, []);
   const previewChanged = useCallback((botId, text) => { setSelectedPreview(text ? { botId, text } : null); }, []);
+  const connectionChanged = useCallback(info => { setChatConnection(info); }, []);
+  const routineChanged = useCallback(() => { setRoutineVersion(value => value + 1); }, []);
+  const isDesktop = globalThis.qoderbot !== undefined;
+  const botProperties = useBotProperties({
+    open: !isDesktop && propsOpen && Boolean(selected),
+    bot: selected,
+    revision: config?.configured ? config.revision : null,
+    routineVersion,
+    onBusinessError: businessError,
+  });
   const openMembers = bot => { if (bot?.kind === 'group' && !renamePendingIdsRef.current.includes(bot.id)) groupMembers.open(bot); };
+  const closeProps = useCallback(() => { setPropsOpen(false); propsOpener.current?.focus(); }, []);
   const modal = !config?.configured || showConfig || showUpdate || showCreate || showCreateGroup || deleting || grouping.moving || groupMembers.managing;
+  const effectiveConnection = session && chatConnection
+    ? chatConnection
+    : sessionStale
+      ? { tone: 'warning', text: '离线缓存', stale: true }
+      : sessionError
+        ? { tone: 'danger', text: '连接不可用', stale: false }
+        : sessionLoading
+          ? { tone: 'neutral', text: '正在检查会话', stale: false }
+          : { tone: 'neutral', text: '尚未建立会话', stale: false };
+  const propertiesVisible = Boolean(!isDesktop && config?.configured && selected && propsOpen);
 
   // 窄屏抽屉：离开窄屏或选中 Bot 后自动收起；打开时把焦点移入侧栏，Escape 或点击遮罩关闭并归还焦点。
   useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
@@ -448,18 +491,43 @@ export default function App() {
   useEffect(() => { if (narrow && drawer) document.querySelector('.dsb-side .qb-side-top button, .dsb-side .dsb-side-foot button')?.focus(); }, [narrow, drawer]);
 
   if (!config) return <div className="qb-boot" role="status">正在检查并自动恢复连接…</div>;
-  return <><main className="dsb-frame" data-rail={collapsed || undefined} data-drawer-open={narrow && drawer || undefined} inert={modal ? true : undefined} onKeyDown={event => { if (event.key === 'Escape' && drawer) { setDrawer(false); sidebarOpener.current?.focus(); } }}>
+  return <><main className="dsb-frame" data-rail={collapsed || undefined} data-drawer-open={narrow && drawer || undefined} data-props-open={propertiesVisible && !compactProps || undefined} inert={modal ? true : undefined} onKeyDown={event => {
+    if (event.key === 'Escape' && drawer) { setDrawer(false); sidebarOpener.current?.focus(); }
+    else if (event.key === 'Escape' && propertiesVisible) { closeProps(); }
+  }}>
     {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} inert={narrow && !drawer ? true : undefined} onUpdatePat={() => { setConfigError(null); setShowConfig(true); }} onCheckUpdate={() => setShowUpdate(true)} onDisconnect={() => void disconnect()} configBusy={configBusy} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
-    <section className="dsb-main" aria-label="聊天区域">
+    <section className="dsb-main" aria-label="聊天区域" data-bot-pill={!isDesktop && selected ? true : undefined}>
       {narrow && !drawer && <button type="button" className="dsb-mobile-menu" aria-label="打开侧栏" ref={sidebarOpener} onClick={() => setDrawer(true)}><SidebarIcon /></button>}
       {narrow && drawer && <button type="button" className="dsb-drawer-scrim" aria-label="关闭侧栏" tabIndex={-1} onClick={() => { setDrawer(false); sidebarOpener.current?.focus(); }} />}
+      {!isDesktop && selected && <div className="qb-chat-head">
+        <button type="button" ref={propsOpener} className="qb-bot-pill" aria-expanded={propertiesVisible} aria-controls="qb-bot-properties" aria-label={`${selected.name} 属性`} onClick={() => setPropsOpen(value => !value)}>
+          <BotAvatar avatar={selected.avatar} size={22} label="" />
+          <span className="qb-bot-pill-name">{selected.name}</span>
+          {selected.kind === 'group' && <span className="qb-kind-badge">群聊</span>}
+          <span className="qb-bot-pill-chev" aria-hidden="true"><ChevronRightIcon /></span>
+        </button>
+      </div>}
       {environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
-        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} members={groupRoster} />
+        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} onConnection={connectionChanged} onRoutineChanged={routineChanged} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} members={groupRoster} />
         : initializations[selected.id] || selected.welcomeEnabled ? <div className="qb-session-start"><BotAvatar avatar={selected.avatar} size={72} /><h2>{selected.name}</h2><WelcomeRecovery status="pending" error={initializations[selected.id]?.error || sessionError || { message: '尚未建立欢迎会话', retryable: true }} busy={sessionStarting || sessionLoading} blocked={sessionStale || !!environmentError || blockedIds.includes(selected.id) || deleting?.id === selected.id} onRecover={recoverInitialization} /></div>
         : <SessionStart bot={selected} loading={sessionLoading} starting={sessionStarting} error={sessionError} onStart={startSession} onRetry={() => setSessionRefresh(value => value + 1)} cache={sessionCache} stale={sessionStale || !!environmentError} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} />
         : <div className="qb-welcome"><WorkspaceMascot /></div>}
     </section>
+    {propertiesVisible && compactProps && <button type="button" className="qb-props-scrim" aria-label="关闭属性面板" tabIndex={-1} onClick={closeProps} />}
+    {propertiesVisible && <BotPropertiesPanel
+      bot={selected}
+      connectionState={effectiveConnection}
+      blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id}
+      chatStale={effectiveConnection.stale === true}
+      activeBusy={activeBusy}
+      properties={botProperties}
+      members={groupRoster}
+      membersLoading={groupRosterLoading}
+      onOpenMembers={openMembers}
+      membersDisabled={blockedIds.includes(selected.id) || grouping.movingIds.includes(selected.id) || groupMembers.pendingIds.includes(selected.id) || renaming.pendingIds.includes(selected.id)}
+      onClose={closeProps}
+    />}
   </main>
   {(!config.configured || showConfig) && <ConfigDialog key={config.revision || 'unconfigured'} configured={config.configured} disconnectedNotice={disconnectedNotice} onSubmit={saveConfig} onDisconnect={disconnect} onClose={() => setShowConfig(false)} onRetry={!config.configured ? () => { setConfig(null); setConfigError(null); setBootRefresh(value => value + 1); } : undefined} error={configError} busy={configBusy} />}
   {showCreate && config.configured && <CreateBotDialog key={config.revision} revision={config.revision} onCreated={created} onChecked={checkedBots} onClose={() => setShowCreate(false)} onBusinessError={businessError} />}

@@ -16,15 +16,15 @@
 
 ## 创建时的模型选择（Issue #120，2026-12-27）
 
-- 仅新建普通 Bot 可选模型；群聊 Bot 创建继续使用默认模型解析（群聊委派未在默认模型之外取证），已有 Bot 的改模仍只经迁移工具。
-- `GET /api/models` 返回当前 PAT 目录的白名单投影 `{items:[{id,displayName,contextWindow}],defaultModelId}`：保持上游顺序、按 id 去重，过滤已禁用、缺少 id 或无合法档位的条目，不返回其余上游字段，不落缓存、不做 stale 回退。
+- 新建时仅普通 Bot 可选模型；群聊 Bot 创建继续使用默认模型解析（群聊委派未在默认模型之外取证）。
+- `GET /api/models` 返回当前 PAT 目录的白名单投影（字段见[接口契约](../api-contract.md)）：保持上游顺序、按 id 去重，过滤已禁用、缺少 id 或无合法档位的条目，不返回其余上游字段，不落缓存、不做 stale 回退。
 - 所选模型的档位由后端确定性选取：条目支持 1000000 时取 1000000（与默认模型一致），否则取其 `available_context_windows` 中的最大正安全整数（如仅提供 200000/204000 的条目取 204000）；不参考 `max_input_tokens`，不向客户端开放档位选择。
 - `modelId` 按原值精确匹配启用条目，不做模糊匹配，未命中报 `MODEL_UNAVAILABLE`、无合法档位报 `CONTEXT_WINDOW_UNSUPPORTED`，均不回退到默认模型或其它模型。默认模型不在可选列表中时 `defaultModelId` 为 null，其余模型照常可选。
 - 实现定位：[目录投影与所选模型解析](../../server/bot-format.mjs)（`projectModelCatalog`、`resolveBotModel`、`validateModelId`）、[Bot 服务](../../server/bot-service.mjs)（`listModels`、`createBot`）、[models 路由](../../server/routes/models.mjs)、[创建弹窗](../../web/src/components/CreateBotDialog.jsx)。回归入口：[models.test.mjs](../../server/test/models.test.mjs)、[create-bot-models.test.jsx](../../web/src/test/create-bot-models.test.jsx)。
 
 ## 已有 Bot 更新（Issue #114，2026-12-27）
 
-默认模型切换只影响此后新建的 Agent。已有 Bot 的模型在创建时写入云端 Agent，不会随默认值变化，因此由独立工具 [scripts/migrate-bot-model.mjs](../../scripts/migrate-bot-model.mjs) 按操作者显式调用执行，应用本身不提供改模入口。
+默认模型切换只影响此后新建的 Agent。已有 Bot 不会随默认值变化；批量迁移仍由操作者显式调用 [scripts/migrate-bot-model.mjs](../../scripts/migrate-bot-model.mjs)。Web 属性面板为单聊 Bot 提供独立的模型切换入口，按所选模型的最大档位更新并尝试热更新既有会话（见[接口契约 v21](../api-contract.md)）；群聊不提供此入口。
 
 - **范围**：当前 PAT 下全部未归档且名字以 `qoderbot_` 开头的 Agent（普通 Bot 与群聊 Bot）。非 `qoderbot_` 前缀的 Agent 与已归档（云端归档或本地缓存标记归档）的 Bot 不读取、不写入。
 - **写入内容**：每个 Bot 仅发送 `POST /agents/{id}`，正文为 `{model:{id:<目录解析出的 Qwen4-Max id>,context_window:1000000},version}`，并携带读取到的当前 `version`（OCC）。不重发 `name`、`description`（头像与分组）、`system`、`tools`、`skills`、`metadata`（欢迎标记、群聊标记、记忆指针、Vault 绑定）与 `multiagent`（群成员名录）；群聊 Bot 的名录即使仍含已归档成员也不重发。

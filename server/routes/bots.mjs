@@ -43,6 +43,17 @@ export function createBotsRouter({ business, botService, sessionService, runtime
   router.post('/:botId/vaults/check', business, async (req, res) => {
     res.json(await botService.checkBotVaults(req.context, req.params.botId, req.body));
   });
+  router.get('/:botId/model', business, async (req, res) => {
+    res.json(await runtime.executeInContext('getBotModel', { botId: req.params.botId }, req.context));
+  });
+  router.post('/:botId/model', business, async (req, res) => {
+    validateObject(req.body, ['modelId']);
+    res.json(await runtime.executeInContext('updateBotModel', { botId: req.params.botId, modelId: req.body.modelId }, req.context));
+  });
+  router.post('/:botId/model/check', business, async (req, res) => {
+    validateObject(req.body, ['modelId']);
+    res.json(await runtime.executeInContext('checkBotModel', { botId: req.params.botId, modelId: req.body.modelId }, req.context));
+  });
   router.delete('/:botId', business, async (req, res) => {
     validateObject(req.body);
     res.json(await botService.deleteBot(req.context, req.params.botId));
