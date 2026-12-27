@@ -17,8 +17,8 @@ const faults = {
   SESSION_UNAVAILABLE: [409, '会话不可用', false],
   SESSION_BUSY: [409, '会话正在运行', false],
   BOT_BUSY: [409, 'Bot 正在运行或取消中，不能归档', false],
-  MODEL_UNAVAILABLE: [409, '默认模型不可用', false],
-  CONTEXT_WINDOW_UNSUPPORTED: [409, '默认上下文窗口不受支持', false],
+  MODEL_UNAVAILABLE: [409, '所选模型不可用', false],
+  CONTEXT_WINDOW_UNSUPPORTED: [409, '所选模型不支持所需的上下文窗口', false],
   BOT_ARCHIVED: [410, 'Bot 已归档', false],
   GROUP_MEMBER_INVALID: [400, '群成员无效：须为当前账号下存在且未归档的普通 Bot，不能重复或嵌套群聊', false],
   BOT_UPDATE_CONFLICT: [409, 'Bot 已被其他客户端更新，请核对 Bot 信息', false],
@@ -537,9 +537,30 @@ export const handlers = [
     const items = bots.slice(start, start + 2);
     return reply({ items, nextPage, cache: cache(store), previews: botPreviews(store, items) }, 200, revision);
   }),
+  // Issue #120/v20: read-only model catalog for the creation dialog. Same whitelist as the
+  // shared core: enabled entries with a usable tier, first entry per id, upstream order,
+  // 1M tier when offered (else the largest tier), nothing else from the cloud entry.
+  route('get', '/api/models', ({ url, store, revision }) => {
+    if ([...url.searchParams.keys()].length > 0) reject('INVALID_INPUT');
+    if (getScenario() === 'models-unavailable') reject('CLOUD_ERROR');
+    const items = [];
+    for (const entry of store.models) {
+      if (!entry || typeof entry.id !== 'string' || !entry.id || entry.is_enabled === false) continue;
+      if (items.some(item => item.id === entry.id)) continue;
+      const windows = (Array.isArray(entry.available_context_windows) ? entry.available_context_windows : [])
+        .filter(window => Number.isSafeInteger(window) && window > 0);
+      if (!windows.length) continue;
+      items.push({ id: entry.id, displayName: entry.display_name?.trim() || entry.id, contextWindow: windows.includes(1000000) ? 1000000 : Math.max(...windows) });
+    }
+    if (getScenario() === 'models-empty') return reply({ items: [], defaultModelId: null }, 200, revision);
+    const defaultModelId = items.find(item => item.displayName.replace(/[^a-z0-9]/gi, '').toLowerCase() === 'qwen4max')?.id ?? null;
+    return reply({ items, defaultModelId }, 200, revision);
+  }),
   route('post', '/api/bots', async ({ request, store, revision }) => {
-    const body = await jsonBody(request, ['name', 'system', 'avatar', 'operationId']);
+    const body = await jsonBody(request, ['name', 'system', 'avatar', 'operationId', 'modelId']);
     requireCurrent(revision);
+    if (body.modelId !== undefined && (typeof body.modelId !== 'string' || !body.modelId || body.modelId.length > 256
+      || !body.modelId.isWellFormed() || /\p{Cc}/u.test(body.modelId) || body.modelId.trim() !== body.modelId)) reject('INVALID_INPUT');
     if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 100
       || typeof body.system !== 'string' || !body.system.trim() || body.system.length > 100000
       || typeof body.operationId !== 'string' || !body.operationId.trim() || body.operationId.length > 200
@@ -548,6 +569,10 @@ export const handlers = [
       || !['black', 'brown', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'violet', 'magenta', 'gray', 'aurora'].includes(body.avatar.color)) reject('INVALID_INPUT');
     if (getScenario() === 'model-unavailable') reject('MODEL_UNAVAILABLE');
     if (getScenario() === 'context-window-unsupported') reject('CONTEXT_WINDOW_UNSUPPORTED');
+    // A given model must be a currently selectable catalog entry: unknown or disabled ids are
+    // never mapped to another model. An omitted model keeps the fixed default.
+    if (body.modelId !== undefined && !store.models.some(entry => entry.id === body.modelId && entry.is_enabled !== false
+      && (entry.available_context_windows ?? []).some(window => Number.isSafeInteger(window) && window > 0))) reject('MODEL_UNAVAILABLE');
     const existing = store.operations.get(body.operationId);
     if (existing) {
       if (existing.input !== JSON.stringify(body)) reject('INVALID_INPUT');

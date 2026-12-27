@@ -31,6 +31,8 @@ beforeEach(() => {
       return json({ configured, revision: 'r', sync: { status: configured ? 'ready' : 'none', lastSyncedAt: null } });
     }
     if (path === '/api/environment/default') return json({ environment: { id: 'env', name: 'qoder-bot-env' } });
+    // Issue #120: the creation dialog loads the model catalog when it opens.
+    if (path === '/api/models') return json({ items: [{ id: 'model-qwen', displayName: 'Qwen4-Max', contextWindow: 1000000 }, { id: 'model-glm', displayName: 'GLM-5.4', contextWindow: 1000000 }], defaultModelId: 'model-qwen' });
     if (path === '/api/bots') {
       if (method === 'POST') { const bot = { id: 'new', name: body.name, avatar: body.avatar }; botList.push(bot); return json({ bot }, 201); }
       return json({ items: botList, nextPage: null, cache: { source: 'cloud', stale: false, syncedAt: null } });
@@ -392,17 +394,21 @@ describe('完整前端流程', () => {
     expect(requests.filter(request => request.path.endsWith('/session'))).toHaveLength(1);
     expect(requests.filter(request => request.path.endsWith('/session') && request.method === 'POST')).toHaveLength(0);
   });
-  it('名字和默认头像创建，不暴露模型或提示词输入', async () => {
+  it('名字和默认头像创建，模型菜单默认选中默认模型，不暴露提示词输入', async () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '新建 Bot' }));
     const dialog = screen.getByRole('dialog', { name: '新建 Bot' });
-    expect(within(dialog).queryByLabelText('模型')).toBeNull();
+    // Issue #120: the model menu is listed between the name and the avatar; no prompt input.
     expect(within(dialog).queryByLabelText('提示词')).toBeNull();
+    const modelMenu = within(dialog).getByRole('combobox', { name: '模型' });
+    await waitFor(() => expect(modelMenu).toBeEnabled());
+    expect(modelMenu).toHaveValue('model-qwen');
+    expect(within(modelMenu).getByRole('option', { name: 'Qwen4-Max' })).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText('Bot名字'), '  abc  ');
     await userEvent.click(within(dialog).getByRole('button', { name: '创建' }));
     expect(await screen.findByRole('button', { name: '打开 Bot abc' })).toBeInTheDocument();
-    expect(requests.find(r => r.path === '/api/bots' && r.method === 'POST').body).toMatchObject({ name: 'abc', avatar: { shape: 'star', color: 'blue' }, operationId: expect.any(String) });
+    expect(requests.find(r => r.path === '/api/bots' && r.method === 'POST').body).toMatchObject({ name: 'abc', avatar: { shape: 'star', color: 'blue' }, operationId: expect.any(String), modelId: 'model-qwen' });
     expect(requests.filter(r => r.method === 'POST' && r.path.endsWith('/session'))).toHaveLength(0);
   });
   it('创建未知只读核对更新侧栏，同名不判成功且缺失列表不能移除归档未知入口', async () => {

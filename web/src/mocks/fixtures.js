@@ -98,6 +98,21 @@ export function createIdentity(identity, scenario = 'normal') {
     { id: `vault_mock_${identity}_team`, displayName: `团队凭据 ${suffix}`, createdAt: MOCK_TIME, updatedAt: MOCK_TIME },
     { id: `vault_mock_${identity}_personal`, displayName: `个人凭据 ${suffix}`, createdAt: MOCK_TIME, updatedAt: MOCK_TIME },
   ];
+  // Issue #120/v20: catalog for the creation dialog's model menu, shaped like the real listing
+  // (opaque `mode-<hash>` ids plus display names; a tier-less or disabled entry is filtered).
+  const models = [
+    { id: `mode_${identity}_qwen4max`, display_name: 'Qwen4-Max', is_enabled: true, is_vl: true, efforts: ['none', 'low', 'high'], default_effort: 'high',
+      max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 600000, 800000, 1000000] },
+    { id: `mode_${identity}_ultra`, display_name: '旗舰（Ultra）', is_enabled: true, is_vl: true, efforts: ['none', 'low', 'high'], default_effort: 'high',
+      max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] },
+    { id: `mode_${identity}_glm54`, display_name: 'GLM-5.4', is_enabled: true, is_vl: false, efforts: ['low', 'high'], default_effort: 'high',
+      max_input_tokens: 128000, default_context_window: 128000, available_context_windows: [128000, 200000, 1000000] },
+    { id: `mode_${identity}_deepseek`, display_name: 'DeepSeek-V4-Pro', is_enabled: true, is_vl: true, efforts: ['high'], default_effort: 'high',
+      max_input_tokens: 204000, default_context_window: 200000, available_context_windows: [200000, 204000] },
+    // Filtered by the mock BFF, mirroring the shared core: no usable tier, and disabled.
+    { id: `mode_${identity}_tierless`, display_name: 'Legacy-Tierless', is_enabled: true, max_input_tokens: 100000, available_context_windows: [] },
+    { id: `mode_${identity}_disabled`, display_name: 'Retired-Model', is_enabled: false, available_context_windows: [200000] },
+  ];
   const vaultEntries = new Map([
     [`vault_mock_${identity}_team`, [
       { id: `cred_mock_${identity}_github`, displayName: 'GitHub MCP', authKind: 'oauth', mcpServerUrl: 'https://mcp.example.com/github' },
@@ -105,7 +120,7 @@ export function createIdentity(identity, scenario = 'normal') {
     [`vault_mock_${identity}_personal`, []],
   ]);
   return {
-    bots, sessions, history, vaults, vaultEntries,
+    bots, sessions, history, vaults, vaultEntries, models,
     environment: scenario === 'no-environment' ? null : { id: `env_mock_${identity}_default`, name: 'qoder-bot-env' },
     operations: new Map(), pages: new Map(), runs: new Map(), hiddenMessageIds: new Set(), syncedAt: MOCK_TIME,
   };

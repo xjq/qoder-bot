@@ -64,10 +64,16 @@ test('malformed/oversized JSON returns safe JSON400 without body leakage', async
   });
 });
 
-test('removed model/environment selection APIs do not expose cloud resources', async () => {
+test('the model catalog is business-protected and the removed environment selection API stays absent', async () => {
   const cloud = mockCloud();
   await withApp(cloud, async origin => {
-    for (const path of ['/api/models', '/api/environments']) assert.equal((await api(origin, path)).status, 404);
+    // Issue #120: GET /api/models is a business route. Without a configured PAT it answers
+    // PAT_REQUIRED and never reaches the cloud; the environment selection API is still absent.
+    for (const path of ['/api/models', '/api/environments']) {
+      const result = await api(origin, path);
+      assert.equal(result.status, path === '/api/models' ? 401 : 404);
+      assert.equal(result.data.error.code, path === '/api/models' ? 'PAT_REQUIRED' : 'INVALID_INPUT');
+    }
     assert.equal(cloud.calls.length, 0);
   });
 });

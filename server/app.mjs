@@ -11,6 +11,7 @@ import { createSecurityMiddleware } from './security.mjs';
 import { createConfigRouter } from './routes/config.mjs';
 import { createEnvironmentRouter } from './routes/environment.mjs';
 import { createBotsRouter } from './routes/bots.mjs';
+import { createModelsRouter } from './routes/models.mjs';
 import { createRoutinesRouter } from './routes/routines.mjs';
 import { createSkillsRouter } from './routes/skills.mjs';
 import { createVaultsRouter } from './routes/vaults.mjs';
@@ -54,6 +55,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotation
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
   app.use('/api/config', createConfigRouter({ runtime }));
   app.use('/api/environment', createEnvironmentRouter({ business }));
+  app.use('/api/models', createModelsRouter({ business, runtime }));
   app.use('/api/bots', createBotsRouter({ business, botService, sessionService, runtime }));
   app.use('/api/bots', createRoutinesRouter({ business, runtime }));
   app.use('/api/bots', createSkillsRouter({ business, runtime }));

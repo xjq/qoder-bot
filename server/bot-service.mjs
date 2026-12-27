@@ -4,7 +4,8 @@ import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel,
   validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate,
   isGroupAgent, groupRosterIds, assertGroupMemberEligible, validateGroupBotInput, validateGroupMembersInput, buildGroupAgentBody,
   parseMemoryStorePointer, mergeMemoryStorePointer, validateMemoryStoreId, MEMORY_STORE_POINTER_KEY,
-  parseVaultIds, mergeVaultIds, validateVaultIdsInput, VAULT_IDS_KEY, matchesAgentModel } from './bot-format.mjs';
+  parseVaultIds, mergeVaultIds, validateVaultIdsInput, VAULT_IDS_KEY, matchesAgentModel,
+  projectModelCatalog, resolveBotModel } from './bot-format.mjs';
 import { buildGroupSystemPrompt, groupPromptMemberIds } from './group-prompt.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 import { botPreviews } from './bot-preview.mjs';
@@ -540,9 +541,18 @@ export function createBotService() {
         cache: { source: 'cache', syncedAt: cached.cache?.syncedAt ?? null, stale: true } };
     }
   };
+  // Issue #120: cloud-authoritative read-through of the model catalog for the creation dialog.
+  // No SQLite cache, no stale fallback and no cache field, like vault discovery.
+  const listModels = async context => {
+    assertCurrent(context);
+    const raw = await context.client.listModels();
+    assertCurrent(context);
+    return projectModelCatalog(raw);
+  };
   const createBot = async (context, input) => {
     const validated = validateBotInput(input);
-    const model = validateDefaultModel(await context.client.listModels());
+    // An omitted modelId keeps the default-model semantics; a given one is resolved exactly.
+    const model = resolveBotModel(await context.client.listModels(), validated.modelId);
     assertCurrent(context);
     const raw = await context.client.createAgent({ ...buildAgentBody(validated, model), metadata: { qoderbot_welcome_v1: 'enabled' } }, { operationId: validated.operationId });
     assertCurrent(context);
@@ -833,7 +843,7 @@ export function createBotService() {
     return summary;
   };
   return {
-    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
+    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, listModels, createBot,
     createGroupBot, getGroupMembers, updateGroupMembers, checkGroupMembers,
     reserveSession, isSessionPending, updateBotModel, migrateBotModels,
     registerBotStream(context, id, stop) {
