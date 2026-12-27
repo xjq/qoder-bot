@@ -60,6 +60,10 @@ export interface BotPage { items: Bot[]; nextPage: string | null; cache?: CacheI
 export interface SessionLookup { session: Session | null; cache?: CacheInfo }
 export interface SessionStart { session: Session; initializationError?: ErrorPayload }
 export interface CreateBotResult extends SessionStart { bot: Bot }
+// Issue #122: the whitelisted model catalog projection for choosing a model at Bot creation.
+// The context tier is never chosen or shown by clients; the shared core resolves it.
+export interface ModelCatalogItem { id: string; displayName: string; contextWindow: number }
+export interface ModelCatalog { items: ModelCatalogItem[]; defaultModelId: string | null }
 export interface HistoryPage {
   items: Message[];
   nextPage: string | null;

@@ -20,3 +20,19 @@ describe('error payload mapping (contract v15 fixture)', () => {
     expect(unknownOutcome('SEND_OUTCOME_UNKNOWN')).toBe(true);
   });
 });
+
+// Issue #122: the model errors now describe the chosen model, matching server/errors.mjs and web/src/api.js.
+describe('model error messages for a chosen model', () => {
+  test.each([
+    ['MODEL_UNAVAILABLE', '所选模型不可用'],
+    ['CONTEXT_WINDOW_UNSUPPORTED', '所选模型不支持所需的上下文窗口'],
+  ])('%s keeps its code and reports the selected-model wording', (code, message) => {
+    const ui = toUiError({ code, retryable: false });
+    expect(ui).toEqual({ code, message, retryable: false });
+  });
+
+  test('both are definite rejections, not unknown outcomes', () => {
+    expect(unknownOutcome('MODEL_UNAVAILABLE')).toBe(false);
+    expect(unknownOutcome('CONTEXT_WINDOW_UNSUPPORTED')).toBe(false);
+  });
+});

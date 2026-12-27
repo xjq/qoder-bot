@@ -1,7 +1,9 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
+import { buildSystemPrompt } from '../business/prompt';
 import { HomeScreen } from '../screens/HomeScreen';
 import { ThemeContext, themeOf } from '../ui/tokens';
 
@@ -21,6 +23,16 @@ function fakeOwner() {
     archiveBot: jest.fn(),
     getBot: jest.fn(),
     createBot: jest.fn(),
+    listModels: jest.fn().mockResolvedValue({
+      data: {
+        items: [
+          { id: 'qwen4max', displayName: 'Qwen4-Max', contextWindow: 1000000 },
+          { id: 'mode-b', displayName: 'Mode B', contextWindow: 200000 },
+        ],
+        defaultModelId: 'qwen4max',
+      },
+      revision: 'r1',
+    }),
     loadCollapsedGroups: jest.fn().mockResolvedValue([]),
     saveCollapsedGroups: jest.fn().mockResolvedValue(undefined),
   };
@@ -367,5 +379,120 @@ describe('HomeScreen 分组折叠与展开 (Issue #78)', () => {
     expect(screen.getByLabelText('重命名')).toBeTruthy();
     expect(screen.getByLabelText('移动分组')).toBeTruthy();
     expect(screen.getByLabelText('归档')).toBeTruthy();
+  });
+});
+
+// Issue #122: choosing a model when creating a Bot, wired through the Home screen (Android + iOS).
+describe('HomeScreen 新建 Bot 模型选择 (Issue #122)', () => {
+  const created = {
+    data: {
+      bot: { id: 'bot-new', name: '助手', avatar, group: null, kind: 'chat' as const },
+      session: { id: 'sess-new', botId: 'bot-new', environmentId: 'env', status: 'idle', archived: false, revision: 'r1', sync: { status: 'ok', lastSyncedAt: null } },
+    },
+    revision: 'r1',
+  };
+  const openCreate = async (owner: BusinessOwner, onOpenChat = jest.fn()) => {
+    renderHome(owner, onOpenChat);
+    fireEvent.press(screen.getByLabelText('创建 Bot'));
+    await screen.findByText('Qwen4-Max');
+    return onOpenChat;
+  };
+
+  test('打开创建页即实时读取目录，默认选中 defaultModelId 并随创建提交', async () => {
+    const owner = fakeOwner();
+    (owner.createBot as jest.Mock).mockResolvedValueOnce(created);
+    const onOpenChat = await openCreate(owner);
+    expect(owner.listModels).toHaveBeenCalledTimes(1);
+    expect((owner.listModels as jest.Mock).mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
+    fireEvent.changeText(screen.getByLabelText('Bot 名字'), '助手');
+    fireEvent.press(screen.getByLabelText('创建'));
+    await waitFor(() => expect(owner.createBot).toHaveBeenCalledWith('助手', avatar, buildSystemPrompt('助手'), '22222222-2222-4222-8222-222222222222', 'qwen4max'));
+    await waitFor(() => expect(onOpenChat).toHaveBeenCalledWith(created.data.bot));
+    await waitFor(() => expect(screen.queryByText('创建 Bot')).toBeNull());
+  });
+
+  test('切换模型后以所选模型创建', async () => {
+    const owner = fakeOwner();
+    (owner.createBot as jest.Mock).mockResolvedValueOnce(created);
+    await openCreate(owner);
+    fireEvent.press(screen.getByLabelText('模型'));
+    fireEvent.press(screen.getByLabelText('选择模型 Mode B'));
+    await waitFor(() => expect(screen.queryByText('选择模型')).toBeNull());
+    fireEvent.changeText(screen.getByLabelText('Bot 名字'), '助手');
+    fireEvent.press(screen.getByLabelText('创建'));
+    await waitFor(() => expect(owner.createBot).toHaveBeenCalledWith('助手', avatar, buildSystemPrompt('助手'), '22222222-2222-4222-8222-222222222222', 'mode-b'));
+  });
+
+  test('创建被 MODEL_UNAVAILABLE 拒绝：显示所选模型文案与重新加载入口，不提供核对入口', async () => {
+    const owner = fakeOwner();
+    (owner.createBot as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('unavailable'), { code: 'MODEL_UNAVAILABLE' }));
+    await openCreate(owner);
+    fireEvent.changeText(screen.getByLabelText('Bot 名字'), '助手');
+    fireEvent.press(screen.getByLabelText('创建'));
+    await screen.findByText('所选模型不可用');
+    expect(screen.getByLabelText('重新加载模型')).toBeTruthy();
+    expect(screen.queryByLabelText('核对 Bot 列表')).toBeNull();
+    expect(screen.getByLabelText('Bot 名字')).toHaveProp('editable', true);
+    fireEvent.press(screen.getByLabelText('重新加载模型'));
+    await waitFor(() => expect(owner.listModels).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('所选模型不可用')).toBeNull());
+  });
+
+  test('创建结果未知：冻结晶草稿，只读核对刷新列表且不重发创建', async () => {
+    const owner = fakeOwner();
+    (owner.createBot as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('unknown'), { code: 'CREATE_OUTCOME_UNKNOWN' }));
+    await openCreate(owner);
+    fireEvent.changeText(screen.getByLabelText('Bot 名字'), '助手');
+    fireEvent.press(screen.getByLabelText('创建'));
+    await screen.findByText('创建结果待确认，请核对 Bot 列表');
+    expect(screen.getByLabelText('Bot 名字')).toHaveProp('editable', false);
+    expect(screen.getByRole('button', { name: '模型' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
+    expect(screen.queryByLabelText('重新加载模型')).toBeNull();
+    const before = (owner.listBots as jest.Mock).mock.calls.length;
+    fireEvent.press(screen.getByLabelText('核对 Bot 列表'));
+    await screen.findByText('已核对 Bot 列表，创建结果仍待确认；不会按同名判断成功或自动重发');
+    expect((owner.listBots as jest.Mock).mock.calls.length).toBe(before + 1);
+    expect(owner.createBot).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
+    expect(screen.getByLabelText('Bot 名字')).toHaveProp('editable', false);
+  });
+
+  test('核对本身失败时显示脱敏失败提示，结果保持未知', async () => {
+    const owner = fakeOwner();
+    (owner.createBot as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('unknown'), { code: 'CREATE_OUTCOME_UNKNOWN' }));
+    (owner.listBots as jest.Mock).mockResolvedValueOnce({ data: { items: [bot], nextPage: null, cache, previews: {} }, revision: 'r1' });
+    await openCreate(owner);
+    fireEvent.changeText(screen.getByLabelText('Bot 名字'), '助手');
+    fireEvent.press(screen.getByLabelText('创建'));
+    await screen.findByText('创建结果待确认，请核对 Bot 列表');
+    (owner.listBots as jest.Mock).mockRejectedValueOnce(new Error('private upstream detail'));
+    fireEvent.press(screen.getByLabelText('核对 Bot 列表'));
+    await screen.findByText('无法核对 Bot 列表：服务暂时不可用；创建结果仍待确认');
+    expect(screen.queryByText(/private upstream detail/)).toBeNull();
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
+    expect(owner.createBot).toHaveBeenCalledTimes(1);
+  });
+
+  test('新建群聊不读取目录、不展示模型选择', async () => {
+    const owner = fakeOwner();
+    renderHome(owner);
+    await screen.findByText('小星');
+    fireEvent.press(screen.getByLabelText('新建群聊'));
+    await screen.findByLabelText('群聊名字');
+    expect(owner.listModels).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '模型' })).toBeNull();
+  });
+
+  test.each([
+    ['ios', 'padding'],
+    ['android', undefined],
+  ] as const)('%s 创建页由 KeyboardAvoidingView(%s) 包裹', async (os, behavior) => {
+    const replaced = jest.replaceProperty(Platform, 'OS', os);
+    try {
+      await openCreate(fakeOwner());
+      const kav = screen.UNSAFE_getByType(KeyboardAvoidingView);
+      expect(kav.props.behavior).toBe(behavior);
+    } finally { replaced.restore(); }
   });
 });

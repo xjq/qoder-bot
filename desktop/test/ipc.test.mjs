@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 
 const origin = 'http://127.0.0.1:8088';
-const methods = ['getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage', 'cancelSession', 'ensureEnvironment',
+const methods = ['listModels', 'getConfig', 'configure', 'disconnect', 'listBots', 'createBot', 'getBot', 'renameBot', 'checkBotName', 'moveBot', 'checkBotGroup', 'archiveBot', 'findSession', 'startSession', 'getSession', 'getHistory', 'getTimeline', 'sendMessage', 'cancelSession', 'ensureEnvironment',
   'createGroupBot', 'getGroupMembers', 'updateGroupMembers', 'checkGroupMembers',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
   'listVaults', 'listVaultAuthEntries', 'updateBotVaults', 'checkBotVaults',
@@ -693,4 +693,126 @@ test('session.rotated frames pass the strict whitelist; malformed rotations are 
   ];
   for (const bad of badFrames) await assert.rejects(s.onEvent(bad));
   s.resolve();
+});
+
+// Issue #122: listModels and createBot.modelId unlock the shared CreateBotDialog on Windows/macOS.
+test('listModels is a read-only pass-through: no input field, revision checked, catalog projected as-is', async t => {
+  const catalog = { items: [{ id: 'qwen4max', displayName: 'Qwen4-Max', contextWindow: 1000000 }, { id: 'mode-x', displayName: 'Mode X', contextWindow: 200000 }], defaultModelId: 'qwen4max' };
+  const f = await setup(t);
+  f.runtime.execute = async (method, input, options) => {
+    f.calls.push({ method, input, options });
+    return { data: catalog, revision: 'rev-one' };
+  };
+  const result = await f.business('listModels');
+  assert.deepEqual(result, { ok: true, data: catalog, revision: 'rev-one' });
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].method, 'listModels');
+  assert.deepEqual(f.calls[0].input, {});
+  assert.equal(f.calls[0].options.revision, 'rev-one');
+  assert.ok(f.calls[0].options.signal instanceof AbortSignal);
+  rejected(await f.business('listModels', { page: 'x' }));
+  rejected(await f.business('listModels', { modelId: 'qwen4max' }));
+  rejected(await f.business('listModels', { items: [] }));
+  assert.equal(f.calls.length, 1, 'rejected envelopes never reach the runtime');
+  // With no configuration revision known locally yet, the runtime is the authority: a stale
+  // revision reaches it and the mismatched answer is withheld as CONFIG_CHANGED.
+  rejected(await f.business('listModels', {}, { revision: 'rev-stale' }), 'CONFIG_CHANGED');
+  assert.equal(f.calls.at(-1).options.revision, 'rev-stale');
+  const withoutRevision = await f.invoke('listModels', { requestId: randomUUID(), input: {} });
+  rejected(withoutRevision, 'INVALID_INPUT');
+  assert.equal(f.calls.length, 2);
+  rejected(await f.invoke('listModels', { requestId: 'not-a-uuid', revision: 'rev-one', input: {} }), 'INVALID_INPUT');
+  rejected(await f.invoke('listModels', { requestId: randomUUID(), revision: 'rev-one', input: {} }, { sender: {}, senderFrame: {} }), 'FORBIDDEN_ORIGIN');
+  assert.equal(f.calls.length, 2);
+});
+
+test('listModels result with a private key is withheld instead of being forwarded to the renderer', async t => {
+  const f = await setup(t);
+  f.runtime.execute = async () => ({ data: { items: [{ id: 'mode', displayName: 'Mode', contextWindow: 1, token: 'secret' }], defaultModelId: null }, revision: 'rev-one' });
+  const result = await f.business('listModels');
+  rejected(result, 'CLOUD_ERROR');
+  assert.equal(JSON.stringify(result).includes('secret'), false);
+  f.runtime.execute = async () => ({ data: { items: [{ id: 'mode', displayName: 'Mode', contextWindow: 1, description: 'private upstream description' }], defaultModelId: 'mode' }, revision: 'rev-one' });
+  rejected(await f.business('listModels'), 'CLOUD_ERROR');
+});
+
+test('createBot accepts a shared-validated modelId and rejects malformed ids before the runtime', async t => {
+  const f = await setup(t);
+  const base = { name: 'sample', system: 'default', avatar: { shape: 'star', color: 'blue' }, operationId: '11111111-1111-4111-8111-111111111111' };
+  assert.equal((await f.business('createBot', base)).ok, true);
+  assert.deepEqual(f.calls.at(-1).input, base);
+  assert.equal((await f.business('createBot', { ...base, modelId: 'qwen4max' })).ok, true);
+  assert.deepEqual(f.calls.at(-1).input, { ...base, modelId: 'qwen4max' });
+  assert.equal((await f.business('createBot', { ...base, modelId: 'x'.repeat(256) })).ok, true);
+  assert.equal((await f.business('createBot', { ...base, modelId: 'mode/with space-名字·𝒳' })).ok, true);
+  assert.equal(f.calls.length, 4);
+  for (const modelId of ['', ' ', ' qwen4max', 'qwen4max ', 'x'.repeat(257), 42, null, true, { id: 'qwen4max' }, ['qwen4max'], 'mode\u0000x', 'mode\n', 'mode\u007f', 'mode\u0085x', '\ud83d', 'mode\ud800x']) {
+    rejected(await f.business('createBot', { ...base, modelId }), 'INVALID_INPUT');
+  }
+  for (const key of ['model', 'context_window', 'tools', 'description', 'mcp', 'MCP', 'model_id']) {
+    rejected(await f.business('createBot', { ...base, [key]: 'override' }), 'INVALID_INPUT');
+  }
+  assert.equal(f.calls.length, 4, 'every rejected envelope is stopped before runtime.execute');
+});
+
+// `pending` leaves one listModels call unresolved in the runtime; the caller settles it late.
+function pendingModels(f, hold = true) {
+  const calls = [];
+  f.runtime.execute = (method, input, options) => {
+    const call = { method, input, options };
+    calls.push(call);
+    if (method !== 'listModels' || !hold) return Promise.resolve({ data: { items: [], defaultModelId: null }, revision: options.revision });
+    return new Promise(resolve => { call.settle = resolve; });
+  };
+  return calls;
+}
+const lateCatalog = { data: { items: [{ id: 'mode', displayName: 'Mode', contextWindow: 1 }], defaultModelId: 'mode' }, revision: 'rev-one' };
+
+test('qoderbot:abort and owner disposal each cancel an in-flight listModels; its late result never escapes', async t => {
+  for (const cancel of ['abort', 'closed', 'render-process-gone']) {
+    const f = await setup(t);
+    const calls = pendingModels(f);
+    const requestId = randomUUID();
+    const running = f.invoke('listModels', { requestId, revision: 'rev-one', input: {} }, f.event());
+    await pause();
+    assert.equal(calls.length, 1);
+    if (cancel === 'abort') {
+      assert.deepEqual(await f.invoke('abort', { requestId }, f.event()), { ok: true, data: { requestId } });
+    } else if (cancel === 'closed') {
+      f.window.emit('closed');
+    } else {
+      f.window.webContents.emit('render-process-gone');
+    }
+    calls[0].settle(lateCatalog);
+    const result = await running;
+    rejected(result, 'CONFIG_CHANGED');
+    assert.equal(JSON.stringify(result).includes('"displayName"'), false);
+    // A replacement renderer may not abort or reuse the cancelled request id.
+    const replacement = windowFixture();
+    f.setWindow(replacement);
+    rejected(await f.invoke('abort', { requestId }, { sender: replacement.webContents, senderFrame: replacement.webContents.mainFrame }));
+    f.installed.close();
+  }
+});
+
+test('a configuration revision change aborts an in-flight listModels before its late result escapes', async t => {
+  const f = await setup(t);
+  let finish;
+  let started;
+  f.runtime.execute = (method, _input, options) => {
+    if (method === 'listModels') return new Promise(resolve => { finish = resolve; started?.(); });
+    return Promise.resolve({ data: { configured: true }, revision: method === 'configure' ? 'rev-two' : options.revision });
+  };
+  const pending = f.business('listModels');
+  await new Promise(resolve => { started = resolve; });
+  assert.equal((await f.business('configure', { pat: 'synthetic-pat' }, { revision: undefined })).ok, true);
+  finish(lateCatalog);
+  rejected(await pending, 'CONFIG_CHANGED');
+  // Under the new revision a listModels call may start, and the stale revision is now refused up front.
+  rejected(await f.business('listModels', {}, { revision: 'rev-one' }), 'CONFIG_CHANGED');
+  // Under the new revision the catalog loads again; the stub answers with the matching revision.
+  const fresh = f.business('listModels', {}, { revision: 'rev-two' });
+  await pause();
+  finish({ data: lateCatalog.data, revision: 'rev-two' });
+  assert.deepEqual(await fresh, { ok: true, data: lateCatalog.data, revision: 'rev-two' });
 });

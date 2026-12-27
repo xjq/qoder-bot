@@ -1,10 +1,12 @@
 import { AppError, asAppError, errorEnvelope } from '../../server/errors.mjs';
 import { IMAGE_MAX, FILE_MAX, TOTAL_MAX } from '../../server/attachments.mjs';
-import { SHAPES, COLORS, VAULT_IDS_MAX } from '../../server/bot-format.mjs';
+import { SHAPES, COLORS, VAULT_IDS_MAX, validateModelId } from '../../server/bot-format.mjs';
 
 const BUSINESS = Object.freeze({
+  // listModels (#122): read-only pass-through of the QCA model catalog; takes no input field.
+  listModels: [],
   getConfig: [], configure: ['pat'], disconnect: [], listBots: ['page'],
-  createBot: ['name', 'system', 'avatar', 'operationId'], getBot: ['botId'],
+  createBot: ['name', 'system', 'avatar', 'operationId', 'modelId'], getBot: ['botId'],
   createGroupBot: ['name', 'avatar', 'operationId', 'members'],
   getGroupMembers: ['botId'], updateGroupMembers: ['botId', 'members'], checkGroupMembers: ['botId', 'members'],
   renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
@@ -63,6 +65,11 @@ function inputFor(method, input) {
       if (value !== undefined) text(value);
     } else if (key === 'operationId') { if (method === 'checkRoutineCreate' || method === 'checkSkillCreate') { if (value !== undefined) text(value); } else uuid(value); }
     else if (key === 'page') cursor(value);
+    else if (key === 'modelId') {
+      // #122: optional; when present it must satisfy the shared rule source. Omitted keeps the
+      // default model, and the catalog tier is chosen by the shared core, never by the bridge.
+      if (value !== undefined) validateModelId(value);
+    }
     else if (key === 'avatar') { object(value, ['shape', 'color']); text(value.shape); text(value.color); }
     else if (key === 'members') {
       if (!Array.isArray(value) || value.length < 1 || value.length > 10) invalid();

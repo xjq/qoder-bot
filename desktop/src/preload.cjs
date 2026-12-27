@@ -9,7 +9,7 @@ const methods = [
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine',
   'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
   'listVaults', 'listVaultAuthEntries', 'updateBotVaults', 'checkBotVaults',
-  'getUpdateState', 'checkForUpdates', 'installUpdate',
+  'listModels', 'getUpdateState', 'checkForUpdates', 'installUpdate',
 ];
 const bridge = {};
 for (const method of methods) {

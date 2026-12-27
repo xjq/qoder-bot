@@ -1,81 +1,274 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AvatarPicker } from '../components/AvatarPicker';
+import { toUiError, unknownOutcome } from '../business/errors';
+import type { ModelCatalog, ModelCatalogItem } from '../business/types';
 import type { Avatar } from '../types';
+import { CheckIcon } from '../ui/icons';
 import { DEFAULT_AVATAR } from '../ui/marks';
-import { layout, radius, type, useTheme } from '../ui/tokens';
+import { elevation, layout, radius, type, useTheme } from '../ui/tokens';
 
-export interface CreateBotInput { name: string; avatar: Avatar }
+export interface CreateBotInput {
+  name: string;
+  avatar: Avatar;
+  /** Present only when the screen has a model catalog to choose from (Issue #122). */
+  modelId?: string;
+  operationId?: string;
+}
 export interface CreateBotScreenProps {
   onCreate: (input: CreateBotInput) => void | Promise<void>;
   onClose: () => void;
   canCreate: boolean;
   busy: boolean;
   error: string | null;
+  /** Code of `error`, when the owner reported one; drives the model-retry and outcome-unknown states. */
+  errorCode?: string | null;
+  /** A configuration change reloads the catalog and closes the model picker. */
+  revision?: string;
+  /** Without it the screen sends no catalog request and submits only name and avatar. */
+  loadModels?: (signal: AbortSignal) => Promise<ModelCatalog>;
+  newOperationId?: () => string;
+  onClearError?: () => void;
+  /** Read-only Bot list refresh offered while a creation result is unknown. */
+  onCheckBots?: () => void | Promise<void>;
 }
-export function CreateBotScreen({ onCreate, onClose, canCreate, busy, error }: CreateBotScreenProps) {
-  const { p } = useTheme();
+
+// What the picker shows for one model. The context tier stays out of the screen by design.
+interface PickableModel { id: string; displayName: string }
+
+// Only well-formed entries reach the picker; a blank display name falls back to the id.
+const selectable = (items: ModelCatalogItem[]): PickableModel[] => items
+  .filter(model => model && typeof model.id === 'string' && model.id)
+  .map(model => ({ id: model.id, displayName: typeof model.displayName === 'string' && model.displayName.trim() ? model.displayName : model.id }));
+
+export function CreateBotScreen({
+  onCreate, onClose, canCreate, busy, error, errorCode, revision, loadModels, newOperationId, onClearError, onCheckBots,
+}: CreateBotScreenProps) {
+  const { dark, p } = useTheme();
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState<Avatar>({ ...DEFAULT_AVATAR });
   const [locked, setLocked] = useState(false);
   const [unknown, setUnknown] = useState(false);
-  const submitted = useRef<{ name: string; avatar: Avatar; error: string | null; inFlight: boolean; acknowledged: boolean; sawBusy: boolean } | null>(null);
+  const [modelId, setModelId] = useState('');
+  // Catalog state: modelsLoading → models (non-empty list) | modelsError | neither (empty catalog).
+  const [modelsLoading, setModelsLoading] = useState(Boolean(loadModels));
+  const [models, setModels] = useState<PickableModel[]>([]);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  // True once a load has shown the catalog unusable (failed or empty). It stays true through a reload
+  // so the retry control does not blink away, and clears only on a non-empty catalog.
+  const [catalogBlocked, setCatalogBlocked] = useState(false);
+  // A reload the user asked for keeps its control on screen (disabled) until it has answered.
+  const [reloadPending, setReloadPending] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const submitted = useRef<{ name: string; avatar: Avatar; modelId: string; error: string | null; inFlight: boolean; acknowledged: boolean; sawBusy: boolean } | null>(null);
   const mounted = useRef(true);
+  const modelsRequest = useRef<AbortController | null>(null);
+  const modelIdRef = useRef('');
+  // The operation id belongs to one draft: any edit of name, avatar or model starts a new id, and the
+  // same draft resubmitted after a definite rejection reuses it. Minted once, not on every render.
+  const operation = useRef<string | undefined>(undefined);
+  if (operation.current === undefined) operation.current = newOperationId?.();
+  // Callbacks are read through refs so an inline function from a parent never re-runs a catalog load.
+  const loadModelsRef = useRef(loadModels);
+  const newOperationIdRef = useRef(newOperationId);
+  const onClearErrorRef = useRef(onClearError);
+  loadModelsRef.current = loadModels;
+  newOperationIdRef.current = newOperationId;
+  onClearErrorRef.current = onClearError;
+  const selectModel = typeof loadModels === 'function';
+  const selectModelRef = useRef(selectModel);
+  selectModelRef.current = selectModel;
+
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; submitted.current = null; };
   }, []);
+
+  // Each load owns its AbortController: an unmount, a newer load or a revision change aborts the one
+  // in flight, and its late result or failure never reaches state.
+  const loadCatalog = async () => {
+    const fetchCatalog = loadModelsRef.current;
+    if (!fetchCatalog) return;
+    modelsRequest.current?.abort();
+    const current = new AbortController();
+    modelsRequest.current = current;
+    setModelsLoading(true);
+    try {
+      const result = await fetchCatalog(current.signal);
+      if (modelsRequest.current !== current || !mounted.current) return;
+      if (!result || typeof result !== 'object' || !Array.isArray(result.items)) throw new Error('catalog shape');
+      const items = selectable(result.items);
+      setModels(items); setModelsError(null); setCatalogBlocked(items.length === 0); setReloadPending(false);
+      const nextId = items.find(model => model.id === result.defaultModelId)?.id ?? items[0]?.id ?? '';
+      // A different selection is a changed draft: new operation id. The first load has no earlier
+      // submit result to clear; a selection replaced by a reload does.
+      if (nextId !== modelIdRef.current) {
+        const replaced = modelIdRef.current !== '';
+        modelIdRef.current = nextId; setModelId(nextId);
+        operation.current = newOperationIdRef.current?.();
+        if (replaced) onClearErrorRef.current?.();
+      }
+    } catch (failure) {
+      if (modelsRequest.current !== current || !mounted.current) return;
+      // Only the sanitized message is shown; the original error never reaches the screen.
+      setModelsError(toUiError(failure).message); setCatalogBlocked(true); setReloadPending(false);
+    } finally { if (modelsRequest.current === current) setModelsLoading(false); }
+  };
   useEffect(() => {
-    const operation = submitted.current;
-    if (!operation) return;
-    if (busy) operation.sawBusy = true;
-    if (name !== operation.name || avatar !== operation.avatar || error !== operation.error || (operation.sawBusy && !busy)) {
-      operation.acknowledged = true; setUnknown(false);
+    if (!selectModelRef.current) return;
+    void loadCatalog();
+    return () => { modelsRequest.current?.abort(); modelsRequest.current = null; };
+  }, [revision]);
+
+  const resultUnknown = unknown || unknownOutcome(errorCode ?? undefined);
+  // While a creation is in flight, or its outcome is unknown, the model belongs to a frozen draft.
+  const modelFrozen = busy || locked || resultUnknown;
+  const avatarFrozen = busy || resultUnknown;
+  // A frozen draft or a configuration change leaves nothing to pick from.
+  useEffect(() => { if (modelFrozen) setPickerOpen(false); }, [modelFrozen, revision]);
+
+  useEffect(() => {
+    const current = submitted.current;
+    if (!current) return;
+    if (busy) current.sawBusy = true;
+    if (name !== current.name || avatar !== current.avatar || modelId !== current.modelId || error !== current.error || (current.sawBusy && !busy)) {
+      current.acknowledged = true; setUnknown(false);
     }
-    if (operation.acknowledged && !operation.inFlight) { submitted.current = null; setLocked(false); }
-  }, [busy, error, name, avatar]);
+    if (current.acknowledged && !current.inFlight) { submitted.current = null; setLocked(false); }
+  }, [busy, error, name, avatar, modelId]);
+
+  const editDraft = () => {
+    operation.current = newOperationIdRef.current?.();
+    onClearErrorRef.current?.();
+  };
+  // An unknown outcome leaves the draft as submitted: the idempotency key must keep matching it.
+  const editName = (value: string) => { if (resultUnknown) return; setName(value); editDraft(); };
+  const editAvatar = (value: Avatar) => { setAvatar(value); editDraft(); };
+  const editModel = (nextId: string) => {
+    // Choosing the model that is already selected changes nothing: same draft, same operation id.
+    if (nextId === modelIdRef.current) return;
+    modelIdRef.current = nextId; setModelId(nextId); editDraft();
+  };
+  // A reload the user asked for starts over: the previous submit result no longer applies.
+  const reloadModels = () => {
+    if (busy || locked || resultUnknown) return;
+    onClearErrorRef.current?.(); setReloadPending(true); void loadCatalog();
+  };
+  const openPicker = () => {
+    if (modelFrozen || modelsLoading || models.length === 0) return;
+    Keyboard.dismiss(); setPickerOpen(true);
+  };
+  const closePicker = () => setPickerOpen(false);
+  const checkBots = () => { if (!busy) void onCheckBots?.(); };
+
   const trimmedName = name.trim();
   const oversized = trimmedName.length > 100;
-  const enabled = canCreate && !busy && !locked && trimmedName.length >= 1 && !oversized;
+  const modelReady = !selectModel || (!modelsLoading && !catalogBlocked && models.length > 0 && modelId !== '');
+  const enabled = canCreate && !busy && !locked && trimmedName.length >= 1 && !oversized && modelReady && !resultUnknown;
   const create = () => {
     if (!enabled || submitted.current) return;
-    const operation = { name, avatar, error, inFlight: true, acknowledged: false, sawBusy: false };
-    submitted.current = operation; setLocked(true); setUnknown(false);
+    const current = { name, avatar, modelId, error, inFlight: true, acknowledged: false, sawBusy: false };
+    submitted.current = current; setLocked(true); setUnknown(false);
     const settle = (failed = false) => {
-      if (!mounted.current || submitted.current !== operation) return;
-      operation.inFlight = false;
-      if (failed && !operation.acknowledged) setUnknown(true);
-      if (operation.acknowledged) { submitted.current = null; setLocked(false); }
+      if (!mounted.current || submitted.current !== current) return;
+      current.inFlight = false;
+      if (failed && !current.acknowledged) setUnknown(true);
+      if (current.acknowledged) { submitted.current = null; setLocked(false); }
     };
+    const input: CreateBotInput = { name: trimmedName, avatar };
+    if (selectModel) { input.modelId = modelId; input.operationId = operation.current; }
     try {
-      const result = onCreate({ name: trimmedName, avatar });
-      if (result) void Promise.resolve(result).then(() => settle(), () => settle(true));
+      const outcome = onCreate(input);
+      if (outcome) void Promise.resolve(outcome).then(() => settle(), () => settle(true));
       else settle();
     } catch { settle(true); }
   };
-  return <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: p.main }}
-    contentContainerStyle={{ paddingTop: Math.max(insets.top, 16) }}>
-    <View testID="create-safe-area" style={[styles.screen, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-      <View style={styles.header}><Text style={[type.headerTitle, { color: p.ink }]}>创建 Bot</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={onClose} style={styles.close}><Text style={[type.rowName, { color: p.ink2 }]}>关闭</Text></Pressable></View>
-      <TextInput accessibilityLabel="Bot 名字" value={name} onChangeText={setName} editable={!busy} placeholder="Bot 名字" placeholderTextColor={p.ink3}
-        style={[styles.input, { color: p.ink, backgroundColor: p.card, borderColor: p.line2 }]} />
-      <View pointerEvents={busy ? 'none' : 'auto'} accessibilityElementsHidden={busy} importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}>
-        <AvatarPicker value={avatar} onChange={value => { if (!busy) setAvatar(value); }} /></View>
-      {oversized ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>Bot 名字须为 1–100 个字符</Text> : null}
-      {!canCreate ? <Text accessibilityRole="alert" style={[type.small, { color: p.ink2 }]}>固定提示词尚未配置</Text> : null}
-      {error || unknown ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{error || '创建结果未知，请核对记录后重试'}</Text> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="创建" disabled={!enabled} accessibilityState={{ disabled: !enabled }} onPress={create}
-        style={[styles.create, { backgroundColor: enabled ? p.primaryBg : p.primaryDisabledBg }]}><Text style={[type.button, { color: enabled ? p.primaryInk : p.primaryDisabledInk }]}>{busy ? '创建中…' : '创建'}</Text></Pressable>
-    </View>
-  </ScrollView>;
+
+  const modelRejected = errorCode === 'MODEL_UNAVAILABLE' || errorCode === 'CONTEXT_WINDOW_UNSUPPORTED';
+  const triggerDisabled = modelFrozen || modelsLoading || models.length === 0;
+  let modelStatus: string;
+  let modelHint: string | null = null;
+  if (modelsLoading) modelStatus = '正在加载可用模型…';
+  else if (catalogBlocked) {
+    modelStatus = modelsError ? '加载模型失败' : '暂无可用模型';
+    modelHint = modelsError ? `无法加载可用模型：${modelsError}` : '当前账号暂无可用模型';
+  } else modelStatus = models.find(model => model.id === modelId)?.displayName ?? '';
+  const showReload = Boolean(selectModel && !resultUnknown && (catalogBlocked || modelRejected || reloadPending));
+
+  return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.main }}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ paddingTop: Math.max(insets.top, 16) }}>
+      <View testID="create-safe-area" style={[styles.screen, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <View style={styles.header}><Text style={[type.headerTitle, { color: p.ink }]}>创建 Bot</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={onClose} style={styles.close}><Text style={[type.rowName, { color: p.ink2 }]}>关闭</Text></Pressable></View>
+        <TextInput accessibilityLabel="Bot 名字" value={name} onChangeText={editName} editable={!busy && !resultUnknown}
+          placeholder="Bot 名字" placeholderTextColor={p.ink3}
+          style={[styles.input, { color: p.ink, backgroundColor: p.card, borderColor: p.line2 }]} />
+        {selectModel ? <View style={styles.modelField}>
+          <Text accessible={false} style={[type.small, { color: p.ink2 }]}>模型</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="模型" disabled={triggerDisabled} accessibilityState={{ disabled: triggerDisabled, busy: modelsLoading }}
+            onPress={openPicker} style={[styles.input, styles.trigger, { backgroundColor: p.card, borderColor: p.line2, opacity: triggerDisabled ? 0.45 : 1 }]}>
+            <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flex: 1 }]}>{modelStatus}</Text>
+            <Text accessible={false} style={[type.rowName, { color: p.ink2 }]}>▾</Text>
+          </Pressable>
+          {modelHint ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{modelHint}</Text> : null}
+          {showReload ? <Pressable accessibilityRole="button" accessibilityLabel="重新加载模型" disabled={busy || locked || modelsLoading}
+            accessibilityState={{ disabled: busy || locked || modelsLoading, busy: modelsLoading }} onPress={reloadModels}
+            style={[styles.reload, { borderColor: p.line2, opacity: busy || locked || modelsLoading ? 0.45 : 1 }]}>
+            <Text style={[type.button, { color: p.ink }]}>重新加载模型</Text>
+          </Pressable> : null}
+        </View> : null}
+        {/* An unknown outcome freezes the avatar with the rest of the submitted draft. */}
+        <View pointerEvents={avatarFrozen ? 'none' : 'auto'} accessibilityElementsHidden={avatarFrozen} importantForAccessibility={avatarFrozen ? 'no-hide-descendants' : 'auto'}>
+          <AvatarPicker value={avatar} onChange={value => { if (!avatarFrozen) editAvatar(value); }} /></View>
+        {oversized ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>Bot 名字须为 1–100 个字符</Text> : null}
+        {!canCreate ? <Text accessibilityRole="alert" style={[type.small, { color: p.ink2 }]}>固定提示词尚未配置</Text> : null}
+        {error || unknown ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{error || '创建结果未知，请核对记录后重试'}</Text> : null}
+        {resultUnknown && onCheckBots ? <Pressable accessibilityRole="button" accessibilityLabel="核对 Bot 列表" disabled={busy} accessibilityState={{ disabled: busy, busy }}
+          onPress={checkBots} style={[styles.secondary, { borderColor: p.line2, opacity: busy ? 0.45 : 1 }]}>
+          <Text style={[type.button, { color: p.ink }]}>{busy ? '正在核对 Bot 列表' : '核对 Bot 列表'}</Text>
+        </Pressable> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel="创建" disabled={!enabled} accessibilityState={{ disabled: !enabled }} onPress={create}
+          style={[styles.create, { backgroundColor: enabled ? p.primaryBg : p.primaryDisabledBg }]}><Text style={[type.button, { color: enabled ? p.primaryInk : p.primaryDisabledInk }]}>{busy ? '创建中…' : '创建'}</Text></Pressable>
+      </View>
+    </ScrollView>
+    <Modal visible={pickerOpen && selectModel} transparent animationType="fade" statusBarTranslucent onRequestClose={closePicker}>
+      <View style={[styles.backdrop, { backgroundColor: p.scrim }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭弹窗" style={StyleSheet.absoluteFill} onPress={closePicker} />
+        <View testID="model-picker" style={[styles.sheet, { backgroundColor: p.card, borderColor: p.line, ...elevation('modal', dark) }]}>
+          <Text style={[type.title, { color: p.ink }]}>选择模型</Text>
+          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+            {models.map(model => {
+              const selected = model.id === modelId;
+              return <Pressable key={model.id} accessibilityRole="button" accessibilityLabel={`选择模型 ${model.displayName}`}
+                accessibilityState={{ selected }} onPress={() => { editModel(model.id); closePicker(); }}
+                style={[styles.option, { backgroundColor: selected ? p.active : p.card }]}>
+                <Text numberOfLines={1} style={[type.rowName, { color: selected ? p.accent : p.ink, flex: 1 }]}>{model.displayName}</Text>
+                {selected ? <CheckIcon /> : null}
+              </Pressable>;
+            })}
+          </ScrollView>
+          <Pressable accessibilityRole="button" accessibilityLabel="取消" onPress={closePicker} style={[styles.secondary, { borderColor: p.line2 }]}>
+            <Text style={[type.button, { color: p.ink }]}>取消</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  </KeyboardAvoidingView>;
 }
 const styles = StyleSheet.create({
   screen: { paddingHorizontal: 20, gap: 16 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   close: { minHeight: layout.touchTarget, minWidth: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
   input: { ...type.rowName, minHeight: 48, borderWidth: 1, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
+  trigger: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  modelField: { gap: 8 },
+  reload: { minHeight: layout.touchTarget, borderWidth: 1, borderRadius: radius.control, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
+  secondary: { minHeight: layout.touchTarget, borderWidth: 1, borderRadius: radius.control, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
   create: { minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
+  backdrop: { flex: 1, justifyContent: 'center', paddingHorizontal: layout.dialogPadding },
+  sheet: { maxHeight: '72%', borderRadius: radius.dialog, borderWidth: 1, padding: layout.dialogPadding, gap: 14 },
+  list: { flexGrow: 0, flexShrink: 1 },
+  option: { minHeight: layout.touchTarget, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderRadius: radius.control },
 });
