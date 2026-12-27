@@ -58,7 +58,7 @@ export function BotPropertiesPanel({
   const activeModelName = botModelLoading && !botModel
     ? '加载中…'
     : matchedModel?.displayName || botModel?.id || (botModelError ? '获取失败' : '未配置');
-  const activeCtx = formatContextWindow(botModel?.contextWindow ?? matchedModel?.maxContextWindow ?? null);
+  const activeCtx = formatContextWindow(botModel?.contextWindow ?? null);
   const modelDisabled = blocked || chatStale || modelSaving || Boolean(modelUnknown) || (modelsLoading && !models.length);
 
   // Authoritative group roster from GET /members, falling back to Bot summary only while loading.

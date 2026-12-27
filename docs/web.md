@@ -24,7 +24,7 @@
 | 群聊（C161） | [group-chat.js](../web/src/group-chat.js)、[CreateGroupDialog.jsx](../web/src/components/CreateGroupDialog.jsx)、[GroupMembersDialog.jsx](../web/src/components/GroupMembersDialog.jsx)、[useGroupMembers.js](../web/src/useGroupMembers.js) | 只消费契约 v17 群聊端点与 `speaker`/`mentions`；输入辅助与名录呈现，不复制共享核心名录权威、归属解析或接力排序 |
 | 会话与聊天 | [SessionStart.jsx](../web/src/components/SessionStart.jsx)、[MessageList.jsx](../web/src/components/MessageList.jsx)、[Composer.jsx](../web/src/components/Composer.jsx) | 会话入口、消息排版/滚动、键盘与按钮事件适配 |
 | 头像与提示词适配 | [avatar.js](../web/src/avatar.js)、[BotAvatar.jsx](../web/src/components/BotAvatar.jsx)、[AvatarPicker.jsx](../web/src/components/AvatarPicker.jsx)、[bot-prompt.js](../web/src/bot-prompt.js) | 归一化/受控 SVG、选择器与创建正文生成入口 |
-| 主题与外观 | [theme](../web/src/theme/)、[AppearanceSection.jsx](../web/src/components/AppearanceSection.jsx) | 纯函数解析设计 Token 并写入 `--qb-*` 变量；偏好只存本浏览器，不进入凭据、缓存或接口 |
+| 主题与外观 | [theme](../web/src/theme/)、[SettingsMenu.jsx](../web/src/components/SettingsMenu.jsx)、[AppearanceSection.jsx](../web/src/components/AppearanceSection.jsx) | 纯函数解析设计 Token 并写入 `--qb-*` 变量；偏好只存本浏览器，不进入凭据、缓存或接口。连接后由侧栏底部的设置菜单（二级菜单）切换外观与动态效果，未连接时在连接弹窗的「外观」分区切换 |
 | 主题表现层 | [WorkspaceFluid.jsx](../web/src/components/WorkspaceFluid.jsx)、[WorkspaceMascot.jsx](../web/src/components/WorkspaceMascot.jsx) | 流体背景与眨眼形象只读取 CSS 变量与主题状态，不读取聊天状态 |
 | 视觉数据与页面组合 | [dsbot-ui](../web/src/dsbot-ui/)、[styles.css](../web/src/styles.css) | 冻结源的视觉值、DOM 与状态样式，业务状态由本项目控制 |
 | 独立模拟运行 | [fixtures.js](../web/src/mocks/fixtures.js)、[handlers.js](../web/src/mocks/handlers.js)、[scenarios.js](../web/src/mocks/scenarios.js)、[browser.js](../web/src/mocks/browser.js) | 合成身份/场景、内存 Map 与 MSW worker 生命周期 |
@@ -40,7 +40,7 @@
 - [main.jsx](../web/src/main.jsx) 仅在 `DEV && MODE === 'mock'` 动态 import `startMocks`，`await` worker 启动后才渲染 App/MockPanel。生产构建隔离 worker、场景面板、截图入口及合成 PAT/测试模板/截图。
 - [vite.config.js](../web/vite.config.js) 的 mock 模式不配置真实代理，[browser.js](../web/src/mocks/browser.js) 对未拦截 `/api` 失败关闭；边界检查定位 [mock-boundary.test.mjs](../web/scripts/mock-boundary.test.mjs)。
 - [fixtures.js](../web/src/mocks/fixtures.js) 提供名字/头像/会话/历史不同的合成 A/B；[handlers.js](../web/src/mocks/handlers.js) 用内存 Map 模拟恢复、替换/断开与缓存；[scenarios.js](../web/src/mocks/scenarios.js) 提供可切换故障和延迟场景，不实现真实凭据或 SQLite 持久化。
-- 场景职责包括空列表、无环境、候选/业务 401、403/404、429、首次同步失败、stale、缓存写失败、配置变更/迟到响应、断流、归档、完整消息/delta/分页及默认模型/上下文不可用；具体预期从对应功能文档取用。
+- 场景职责包括空列表、无环境、候选/业务 401、403/404、429、首次同步失败、stale、缓存写失败、配置变更/迟到响应、断流、归档、完整消息/delta/分页、默认模型/上下文不可用，以及模型目录为空（`models-empty`）或不可用（`models-unavailable`）；具体预期从对应功能文档取用。
 
 ## 4. 配置、同步门禁与断开（A2）
 
@@ -61,7 +61,7 @@
 
 **前端实施要点：**
 
-- [CreateBotDialog.jsx](../web/src/components/CreateBotDialog.jsx) 持有草稿、头像、operationId 与同步在途 ref；按钮/键盘进入同一提交函数。创建正文调用 [bot-prompt.js](../web/src/bot-prompt.js) 的 `buildSystemPrompt`，测试模板注入与缺失模板分支在 [bot-prompt.test.js](../web/src/test/bot-prompt.test.js) 定位，不在本文件复制生产正文。
+- [CreateBotDialog.jsx](../web/src/components/CreateBotDialog.jsx) 持有草稿、头像、operationId 与同步在途 ref；按钮/键盘进入同一提交函数。Issue #120（契约 v20）起弹窗打开即按当前 revision 读取 `GET /api/models`，在名字与头像选择器之间展示「模型」下拉（默认选中目录的默认模型，否则首个可用模型），提交体携带 `modelId`；目录加载中、为空或失败时禁用「创建」，失败与为空提供「重新加载模型」，切换模型即更换 operationId。桌面桥存在但没有 `listModels` 时不请求目录、不显示菜单、提交体不含 `modelId`。[desktop-transport.js](../web/src/desktop-transport.js) 仅补充 `GET /api/models` 的桥接映射，未改动 `desktop/`。回归入口：[create-bot-models.test.jsx](../src/test/create-bot-models.test.jsx)、[desktop-transport.test.js](../src/test/desktop-transport.test.js)。创建正文调用 [bot-prompt.js](../web/src/bot-prompt.js) 的 `buildSystemPrompt`，测试模板注入与缺失模板分支在 [bot-prompt.test.js](../web/src/test/bot-prompt.test.js) 定位，不在本文件复制生产正文。
 - 预览和列表头像共用 [avatar.js](../web/src/avatar.js)/[BotAvatar.jsx](../web/src/components/BotAvatar.jsx)，选择器见 [AvatarPicker.jsx](../web/src/components/AvatarPicker.jsx)；白名单值与默认值由头像功能文档定义。
 - App 的 `created`/`checkedBots` 回调推进 `listEpoch` 并 abort `listController`，合并按 ID 返回的 Bot，再更新选择/列表告警；`created` 使用创建响应中的 Session 直接进入聊天，保留初始化部分失败并提供当前 Bot 的恢复入口，迟到空查询不能抹去已返回会话。创建框以 revision 为 key，并由配置激活路径关闭旧身份草稿。
 - 欢迎引导由 BFF 按真实事件 ID 在历史/SSE/缓存中排除，前端不按文字或 role 隐藏普通用户消息；初始化 pending/unknown 阻止发送，用户可显式重试已确认 pending 或只读核对 unknown；retryable:false 不等于禁止用户恢复明确拒绝，结果未知仍禁止重发。带明确失败及 pending 状态的当前初始化 POST 响应允许回退在途 unknown，普通迟到 GET 不降级状态；不自动重发欢迎或创建 Bot。无会话的新 Bot 通过云标记在整页刷新后仍显示初始化恢复入口。因引导 ID 尚不可见而停止的历史/SSE，在只读核对确认欢迎已接受后重建订阅，保留草稿与已有消息，收到 ready 后才重新放行发送。

@@ -10,14 +10,14 @@ import { createContextRotationService } from './context-rotation-service.mjs';
 import { ensureDefaultEnvironment } from './environment-service.mjs';
 import { syncMetadata, cloudPage } from './sync-service.mjs';
 import { validateObject, validateId, validatePage, validatePat, validateCursor } from './validation.mjs';
-import { IMAGE_MAX, FILE_MAX, TOTAL_MAX } from './attachments.mjs';
+import { IMAGE_MAX, FILE_MAX, TOTAL_MAX, isBytes } from './attachments.mjs';
 import { runSessionStream } from './stream.mjs';
 
 const publicState = state => ({ configured: state.pat !== null, revision: state.revision, sync: state.sync });
 
-// Attachment parts arrive as Uint8Array bytes from platform adapters (desktop IPC staging, mobile
-// business layer) with latin1/base64 toString support; counts, magic numbers and extensions are
-// re-validated by validateAndBuild inside sessionService.
+// Attachment parts arrive as plain unsigned 8-bit byte views from platform adapters (desktop
+// IPC staging, mobile business layer); counts, magic numbers and extensions are re-validated by
+// validateAndBuild inside sessionService.
 function attachmentParts(images, files) {
   let total = 0;
   const map = (list, kind) => {
@@ -25,7 +25,7 @@ function attachmentParts(images, files) {
     if (!Array.isArray(list)) throw new AppError('INVALID_INPUT');
     return list.map(item => {
       validateObject(item, kind === 'image' ? ['buffer', 'filename'] : ['buffer', 'filename', 'mimeType']);
-      if (!(item.buffer instanceof Uint8Array) || typeof item.filename !== 'string'
+      if (!isBytes(item.buffer) || typeof item.filename !== 'string'
         || (kind === 'file' && typeof item.mimeType !== 'string')) throw new AppError('INVALID_INPUT');
       if (item.buffer.byteLength > (kind === 'image' ? IMAGE_MAX : FILE_MAX)) throw new AppError('FILE_TOO_LARGE');
       total += item.buffer.byteLength;
@@ -33,14 +33,12 @@ function attachmentParts(images, files) {
       if (kind === 'file') part.mimeType = item.mimeType;
       return part;
     });
-  };
+  }
   const parts = { images: map(images, 'image'), files: map(files, 'file') };
   if (total > TOTAL_MAX) throw new AppError('FILE_TOO_LARGE');
   return parts;
 }
 
-// Platform capabilities own credential persistence, cache opening and cryptography.
-// The HTTP adapter uses the same contexts and configuration lifecycle as execute/subscribe.
 export function createBusinessRuntime({ credentials, openCache, clientFor, randomUUID, hashPrompt, rotationTiming = {} }) {
   const configStore = createConfigStore(credentials, { randomUUID });
   const botService = createBotService();
@@ -186,6 +184,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
   };
   const operations = {
     listBots: (ctx, input) => { validateObject(input, ['page']); return botService.listBots(ctx, validatePage(input.page)); },
+    listModels: ctx => botService.listModels(ctx),
     createBot: async (ctx, input) => {
       const { bot } = await botService.createBot(ctx, input);
       let initialization;
@@ -238,17 +237,16 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     listVaultAuthEntries: (ctx, { vaultId, page }) => vaultService.listVaultAuthEntries(ctx, vaultId, validatePage(page)),
     updateBotVaults: (ctx, { botId, ...body }) => botService.updateBotVaults(ctx, botId, body),
     checkBotVaults: (ctx, { botId, ...body }) => botService.checkBotVaults(ctx, botId, body),
-    listModels: (ctx) => botService.listModels(ctx),
     getBotModel: (ctx, { botId }) => botService.getBotModel(ctx, botId),
     updateBotModel: async (ctx, { botId, ...body }) => {
-      const { model, cloudModel } = await botService.updateBotModel(ctx, botId, body);
+      const { model, cloudModel } = await botService.setBotModel(ctx, botId, body);
       const sessionSync = await sessionService.patchActiveSessionModel(ctx, botId, cloudModel);
       return { model, sessionSync };
     },
     checkBotModel: (ctx, { botId, ...body }) => botService.checkBotModel(ctx, botId, body),
   };
   const fields = {
-    listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId'],
+    listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId', 'modelId'], listModels: [],
     getBot: ['botId'], renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
     createGroupBot: ['name', 'avatar', 'operationId', 'members'],
     getGroupMembers: ['botId'], updateGroupMembers: ['botId', 'members'], checkGroupMembers: ['botId', 'members'],
@@ -262,7 +260,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     checkSkillCreate: ['botId', 'operationId', 'name'],
     listVaults: ['page'], listVaultAuthEntries: ['vaultId', 'page'],
     updateBotVaults: ['botId', 'vaultIds'], checkBotVaults: ['botId', 'vaultIds'],
-    listModels: [], getBotModel: ['botId'], updateBotModel: ['botId', 'modelId'], checkBotModel: ['botId', 'modelId'],
+    getBotModel: ['botId'], updateBotModel: ['botId', 'modelId'], checkBotModel: ['botId', 'modelId'],
   };
   const executeInContext = (method, input, context) => {
     if (typeof method !== 'string' || !Object.hasOwn(operations, method)) throw new AppError('INVALID_INPUT');

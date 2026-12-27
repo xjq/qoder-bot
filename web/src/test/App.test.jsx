@@ -31,6 +31,8 @@ beforeEach(() => {
       return json({ configured, revision: 'r', sync: { status: configured ? 'ready' : 'none', lastSyncedAt: null } });
     }
     if (path === '/api/environment/default') return json({ environment: { id: 'env', name: 'qoder-bot-env' } });
+    // Issue #120: the creation dialog loads the model catalog when it opens.
+    if (path === '/api/models') return json({ items: [{ id: 'model-qwen', displayName: 'Qwen4-Max', contextWindow: 1000000 }, { id: 'model-glm', displayName: 'GLM-5.4', contextWindow: 1000000 }], defaultModelId: 'model-qwen' });
     if (path === '/api/bots') {
       if (method === 'POST') { const bot = { id: 'new', name: body.name, avatar: body.avatar }; botList.push(bot); return json({ bot }, 201); }
       return json({ items: botList, nextPage: null, cache: { source: 'cloud', stale: false, syncedAt: null } });
@@ -63,6 +65,13 @@ async function connect() {
 
 // U173 后副标题也渲染最近消息首句，聊天消息断言限定在聊天 log 内，保持原有去重语义。
 const chatLog = () => within(screen.getByRole('log', { name: '聊天消息' }));
+
+// Issue 112: 主界面不再渲染任何连接状态文案或 .qb-chat-status 节点（侧栏底栏指示器不在范围内）。
+const CONNECTION_TEXTS = ['正在读取历史', '正在同步会话状态', '云端已连接', '连接中断，正在重新同步', '连接不可用'];
+function expectNoChatConnectionStatus() {
+  for (const text of CONNECTION_TEXTS) expect(screen.queryByText(text)).toBeNull();
+  expect(document.querySelector('.qb-chat-status')).toBeNull();
+}
 
 async function openBotAction(action = '删除 Bot') {
   await userEvent.click(screen.getByRole('button', { name: 'Bot 测试助手 操作' }));
@@ -242,6 +251,7 @@ describe('创建后的欢迎初始化', () => {
     render(<App />); await screen.findByRole('button', { name: '新建 Bot' }); await createWelcomeBot();
     await userEvent.click(await screen.findByRole('button', { name: '重试欢迎初始化' }));
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'demo-pat-b');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     await waitFor(() => expect(retrySignal.aborted).toBe(true));
@@ -317,7 +327,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await screen.findByRole('button', { name: '打开 Bot 测试助手' });
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
-    await userEvent.click(screen.getByRole('button', { name: '断开连接' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '断开连接' }));
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: '重新检查后端' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
@@ -384,17 +394,21 @@ describe('完整前端流程', () => {
     expect(requests.filter(request => request.path.endsWith('/session'))).toHaveLength(1);
     expect(requests.filter(request => request.path.endsWith('/session') && request.method === 'POST')).toHaveLength(0);
   });
-  it('名字和默认头像创建，不暴露模型或提示词输入', async () => {
+  it('名字和默认头像创建，模型菜单默认选中默认模型，不暴露提示词输入', async () => {
     render(<App />);
     await connect();
     await userEvent.click(screen.getByRole('button', { name: '新建 Bot' }));
     const dialog = screen.getByRole('dialog', { name: '新建 Bot' });
-    expect(within(dialog).queryByLabelText('模型')).toBeNull();
+    // Issue #120: the model menu is listed between the name and the avatar; no prompt input.
     expect(within(dialog).queryByLabelText('提示词')).toBeNull();
+    const modelMenu = within(dialog).getByRole('combobox', { name: '模型' });
+    await waitFor(() => expect(modelMenu).toBeEnabled());
+    expect(modelMenu).toHaveValue('model-qwen');
+    expect(within(modelMenu).getByRole('option', { name: 'Qwen4-Max' })).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText('Bot名字'), '  abc  ');
     await userEvent.click(within(dialog).getByRole('button', { name: '创建' }));
     expect(await screen.findByRole('button', { name: '打开 Bot abc' })).toBeInTheDocument();
-    expect(requests.find(r => r.path === '/api/bots' && r.method === 'POST').body).toMatchObject({ name: 'abc', avatar: { shape: 'star', color: 'blue' }, operationId: expect.any(String) });
+    expect(requests.find(r => r.path === '/api/bots' && r.method === 'POST').body).toMatchObject({ name: 'abc', avatar: { shape: 'star', color: 'blue' }, operationId: expect.any(String), modelId: 'model-qwen' });
     expect(requests.filter(r => r.method === 'POST' && r.path.endsWith('/session'))).toHaveLength(0);
   });
   it('创建未知只读核对更新侧栏，同名不判成功且缺失列表不能移除归档未知入口', async () => {
@@ -457,7 +471,7 @@ describe('完整前端流程', () => {
     if (target === 'session') expect(scope.getByRole('button', { name: '开始对话' })).toBeDisabled();
     if (target === 'history') expect(scope.getByRole('textbox', { name: '消息' })).toBeDisabled();
   });
-  it('在线时聊天状态栏与侧栏都隐藏上次同步时间', async () => {
+  it('在线时聊天区域与侧栏都隐藏上次同步时间与连接状态文案', async () => {
     const previousFetch = globalThis.fetch;
     vi.stubGlobal('fetch', async (url, options = {}) => {
       const path = new URL(url).pathname;
@@ -473,6 +487,111 @@ describe('完整前端流程', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
     expect(screen.queryByText(/上次同步/)).toBeNull();
     expect(screen.queryByText('2026-11-03T10:00:00Z')).toBeNull();
+    expect(screen.queryByText(/离线缓存/)).toBeNull();
+    expect(document.querySelector('.qb-chat-stale')).toBeNull();
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.dsb-side-foot .qb-connected')).toHaveTextContent('已连接');
+  });
+  it('历史读取挂起时不显示连接状态且禁发，就绪后恢复发送', async () => {
+    const previousFetch = globalThis.fetch;
+    let releaseHistory;
+    vi.stubGlobal('fetch', (url, options = {}) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/sessions/s/messages' && (options.method || 'GET') === 'GET' && !releaseHistory?.released) {
+        return new Promise(resolve => { releaseHistory = () => { releaseHistory.released = true; resolve(previousFetch(url, options)); }; });
+      }
+      return previousFetch(url, options);
+    });
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await screen.findByRole('textbox', { name: '消息' });
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.dsb-side-foot .qb-connected')).toHaveTextContent('已连接');
+    await act(async () => releaseHistory());
+    expect(await chatLog().findByText('已有历史')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    expectNoChatConnectionStatus();
+    await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '你好{Enter}');
+    expect(await chatLog().findByText('云端回复')).toBeInTheDocument();
+    expectNoChatConnectionStatus();
+  });
+  it('ready后状态核对挂起时不显示连接状态且禁发，核对完成后恢复', async () => {
+    const previousFetch = globalThis.fetch;
+    let releaseStatus;
+    let held = false;
+    vi.stubGlobal('fetch', (url, options = {}) => {
+      const path = new URL(url).pathname;
+      if (path === '/api/sessions/s' && (options.method || 'GET') === 'GET' && !held) {
+        held = true;
+        return new Promise(resolve => { releaseStatus = () => resolve(previousFetch(url, options)); });
+      }
+      return previousFetch(url, options);
+    });
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await chatLog().findByText('已有历史');
+    await waitFor(() => expect(releaseStatus).toBeTypeOf('function'));
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+    expectNoChatConnectionStatus();
+    await act(async () => releaseStatus());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    expectNoChatConnectionStatus();
+    await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '你好{Enter}');
+    expect(await chatLog().findByText('云端回复')).toBeInTheDocument();
+    expectNoChatConnectionStatus();
+  });
+  it('断流重连期间不显示连接状态且禁发，重连成功后恢复发送', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await chatLog().findByText('已有历史');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    // 断流后进入 reconnecting，退避约 1s 后自动重建订阅；窗口内足以观察禁发与无状态文案。
+    act(() => streamController.close());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled());
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.dsb-side-foot .qb-connected')).toHaveTextContent('已连接');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled(), { timeout: 2500 });
+    expectNoChatConnectionStatus();
+    await userEvent.type(screen.getByRole('textbox', { name: '消息' }), '重连后继续{Enter}');
+    expect(await chatLog().findByText('云端回复')).toBeInTheDocument();
+    expectNoChatConnectionStatus();
+  });
+  it('可重试错误进入重连：无连接状态文案，异常提示与同步按钮保留', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await chatLog().findByText('已有历史');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    act(() => emit({ type: 'error', error: { code: 'CLOUD_ERROR', message: '云端暂时不可用', retryable: true } }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled());
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.qb-chat-error')).not.toBeNull();
+    expect(screen.getByRole('button', { name: '同步历史与状态' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled(), { timeout: 2500 });
+    expectNoChatConnectionStatus();
+    expect(screen.queryByRole('button', { name: '同步历史与状态' })).toBeNull();
+  });
+  it('不可重试错误停止连接：无连接状态文案，异常提示保留且持续禁发', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    await chatLog().findByText('已有历史');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
+    act(() => emit({ type: 'error', error: { code: 'SESSION_UNAVAILABLE', message: '该会话已不可用', retryable: false } }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled());
+    expectNoChatConnectionStatus();
+    expect(document.querySelector('.qb-chat-error')).not.toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('该会话已不可用');
+    expect(screen.getByRole('button', { name: '同步历史与状态' })).toBeInTheDocument();
+    expect(document.querySelector('.dsb-side-foot .qb-connected')).toHaveTextContent('已连接');
+    await userEvent.click(screen.getByRole('button', { name: '同步历史与状态' }));
+    await waitFor(() => expect(requests.filter(r => r.path === '/api/sessions/s/messages' && r.method === 'GET').length).toBeGreaterThan(1));
+    expect(screen.getByRole('textbox', { name: '消息' })).toBeDisabled();
+    expectNoChatConnectionStatus();
   });
   it('生产创建使用收到的固定正文，界面不暴露提示词输入', async () => {
     vi.stubEnv('MODE', 'production');
@@ -513,6 +632,7 @@ describe('完整前端流程', () => {
         : { environment: { id: 'env2' } }), { headers: { 'Content-Type': 'application/json', 'X-QoderBot-Revision': 'r2' } }));
     });
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     await waitFor(() => expect(checks).toBe(1));
@@ -520,7 +640,7 @@ describe('完整前端流程', () => {
     expect(stream.signal.aborted).toBe(true);
     expect(screen.getByLabelText('Qoder PAT')).toHaveValue('');
     await act(async () => release(json({ configured: true, revision: 'r2', sync: { status: 'ready', lastSyncedAt: null } })));
-    await userEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByRole('button', { name: '打开 Bot 新配置助手' })).toBeInTheDocument();
     expect(revisions).toEqual(['r2', 'r2']);
     expect(posts).toBe(1);
@@ -535,6 +655,7 @@ describe('完整前端流程', () => {
     const stream = requests.find(request => request.path.endsWith('/stream'));
     const gets = requests.filter(request => request.path === '/api/config' && request.method === 'GET').length;
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'invalid-candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/PAT 无效/);
@@ -559,12 +680,13 @@ describe('完整前端流程', () => {
       return Promise.resolve(new Response(JSON.stringify(path === '/api/bots' ? { items: [{ ...botList[0], name: '核对后的助手' }], nextPage: null } : { environment: { id: 'env2' } }), { headers: { 'Content-Type': 'application/json', 'X-QoderBot-Revision': 'r2' } }));
     });
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     act(() => emit({ type: 'error', error: { code: 'CONFIG_CHANGED', message: '配置变化', retryable: false } }));
     await waitFor(() => expect(revisions).toEqual(['r2', 'r2']));
     await act(async () => release(json({ configured: true, revision: 'old-candidate', sync: { status: 'ready', lastSyncedAt: null } })));
-    await userEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('button', { name: '打开 Bot 核对后的助手' })).toBeInTheDocument();
     expect(revisions).toEqual(['r2', 'r2']);
   });
@@ -588,7 +710,7 @@ describe('完整前端流程', () => {
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
     await chatLog().findByText('已有历史');
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
-    await userEvent.click(screen.getByRole('button', { name: '断开连接' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '断开连接' }));
     await screen.findByLabelText('Qoder PAT');
     expect(screen.queryByText('已有历史')).toBeNull();
     expect(requests.filter(r => r.method === 'DELETE').map(r => r.path)).toEqual(['/api/config']);
@@ -764,5 +886,112 @@ describe('工作区极简空态（设计系统 v0.1.2）', () => {
     await userEvent.click(screen.getByRole('button', { name: 'QoderBot' }));
     mascot(container);
     expect(row).not.toHaveAttribute('aria-current');
+  });
+});
+
+describe('设置菜单（Issue 113）', () => {
+  it('点设置在原地弹出紧凑菜单而不是大弹窗，Web 端没有检查更新入口，也不发出任何桌面更新请求', async () => {
+    render(<App />);
+    await connect();
+    expect(screen.queryByRole('menu')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    const menu = screen.getByRole('menu', { name: '设置菜单' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['外观', '动态效果', '更新 PAT', '断开连接']);
+    expect(within(menu).getByRole('separator')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '检查更新' })).toBeNull();
+    expect(requests.filter(request => request.path.startsWith('/api/desktop'))).toEqual([]);
+    // 与 Bot 行菜单互斥：打开设置菜单会收起已展开的 Bot 行菜单。
+    await userEvent.click(screen.getByRole('button', { name: 'Bot 测试助手 操作' }));
+    expect(screen.queryByRole('menu', { name: '设置菜单' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    expect(screen.queryByRole('menu', { name: 'Bot 测试助手 菜单' })).toBeNull();
+  });
+
+  it('外观与动态效果在二级菜单中切换，即时生效且不中断当前会话、流与草稿', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    const composer = await screen.findByRole('textbox', { name: '消息' });
+    await waitFor(() => expect(composer).not.toBeDisabled());
+    await userEvent.type(composer, '尚未发送的草稿');
+    const stream = requests.find(request => request.path.endsWith('/stream'));
+    const configGets = requests.filter(request => request.path === '/api/config').length;
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '外观' }));
+    await userEvent.click(within(screen.getByRole('menu', { name: '外观选项' })).getByRole('menuitemradio', { name: '深色' }));
+    expect(document.documentElement.dataset.qbTheme).toBe('dark');
+    expect(JSON.parse(localStorage.getItem('qoderbot:theme:v1'))).toMatchObject({ appearance: 'dark' });
+    await userEvent.click(screen.getByRole('menuitem', { name: '动态效果' }));
+    await userEvent.click(within(screen.getByRole('menu', { name: '动态效果选项' })).getByRole('menuitemradio', { name: '关闭动效' }));
+    expect(document.documentElement.dataset.qbMotion).toBe('off');
+    expect(screen.getByRole('menu', { name: '设置菜单' })).toBeInTheDocument();
+    expect(composer).toHaveValue('尚未发送的草稿');
+    expect(stream.signal.aborted).toBe(false);
+    // 焦点仍在二级菜单内：第一次 Escape 只收起二级菜单，第二次才收起整个菜单。
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu', { name: '动态效果选项' })).toBeNull();
+    expect(screen.getByRole('menu', { name: '设置菜单' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    await userEvent.type(composer, '，继续输入');
+    expect(composer).toHaveValue('尚未发送的草稿，继续输入');
+    expect(requests.filter(request => request.path === '/api/config')).toHaveLength(configGets);
+    expect(requests.filter(request => request.path.endsWith('/stream'))).toHaveLength(1);
+  });
+
+  it('更新 PAT 打开紧凑小窗：仅含说明、密码输入、错误提示与提交按钮', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
+    const dialog = screen.getByRole('dialog', { name: '更新 PAT' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(within(dialog).getByLabelText('Qoder PAT')).toHaveValue('');
+    expect(within(dialog).queryByRole('radio', { name: '深色' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: '断开连接' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: '清除已保存的 PAT' })).toBeNull();
+    expect(within(dialog).queryByText(/应用更新/)).toBeNull();
+    expect(within(dialog).getAllByRole('button').map(button => button.getAttribute('aria-label') || button.textContent).sort()).toEqual(['关闭对话框', '更新连接'].sort());
+    await userEvent.type(within(dialog).getByLabelText('Qoder PAT'), 'invalid-candidate');
+    await userEvent.click(within(dialog).getByRole('button', { name: '更新连接' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/PAT 无效/);
+    await userEvent.click(within(dialog).getByRole('button', { name: '关闭对话框' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: '设置' })).toHaveFocus();
+  });
+
+  it('断开连接返回未连接页并告知聊天缓存仍保留；重新连接后提示消失', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '断开连接' }));
+    const forced = await screen.findByRole('dialog', { name: '连接 Qoder Cloud Agents' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(within(forced).getByRole('status')).toHaveTextContent('已删除本机保存的 PAT；聊天缓存仍保留，云端任务可能继续执行或计费');
+    expect(within(forced).queryByRole('alert')).toBeNull();
+    expect(requests.filter(request => request.method === 'DELETE').map(request => request.path)).toEqual(['/api/config']);
+    await userEvent.type(within(forced).getByLabelText('Qoder PAT'), 'demo-pat-a');
+    await userEvent.click(within(forced).getByRole('button', { name: '连接' }));
+    await screen.findByRole('button', { name: '打开 Bot 测试助手' });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('窄屏抽屉内按 Escape 只收起设置菜单，不关闭抽屉；再按一次才关闭抽屉', async () => {
+    vi.stubGlobal('matchMedia', query => ({ media: query, matches: true, addEventListener() {}, removeEventListener() {} }));
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开侧栏' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '外观' }));
+    await userEvent.click(within(screen.getByRole('menu', { name: '外观选项' })).getByRole('menuitemradio', { name: '深色' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu', { name: '外观选项' })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('button', { name: '设置' })).toHaveFocus();
+    expect(document.querySelector('.dsb-frame')).toHaveAttribute('data-drawer-open');
+    await userEvent.keyboard('{Escape}');
+    expect(document.querySelector('.dsb-frame')).not.toHaveAttribute('data-drawer-open');
   });
 });

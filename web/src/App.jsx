@@ -9,6 +9,7 @@ import { BotSidebar } from './components/BotSidebar.jsx';
 import { BotPropertiesPanel } from './components/BotPropertiesPanel.jsx';
 import { WorkspaceMascot } from './components/WorkspaceMascot.jsx';
 import { ConfigDialog } from './components/ConfigDialog.jsx';
+import { UpdateDialog } from './components/UpdateDialog.jsx';
 import { CreateBotDialog } from './components/CreateBotDialog.jsx';
 import { CreateGroupDialog } from './components/CreateGroupDialog.jsx';
 import { GroupMembersDialog } from './components/GroupMembersDialog.jsx';
@@ -76,7 +77,7 @@ function ChatView({ session, revision, bot, onError, onBusy, onPreview, onConnec
     onConnection?.({ tone, text: stale ? '离线缓存' : connection, stale });
   }, [chat.connection, connection, stale, onConnection]);
   return <>
-    <div className="qb-chat-status" data-ready={chat.connection === 'ready' && !stale ? 'true' : undefined} role="status">{connection}{stale && <> · 当前为离线缓存 · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt} title={chat.cache.syncedAt}>{relativeSyncTime(chat.cache.syncedAt)}</time></> : '尚未同步'}</>}</div>
+    {stale && <p className="qb-note qb-chat-stale" role="status">当前为离线缓存 · {chat.cache.syncedAt ? <>上次同步：<time dateTime={chat.cache.syncedAt} title={chat.cache.syncedAt}>{relativeSyncTime(chat.cache.syncedAt)}</time></> : '尚未同步'}</p>}
     {bot.kind === 'group' && !members?.length && <p className="qb-note qb-group-note" role="status">群成员名录暂不可用，可直接发送由群聊自动择员。</p>}
     {chat.error?.code === 'GROUP_NO_MEMBER_REPLY'
       ? <p className="qb-note qb-group-notice" role="status">{chat.error.message}</p>
@@ -99,6 +100,8 @@ export default function App() {
   const [configError, setConfigError] = useState(null);
   const [configBusy, setConfigBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
+  const [showUpdate, setShowUpdate] = useState(false);
+  const [disconnectedNotice, setDisconnectedNotice] = useState(false);
   const [bots, setBots] = useState([]);
   const [previews, setPreviews] = useState({});
   const [selectedPreview, setSelectedPreview] = useState(null);
@@ -178,6 +181,7 @@ export default function App() {
     }
     listController.current?.abort(); sessionController.current?.abort(); listEpoch.current++; sessionEpoch.current++;
     configRef.current = value; setConfig(value); setBots([]); setPreviews({}); setNextPage(null); select(null);
+    setShowConfig(false); setShowUpdate(false); setDisconnectedNotice(false);
     setShowCreate(false); setShowCreateGroup(false); setDeleting(null); setDeletePendingId(null); setBlockedIds([]); setListError(null); setListCache(null);
     initializationsRef.current = {}; setInitializations({});
   }, [select]);
@@ -307,7 +311,7 @@ export default function App() {
     const generation = ++configGeneration.current;
     configController.current?.abort(); const controller = new AbortController(); configController.current = controller;
     const timeout = setTimeout(() => controller.abort(), 125000);
-    setConfigBusy(true); setConfigError(null);
+    setConfigBusy(true); setConfigError(null); setDisconnectedNotice(false);
     try {
       const value = await apiRequest('/api/config', { method: 'POST', body: { pat }, signal: controller.signal });
       if (!alive.current || generation !== configGeneration.current) return false;
@@ -325,7 +329,7 @@ export default function App() {
     configController.current?.abort(); setConfigBusy(true); setConfigError(null);
     try {
       await apiRequest('/api/config', { method: 'DELETE' });
-      if (alive.current && generation === configGeneration.current) { activate({ configured: false }); setShowConfig(false); await reconcileConfig(); }
+      if (alive.current && generation === configGeneration.current) { activate({ configured: false }); setShowConfig(false); await reconcileConfig(); if (alive.current) setDisconnectedNotice(true); }
     } catch (error) {
       if (alive.current && generation === configGeneration.current) { activate({ configured: false }); setConfigError(error); await reconcileConfig(); }
     } finally { if (alive.current) setConfigBusy(false); }
@@ -459,8 +463,9 @@ export default function App() {
   const previewChanged = useCallback((botId, text) => { setSelectedPreview(text ? { botId, text } : null); }, []);
   const connectionChanged = useCallback(info => { setChatConnection(info); }, []);
   const routineChanged = useCallback(() => { setRoutineVersion(value => value + 1); }, []);
+  const isDesktop = globalThis.qoderbot !== undefined;
   const botProperties = useBotProperties({
-    open: propsOpen && Boolean(selected),
+    open: !isDesktop && propsOpen && Boolean(selected),
     bot: selected,
     revision: config?.configured ? config.revision : null,
     routineVersion,
@@ -468,7 +473,7 @@ export default function App() {
   });
   const openMembers = bot => { if (bot?.kind === 'group' && !renamePendingIdsRef.current.includes(bot.id)) groupMembers.open(bot); };
   const closeProps = useCallback(() => { setPropsOpen(false); propsOpener.current?.focus(); }, []);
-  const modal = !config?.configured || showConfig || showCreate || showCreateGroup || deleting || grouping.moving || groupMembers.managing;
+  const modal = !config?.configured || showConfig || showUpdate || showCreate || showCreateGroup || deleting || grouping.moving || groupMembers.managing;
   const effectiveConnection = session && chatConnection
     ? chatConnection
     : sessionStale
@@ -478,7 +483,7 @@ export default function App() {
         : sessionLoading
           ? { tone: 'neutral', text: '正在检查会话', stale: false }
           : { tone: 'neutral', text: '尚未建立会话', stale: false };
-  const propertiesVisible = Boolean(config?.configured && selected && propsOpen);
+  const propertiesVisible = Boolean(!isDesktop && config?.configured && selected && propsOpen);
 
   // 窄屏抽屉：离开窄屏或选中 Bot 后自动收起；打开时把焦点移入侧栏，Escape 或点击遮罩关闭并归还焦点。
   useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
@@ -490,11 +495,11 @@ export default function App() {
     if (event.key === 'Escape' && drawer) { setDrawer(false); sidebarOpener.current?.focus(); }
     else if (event.key === 'Escape' && propertiesVisible) { closeProps(); }
   }}>
-    {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} inert={narrow && !drawer ? true : undefined} onSettings={() => { setConfigError(null); setShowConfig(true); }} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
-    <section className="dsb-main" aria-label="聊天区域">
+    {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} inert={narrow && !drawer ? true : undefined} onUpdatePat={() => { setConfigError(null); setShowConfig(true); }} onCheckUpdate={() => setShowUpdate(true)} onDisconnect={() => void disconnect()} configBusy={configBusy} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
+    <section className="dsb-main" aria-label="聊天区域" data-bot-pill={!isDesktop && selected ? true : undefined}>
       {narrow && !drawer && <button type="button" className="dsb-mobile-menu" aria-label="打开侧栏" ref={sidebarOpener} onClick={() => setDrawer(true)}><SidebarIcon /></button>}
       {narrow && drawer && <button type="button" className="dsb-drawer-scrim" aria-label="关闭侧栏" tabIndex={-1} onClick={() => { setDrawer(false); sidebarOpener.current?.focus(); }} />}
-      {selected && <div className="qb-chat-head">
+      {!isDesktop && selected && <div className="qb-chat-head">
         <button type="button" ref={propsOpener} className="qb-bot-pill" aria-expanded={propertiesVisible} aria-controls="qb-bot-properties" aria-label={`${selected.name} 属性`} onClick={() => setPropsOpen(value => !value)}>
           <BotAvatar avatar={selected.avatar} size={22} label="" />
           <span className="qb-bot-pill-name">{selected.name}</span>
@@ -524,11 +529,12 @@ export default function App() {
       onClose={closeProps}
     />}
   </main>
-  {(!config.configured || showConfig) && <ConfigDialog key={config.revision || 'unconfigured'} configured={config.configured} onSubmit={saveConfig} onDisconnect={disconnect} onClose={() => setShowConfig(false)} onRetry={!config.configured ? () => { setConfig(null); setConfigError(null); setBootRefresh(value => value + 1); } : undefined} error={configError} busy={configBusy} />}
+  {(!config.configured || showConfig) && <ConfigDialog key={config.revision || 'unconfigured'} configured={config.configured} disconnectedNotice={disconnectedNotice} onSubmit={saveConfig} onDisconnect={disconnect} onClose={() => setShowConfig(false)} onRetry={!config.configured ? () => { setConfig(null); setConfigError(null); setBootRefresh(value => value + 1); } : undefined} error={configError} busy={configBusy} />}
   {showCreate && config.configured && <CreateBotDialog key={config.revision} revision={config.revision} onCreated={created} onChecked={checkedBots} onClose={() => setShowCreate(false)} onBusinessError={businessError} />}
   {showCreateGroup && config.configured && <CreateGroupDialog key={config.revision} revision={config.revision} bots={bots} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} onCreated={createdGroup} onChecked={checkedBots} onClose={() => setShowCreateGroup(false)} onBusinessError={businessError} />}
   {groupMembers.managing && config.configured && <GroupMembersDialog key={`${config.revision}:${groupMembers.managing.id}`} bot={groupMembers.managing} roster={groupMembers.roster} rosterLoading={groupMembers.rosterLoading} rosterError={groupMembers.rosterError} bots={bots} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} onUpdate={groupMembers.update} onCheck={groupMembers.check} onClose={groupMembers.close} onRetryRoster={groupMembers.reload} busy={groupMembers.busy} error={groupMembers.error} unknown={groupMembers.unknown} />}
   {deleting && config.configured && <DeleteBotDialog bot={deleting} busy={deleteBusy} error={deleteError} onConfirm={deleteBot} onCheck={checkDeletion} onClose={() => setDeleting(null)} />}
+  {showUpdate && config.configured && globalThis.qoderbot !== undefined && <UpdateDialog onClose={() => setShowUpdate(false)} />}
   {grouping.moving && config.configured && <MoveBotDialog key={`${config.revision}:${grouping.moving.id}`} bot={grouping.moving} groups={groups} onMove={grouping.move} onCheck={grouping.check} onClose={grouping.close} busy={grouping.busy} error={grouping.error} unknown={grouping.unknown} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} />}
   </>;
 }

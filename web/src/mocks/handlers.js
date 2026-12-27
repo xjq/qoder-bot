@@ -17,8 +17,8 @@ const faults = {
   SESSION_UNAVAILABLE: [409, '会话不可用', false],
   SESSION_BUSY: [409, '会话正在运行', false],
   BOT_BUSY: [409, 'Bot 正在运行或取消中，不能归档', false],
-  MODEL_UNAVAILABLE: [409, '默认模型不可用', false],
-  CONTEXT_WINDOW_UNSUPPORTED: [409, '默认上下文窗口不受支持', false],
+  MODEL_UNAVAILABLE: [409, '所选模型不可用', false],
+  CONTEXT_WINDOW_UNSUPPORTED: [409, '所选模型不支持所需的上下文窗口', false],
   BOT_ARCHIVED: [410, 'Bot 已归档', false],
   GROUP_MEMBER_INVALID: [400, '群成员无效：须为当前账号下存在且未归档的普通 Bot，不能重复或嵌套群聊', false],
   BOT_UPDATE_CONFLICT: [409, 'Bot 已被其他客户端更新，请核对 Bot 信息', false],
@@ -40,6 +40,8 @@ class MockFault extends Error {
 }
 function reject(code) { throw new MockFault(code); }
 const opaque = (prefix) => `${prefix}_${crypto.randomUUID()}`;
+const contextWindows = entry => (Array.isArray(entry.available_context_windows) ? entry.available_context_windows : [])
+  .filter(window => Number.isSafeInteger(window) && window > 0);
 let stores;
 let config;
 let candidateGeneration = 0;
@@ -537,9 +539,29 @@ export const handlers = [
     const items = bots.slice(start, start + 2);
     return reply({ items, nextPage, cache: cache(store), previews: botPreviews(store, items) }, 200, revision);
   }),
+  // Shared model catalog for creation and properties, with separate context tiers.
+  route('get', '/api/models', ({ url, store, revision }) => {
+    if ([...url.searchParams.keys()].length > 0) reject('INVALID_INPUT');
+    if (getScenario() === 'models-unavailable') reject('CLOUD_ERROR');
+    const items = [];
+    for (const entry of store.models) {
+      if (!entry || typeof entry.id !== 'string' || !entry.id || entry.is_enabled === false) continue;
+      if (items.some(item => item.id === entry.id)) continue;
+      const windows = contextWindows(entry);
+      if (!windows.length) continue;
+      const maxContextWindow = Math.max(...windows);
+      items.push({ id: entry.id, displayName: entry.display_name?.trim() || entry.id,
+        contextWindow: windows.includes(1000000) ? 1000000 : maxContextWindow, maxContextWindow });
+    }
+    if (getScenario() === 'models-empty') return reply({ items: [], defaultModelId: null }, 200, revision);
+    const defaultModelId = items.find(item => item.displayName.replace(/[^a-z0-9]/gi, '').toLowerCase() === 'qwen4max')?.id ?? null;
+    return reply({ items, defaultModelId }, 200, revision);
+  }),
   route('post', '/api/bots', async ({ request, store, revision }) => {
-    const body = await jsonBody(request, ['name', 'system', 'avatar', 'operationId']);
+    const body = await jsonBody(request, ['name', 'system', 'avatar', 'operationId', 'modelId']);
     requireCurrent(revision);
+    if (body.modelId !== undefined && (typeof body.modelId !== 'string' || !body.modelId || body.modelId.length > 256
+      || !body.modelId.isWellFormed() || /\p{Cc}/u.test(body.modelId) || body.modelId.trim() !== body.modelId)) reject('INVALID_INPUT');
     if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 100
       || typeof body.system !== 'string' || !body.system.trim() || body.system.length > 100000
       || typeof body.operationId !== 'string' || !body.operationId.trim() || body.operationId.length > 200
@@ -548,6 +570,14 @@ export const handlers = [
       || !['black', 'brown', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'violet', 'magenta', 'gray', 'aurora'].includes(body.avatar.color)) reject('INVALID_INPUT');
     if (getScenario() === 'model-unavailable') reject('MODEL_UNAVAILABLE');
     if (getScenario() === 'context-window-unsupported') reject('CONTEXT_WINDOW_UNSUPPORTED');
+    // A given model must be a currently selectable catalog entry: unknown or disabled ids are
+    // never mapped to another model. An omitted model keeps the fixed default.
+    const modelId = body.modelId ?? store.models.find(entry => entry.display_name === 'Qwen4-Max')?.id;
+    const matches = store.models.filter(entry => entry.id === modelId && entry.is_enabled !== false);
+    if (!matches.length) reject('MODEL_UNAVAILABLE');
+    const windows = matches.map(entry => contextWindows(entry)).find(tiers => tiers.length) ?? [];
+    if (!windows.length || (body.modelId === undefined && !windows.includes(1000000))) reject('CONTEXT_WINDOW_UNSUPPORTED');
+    const contextWindow = windows.includes(1000000) ? 1000000 : Math.max(...windows);
     const existing = store.operations.get(body.operationId);
     if (existing) {
       if (existing.input !== JSON.stringify(body)) reject('INVALID_INPUT');
@@ -557,7 +587,7 @@ export const handlers = [
     }
     const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: body.avatar.shape, color: body.avatar.color }, group: null, kind: 'chat', welcomeEnabled: true };
     store.bots.set(bot.id, { bot, archived: false });
-    store.botModels.set(bot.id, { id: 'auto', contextWindow: 1000000 });
+    store.botModels.set(bot.id, { id: modelId, contextWindow });
     store.routines.set(bot.id, []);
     store.operations.set(body.operationId, { input: JSON.stringify(body), bot });
     if (getScenario() === 'create-unknown') reject('CREATE_OUTCOME_UNKNOWN');
@@ -816,24 +846,25 @@ export const handlers = [
     if (!store.vaults.some(vault => vault.id === id)) reject('VAULT_UNAVAILABLE');
     return reply({ authEntries: (store.vaultEntries.get(id) ?? []).map(entry => ({ ...entry })), nextPage: null }, 200, revision);
   }),
-  // v20: cloud-authoritative model catalog, per-Bot model selection (Plan A active session sync), and routines toggle.
-  route('get', '/api/models', ({ store, revision }) => reply({ models: store.models.map(item => ({ ...item })) }, 200, revision)),
   parameterRoute('get', '/api/bots/[^/?]+/model', ({ id, store, revision }) => {
     const record = findBot(store, id, true);
     if (isGroup(record)) reject('INVALID_INPUT');
-    return reply({ model: store.botModels.get(id) ?? { id: 'auto', contextWindow: 1000000 } }, 200, revision);
+    return reply({ model: store.botModels.get(id) ?? null }, 200, revision);
   }),
   parameterRoute('post', '/api/bots/[^/?]+/model', async ({ request, id, store, revision }) => {
     const body = await jsonBody(request, ['modelId']);
     requireCurrent(revision);
-    if (typeof body.modelId !== 'string' || !body.modelId.trim() || [...body.modelId.trim()].length > 256 || /\p{Cc}/u.test(body.modelId)) reject('INVALID_INPUT');
-    const modelId = body.modelId.trim();
+    const { modelId } = body;
+    if (typeof modelId !== 'string' || !modelId || modelId.length > 256 || !modelId.isWellFormed()
+      || modelId.trim() !== modelId || /\p{Cc}/u.test(modelId)) reject('INVALID_INPUT');
     const record = findBot(store, id, true);
     if (isGroup(record)) reject('INVALID_INPUT');
     if (getScenario() === 'model-update-conflict') reject('BOT_UPDATE_CONFLICT');
-    const chosen = store.models.find(item => item.id === modelId);
-    if (!chosen || getScenario() === 'model-unavailable') reject('MODEL_UNAVAILABLE');
-    const target = { id: chosen.id, contextWindow: chosen.maxContextWindow };
+    const matches = store.models.filter(entry => entry.id === modelId && entry.is_enabled !== false);
+    if (!matches.length || getScenario() === 'model-unavailable') reject('MODEL_UNAVAILABLE');
+    const windows = matches.map(entry => contextWindows(entry)).find(tiers => tiers.length) ?? [];
+    if (!windows.length) reject('CONTEXT_WINDOW_UNSUPPORTED');
+    const target = { id: modelId, contextWindow: Math.max(...windows) };
     const current = store.botModels.get(id) ?? null;
     const noWrite = JSON.stringify(current) === JSON.stringify(target);
     const baseVersion = record.version ?? 1;
@@ -854,8 +885,9 @@ export const handlers = [
   parameterRoute('post', '/api/bots/[^/?]+/model/check', async ({ request, id, store, revision }) => {
     const body = await jsonBody(request, ['modelId']);
     requireCurrent(revision);
-    if (typeof body.modelId !== 'string' || !body.modelId.trim() || [...body.modelId.trim()].length > 256 || /\p{Cc}/u.test(body.modelId)) reject('INVALID_INPUT');
-    const modelId = body.modelId.trim();
+    const { modelId } = body;
+    if (typeof modelId !== 'string' || !modelId || modelId.length > 256 || !modelId.isWellFormed()
+      || modelId.trim() !== modelId || /\p{Cc}/u.test(modelId)) reject('INVALID_INPUT');
     const record = findBot(store, id);
     if (isGroup(record)) reject('INVALID_INPUT');
     const archived = isArchived(record);

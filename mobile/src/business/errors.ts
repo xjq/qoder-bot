@@ -33,6 +33,9 @@ const messages: Record<string, string> = {
   MEMORY_STORE_BIND_UNKNOWN: 'Memory Store 绑定结果待确认，请核对云端 Bot 信息',
   CACHE_ERROR: '本地缓存异常',
   CLOUD_TIMEOUT: '云端请求超时',
+  FILE_TOOLS_UNAVAILABLE: '该 Bot 不支持文件读取',
+  FILE_TOO_LARGE: '附件超过大小限制',
+  FILE_TYPE_UNSUPPORTED: '不支持的附件类型',
 };
 
 const temporary = new Set(['CLOUD_RATE_LIMIT', 'CLOUD_ERROR', 'CLOUD_TIMEOUT', 'SYNC_FAILED']);

@@ -25,6 +25,7 @@ const routes = [
   ['/api/sessions/s/messages', 'POST', { text: '你好' }, 'sendMessage', { sessionId: 's', text: '你好' }],
   ['/api/sessions/s/cancel', 'POST', {}, 'cancelSession', { sessionId: 's' }],
   ['/api/environment/default', 'POST', {}, 'ensureEnvironment', {}],
+  ['/api/models', 'GET', undefined, 'listModels', {}],
 ];
 
 it.each(routes)('桌面 %s %s 只调用固定业务入口', async (path, method, body, operation, input) => {
@@ -34,6 +35,21 @@ it.each(routes)('桌面 %s %s 只调用固定业务入口', async (path, method,
   vi.stubGlobal('fetch', fetch);
   expect(await apiRequest(path, { method, body, revision: 'r' })).toEqual({ value: 'confirmed' });
   expect(call).toHaveBeenCalledWith(input, { requestId: expect.any(String), revision: 'r' });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('模型目录入口无桥接或带查询参数时不回退 HTTP，也不误走其它业务入口', async () => {
+  const fetch = vi.fn(() => { throw new Error('不得访问 HTTP BFF'); });
+  // A desktop shell whose bridge predates the catalog: the mapping exists but the bridge refuses.
+  vi.stubGlobal('qoderbot', { listBots: vi.fn(), createBot: vi.fn() });
+  vi.stubGlobal('fetch', fetch);
+  await expect(apiRequest('/api/models', { revision: 'r' })).rejects.toMatchObject({ code: 'CLOUD_ERROR', status: 502 });
+  // The catalog takes no query parameter; a page token is rejected instead of being dropped.
+  const listModels = vi.fn(async () => ({ ok: true, data: { items: [] }, revision: 'r' }));
+  vi.stubGlobal('qoderbot', { listModels });
+  await expect(apiRequest('/api/models?page=p', { revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  await expect(apiRequest('/api/models?x=1', { revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  expect(listModels).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 });
 

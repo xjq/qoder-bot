@@ -85,7 +85,7 @@ export function useBotProperties({ open, bot, revision, routineVersion = 0, onBu
     setModelsError(null);
     apiRequest('/api/models', { revision: activeRevision, signal: controller.signal }).then(data => {
       if (!alive.current || controller.signal.aborted || revisionRef.current !== activeRevision) return;
-      setModels(Array.isArray(data?.models) ? data.models : []);
+      setModels(Array.isArray(data?.items) ? data.items : []);
       setModelsLoadedRevision(activeRevision);
     }).catch(error => {
       if (!alive.current || controller.signal.aborted || revisionRef.current !== activeRevision) return;

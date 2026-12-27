@@ -7,6 +7,12 @@ import { CreateBotDialog } from '../components/CreateBotDialog.jsx';
 import appCss from '../styles.css?inline';
 
 afterEach(() => vi.unstubAllGlobals());
+// Issue #120: the creation dialog loads the model catalog when it opens. Tests that replace
+// fetch wholesale answer that read with this catalog and keep the rest of their routing.
+const catalogResponse = () => new Response(JSON.stringify({ items: [
+  { id: 'model-qwen', displayName: 'Qwen4-Max', contextWindow: 1000000 },
+  { id: 'model-glm', displayName: 'GLM-5.4', contextWindow: 1000000 },
+], defaultModelId: 'model-qwen' }), { headers: { 'Content-Type': 'application/json', 'X-QoderBot-Revision': 'r' } });
 import { AvatarPicker } from '../components/AvatarPicker.jsx';
 import { Composer } from '../components/Composer.jsx';
 import { ConfigDialog } from '../components/ConfigDialog.jsx';
@@ -126,6 +132,8 @@ describe('视觉组件与操作边界', () => {
     expect(screen.getByLabelText('Bot名字')).toHaveFocus();
   });
   it('创建窗口键盘焦点循环，Escape关闭后恢复到入口', async () => {
+    // The model menu is part of the focus order only once its catalog has loaded.
+    vi.stubGlobal('fetch', async () => catalogResponse());
     render(<button type="button">打开创建</button>);
     const trigger = screen.getByRole('button', { name: '打开创建' });
     trigger.focus();
@@ -153,14 +161,15 @@ describe('视觉组件与操作边界', () => {
   it('创建窗口卸载取消旧请求，迟到成功不能更新新界面', async () => {
     let release;
     const created = vi.fn();
-    const fetch = vi.fn(() => new Promise(resolve => { release = resolve; }));
+    const fetch = vi.fn((url) => new URL(url).pathname === '/api/models' ? Promise.resolve(catalogResponse())
+      : new Promise(resolve => { release = resolve; }));
     vi.stubGlobal('fetch', fetch);
     const { unmount } = render(<CreateBotDialog revision="r" onCreated={created} onClose={vi.fn()} template="TEST ONLY {{name}}" />);
     await userEvent.type(screen.getByLabelText('Bot名字'), '迟到');
     await userEvent.click(screen.getByRole('button', { name: '创建' }));
     unmount();
     await act(async () => { release(new Response(JSON.stringify({ bot: { id: 'b', name: '迟到' } }), { status: 201, headers: { 'Content-Type': 'application/json' } })); });
-    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(fetch.mock.calls.find(call => new URL(call[0]).pathname === '/api/bots')[1].signal.aborted).toBe(true);
     expect(created).not.toHaveBeenCalled();
   });
   it('创建未知提供只读GET列表核对，同名Bot不代表成功也不重发POST', async () => {
@@ -170,6 +179,7 @@ describe('视觉组件与操作边界', () => {
     const page = { items: [{ id: 'other', name: '同名' }], nextPage: null, cache: { source: 'cloud', stale: false, syncedAt: '2026-11-03T10:00:00Z' } };
     vi.stubGlobal('fetch', async (url, options = {}) => {
       calls.push({ path: new URL(url).pathname, method: options.method });
+      if (new URL(url).pathname === '/api/models') return catalogResponse();
       return new Response(JSON.stringify(options.method === 'POST' ? { error: { code: 'CREATE_OUTCOME_UNKNOWN', retryable: false } } : page), { status: options.method === 'POST' ? 502 : 200, headers: { 'Content-Type': 'application/json', 'X-QoderBot-Revision': 'r' } });
     });
     render(<CreateBotDialog revision="r" onCreated={created} onChecked={checked} onClose={vi.fn()} template="TEST ONLY {{name}}" />);
@@ -183,13 +193,15 @@ describe('视觉组件与操作边界', () => {
     expect(screen.getByRole('button', { name: '创建' })).toBeDisabled();
     expect(screen.getByLabelText('Bot名字')).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: '核对 Bot 列表' }));
-    expect(calls).toEqual([{ path: '/api/bots', method: 'POST' }, { path: '/api/bots', method: 'GET' }, { path: '/api/bots', method: 'GET' }]);
+    // The catalog is read once when the dialog opens; it is not re-read by the checks.
+    expect(calls).toEqual([{ path: '/api/models', method: 'GET' }, { path: '/api/bots', method: 'POST' }, { path: '/api/bots', method: 'GET' }, { path: '/api/bots', method: 'GET' }]);
   });
   it('创建未知的列表核对卸载后不回写界面', async () => {
     let release;
     let signal;
     const checked = vi.fn();
     vi.stubGlobal('fetch', async (url, options = {}) => {
+      if (new URL(url).pathname === '/api/models') return catalogResponse();
       if (options.method === 'POST') return new Response(JSON.stringify({ error: { code: 'CREATE_OUTCOME_UNKNOWN' } }), { status: 502, headers: { 'Content-Type': 'application/json' } });
       signal = options.signal;
       return new Promise(resolve => { release = resolve; });
@@ -205,7 +217,8 @@ describe('视觉组件与操作边界', () => {
     expect(checked).not.toHaveBeenCalled();
   });
   it('创建的2xx响应损坏时保持待核对，不开启重复提交', async () => {
-    vi.stubGlobal('fetch', async () => new Response('{', { status: 201, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', async url => new URL(url).pathname === '/api/models' ? catalogResponse()
+      : new Response('{', { status: 201, headers: { 'Content-Type': 'application/json' } }));
     render(<CreateBotDialog revision="r" onCreated={vi.fn()} onClose={vi.fn()} template="TEST ONLY {{name}}" />);
     await userEvent.type(screen.getByLabelText('Bot名字'), '待核对');
     await userEvent.click(screen.getByRole('button', { name: '创建' }));

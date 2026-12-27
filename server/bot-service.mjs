@@ -1,10 +1,12 @@
 import { AppError, isTransient } from './errors.mjs';
+import { DEFAULT_AGENT_MODEL } from './bot-defaults.mjs';
 import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel, buildAgentBody,
   validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate,
   isGroupAgent, groupRosterIds, assertGroupMemberEligible, validateGroupBotInput, validateGroupMembersInput, buildGroupAgentBody,
   parseMemoryStorePointer, mergeMemoryStorePointer, validateMemoryStoreId, MEMORY_STORE_POINTER_KEY,
-  parseVaultIds, mergeVaultIds, validateVaultIdsInput, VAULT_IDS_KEY,
-  parseAgentModel, normalizeModelCatalog, validateBotModelInput, resolveModelChoice, sameAgentModel } from './bot-format.mjs';
+  parseVaultIds, mergeVaultIds, validateVaultIdsInput, VAULT_IDS_KEY, matchesAgentModel,
+  projectModelCatalog, resolveBotModel,
+  parseAgentModel, validateBotModelInput, resolveModelChoice, sameAgentModel } from './bot-format.mjs';
 import { buildGroupSystemPrompt, groupPromptMemberIds } from './group-prompt.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 import { botPreviews } from './bot-preview.mjs';
@@ -540,9 +542,17 @@ export function createBotService() {
         cache: { source: 'cache', syncedAt: cached.cache?.syncedAt ?? null, stale: true } };
     }
   };
+  // Like vault discovery, the model catalog has no stale fallback.
+  const listModels = async context => {
+    assertCurrent(context);
+    const raw = await context.client.listModels();
+    assertCurrent(context);
+    return projectModelCatalog(raw);
+  };
   const createBot = async (context, input) => {
     const validated = validateBotInput(input);
-    const model = validateDefaultModel(await context.client.listModels());
+    // An omitted modelId keeps the default-model semantics; a given one is resolved exactly.
+    const model = resolveBotModel(await context.client.listModels(), validated.modelId);
     assertCurrent(context);
     const raw = await context.client.createAgent({ ...buildAgentBody(validated, model), metadata: { qoderbot_welcome_v1: 'enabled' } }, { operationId: validated.operationId });
     assertCurrent(context);
@@ -693,12 +703,6 @@ export function createBotService() {
     }
     return { bot, archived, confirmed };
   };
-  const listModels = async (context) => {
-    assertCurrent(context);
-    const catalog = await context.client.listModels();
-    assertCurrent(context);
-    return { models: normalizeModelCatalog(catalog) };
-  };
   const getBotModel = async (context, id) => {
     if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
     const raw = await getRawAgent(context, id);
@@ -713,7 +717,10 @@ export function createBotService() {
     if (isGroupAgent(agent)) return false;
     return sameAgentModel(agent.model, observation.target);
   };
-  const updateBotModel = async (context, id, input) => {
+  // User-facing single-chat Bot model switcher (v21): validates exact catalog modelId, selects
+  // the largest context window tier, updates Agent with OCC version, and returns cloudModel so
+  // runtime can hot-patch the active Session. Group Bots are rejected with INVALID_INPUT.
+  const setBotModel = async (context, id, input) => {
     const modelId = validateBotModelInput(input);
     assertCurrent(context);
     const guard = guardFor(context, id);
@@ -772,12 +779,149 @@ export function createBotService() {
       && matchesModelObservation(raw, id, observation);
     return { model: parseAgentModel(raw.model), archived, confirmed };
   };
+  // Issue #114: move one existing Bot to a model. Internal core only (no HTTP route, not in
+  // the runtime operation table): used by batch model migration. It shares the metadata
+  // mutex with rename/group/skills/memory/vault and, like them, never takes withBotMutation, so
+  // Session creation, sending and live streams are not blocked. QCA Sessions keep their
+  // creation-time Agent snapshot: the new Agent version only applies to Sessions created later.
+  const modelShape = model => model !== null && typeof model === 'object' && !Array.isArray(model)
+    && typeof model.id === 'string' && model.id.length > 0
+    && Number.isSafeInteger(model.context_window) && model.context_window > 0;
+  const updateBotModel = async (context, id, { model, dryRun = false } = {}) => {
+    assertCurrent(context);
+    if (model !== undefined && !modelShape(model)) throw new AppError('MODEL_UNAVAILABLE');
+    const guard = guardFor(context, id);
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) throw new AppError('BOT_UPDATE_CONFLICT');
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    try {
+      // Without a pre-validated model the current PAT catalog decides: a missing or disabled
+      // model, or an unsupported tier, fails here with zero Agent writes.
+      const target = model === undefined
+        ? validateDefaultModel(await context.client.listModels())
+        : { id: model.id, context_window: model.context_window };
+      assertCurrent(context);
+      const raw = await getRawAgent(context, id);
+      assertCurrent(context);
+      if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+      if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+      if (!Number.isSafeInteger(raw.version) || raw.version <= 0) throw new AppError('CLOUD_ERROR');
+      const persist = agent => {
+        assertCurrent(context);
+        const bot = resolveMembers(context, normalizeAgent(agent));
+        try { context.cache.upsertBot(bot); } catch { context.cacheWarning?.(); }
+        return bot;
+      };
+      const base = { bot: null, version: raw.version };
+      // Already on the exact target configuration: no cloud write.
+      if (matchesAgentModel(raw.model, target)) {
+        return { ...base, bot: persist(raw), status: 'skipped', reason: 'already_target_model' };
+      }
+      if (dryRun) return { ...base, bot: persist(raw), status: 'planned', previousModel: raw.model ?? null, model: target };
+      // The model write must leave every other Agent field exactly as read before it.
+      const sameEntries = (left, right, keyOf) => Array.isArray(left) && Array.isArray(right)
+        && left.length === right.length && left.every((entry, index) => keyOf(entry) === keyOf(right[index]));
+      const toolKey = tool => tool !== null && typeof tool === 'object' ? JSON.stringify([tool.type ?? null, tool.name ?? null]) : JSON.stringify(tool) ?? String(tool);
+      const skillKey = skill => skill !== null && typeof skill === 'object' ? JSON.stringify([skill.type ?? null, skill.skill_id ?? null]) : JSON.stringify(skill) ?? String(skill);
+      const sameMetadata = (left, right) => {
+        if (!left || typeof left !== 'object' || Array.isArray(left) || !right || typeof right !== 'object' || Array.isArray(right)) return false;
+        const keys = Object.keys(left);
+        return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && right[key] === left[key]);
+      };
+      const preserved = agent => agent.name === raw.name
+        && (!Object.hasOwn(raw, 'description') || agent.description === raw.description)
+        && (!Object.hasOwn(raw, 'system') || agent.system === raw.system)
+        && (!Object.hasOwn(raw, 'metadata') || sameMetadata(raw.metadata, agent.metadata))
+        && (!Object.hasOwn(raw, 'tools') || sameEntries(raw.tools, agent.tools, toolKey))
+        && (!Object.hasOwn(raw, 'skills') || sameEntries(raw.skills, agent.skills, skillKey))
+        && isGroupAgent(agent) === isGroupAgent(raw)
+        && (!isGroupAgent(raw) || sameIdSet(groupRosterIds(agent), groupRosterIds(raw)))
+        && ['description', 'metadata', 'archived_at'].every(key => !Object.hasOwn(raw, key) || Object.hasOwn(agent, key));
+      const confirmed = agent => agent?.id === id && !agent.archived_at
+        && Number.isSafeInteger(agent.version) && agent.version > raw.version
+        && matchesAgentModel(agent.model, target) && preserved(agent);
+      let updated, confirmedViaRead = false;
+      try {
+        assertCurrent(context);
+        updated = await context.client.updateAgentModel(id, target, raw.version);
+        assertCurrent(context);
+        if (!confirmed(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      } catch (error) {
+        assertCurrent(context);
+        // Definite upstream answers (409 conflict, 404, 429, ...) surface as they are; never retried.
+        if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
+        // Unknown outcome: one read-only check, never a replay of the POST.
+        try {
+          updated = context.withFreshClient
+            ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+          assertCurrent(context);
+        } catch (confirmationError) {
+          assertCurrent(context);
+          if (confirmationError.code === 'PAT_INVALID') throw confirmationError;
+          updated = null;
+        }
+        if (!confirmed(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+        confirmedViaRead = true;
+      }
+      return { bot: persist(updated), status: 'updated', previousVersion: raw.version, version: updated.version,
+        model: target, confirmedViaRead };
+    } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
+  };
+  // Issue #114: batch model migration over every unarchived managed Bot (chat and group).
+  // Agents without the qoderbot_ prefix and archived Bots are never touched. Runs only on an
+  // explicit operator invocation (scripts/migrate-bot-model.mjs); startup recovery and
+  // configuration sync stay strictly read-only and never call this.
+  const migrateBotModels = async (context, { modelConfig = DEFAULT_AGENT_MODEL, dryRun = false, skipRunning = false } = {}) => {
+    assertCurrent(context);
+    // Catalog gate first: on failure nothing is listed, read or written.
+    const target = validateDefaultModel(await context.client.listModels(), modelConfig);
+    assertCurrent(context);
+    const agents = await collectPages(page => context.client.listAgents(page), context);
+    const summary = { dryRun: dryRun === true, targetModel: target,
+      totals: { scanned: agents.length, eligible: 0, updated: 0, planned: 0, skipped: 0, failed: 0 },
+      updated: [], planned: [], skipped: [], failed: [] };
+    const label = agent => {
+      let bot = null;
+      try { bot = normalizeAgent(agent); } catch { /* A malformed entry is reported below by its error code. */ }
+      return { botId: agent.id, name: bot?.name ?? null, kind: isGroupAgent(agent) ? 'group' : 'chat' };
+    };
+    const running = async agent => {
+      if (!skipRunning) return false;
+      const sessions = await collectPages(page => context.client.listSessions(agent.id, page, { includeArchived: true }), context);
+      return sessions.some(session => !['idle', 'terminated'].includes(session.status) || isSessionPending(context, session.id));
+    };
+    for (const agent of agents) {
+      if (!isManagedAgent(agent) || typeof agent.id !== 'string' || !agent.id || agent.archived_at) continue;
+      const entry = label(agent);
+      if (archivedLocally(context, agent.id)) { summary.totals.eligible++; summary.skipped.push({ ...entry, reason: 'BOT_ARCHIVED' }); summary.totals.skipped++; continue; }
+      summary.totals.eligible++;
+      try {
+        if (await running(agent)) throw new AppError('BOT_BUSY');
+        const result = await updateBotModel(context, agent.id, { model: target, dryRun: dryRun === true });
+        if (result.status === 'updated') { summary.totals.updated++; summary.updated.push({ ...entry, previousVersion: result.previousVersion, version: result.version, confirmedViaRead: result.confirmedViaRead }); }
+        else if (result.status === 'planned') { summary.totals.planned++; summary.planned.push({ ...entry, version: result.version, previousModel: result.previousModel }); }
+        else { summary.totals.skipped++; summary.skipped.push({ ...entry, reason: result.reason }); }
+      } catch (error) {
+        // Account or configuration level failures stop the whole batch; everything else is
+        // isolated per Bot. Only the error code is retained: no bodies, no credentials.
+        if (['PAT_INVALID', 'PAT_REQUIRED', 'CLOUD_FORBIDDEN', 'CONFIG_CHANGED'].includes(error?.code)) throw error;
+        // A live session under skipRunning is a deliberate pass, not a failure.
+        if (skipRunning && error?.code === 'BOT_BUSY') {
+          summary.totals.skipped++;
+          summary.skipped.push({ ...entry, reason: 'BOT_BUSY' });
+          continue;
+        }
+        summary.totals.failed++;
+        summary.failed.push({ ...entry, code: error?.code ?? 'CLOUD_ERROR', retryable: error?.retryable === true });
+      }
+    }
+    return summary;
+  };
   return {
-    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults,
-    listModels, getBotModel, updateBotModel, checkBotModel,
-    getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
+    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, listModels, getBotModel, setBotModel, checkBotModel, createBot,
     createGroupBot, getGroupMembers, updateGroupMembers, checkGroupMembers,
-    reserveSession, isSessionPending,
+    reserveSession, isSessionPending, updateBotModel, migrateBotModels,
     registerBotStream(context, id, stop) {
       if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
       const guard = guardFor(context, id);

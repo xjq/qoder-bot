@@ -7,6 +7,7 @@ const base: ChatState = {
   cache: null, nextPage: null, timelineReady: false, cursor: 'e0', anchors: {}, hasAnchor: false, recoveryAnchor: null,
   seenIds: [], terminatedIds: [], submitting: false, turnPending: false, canceling: false,
   cancelHttp: false, completedSinceSend: false, statusKnown: true, readOnly: false,
+  attachments: [], attachError: null, picking: false,
 };
 
 const speaker = (botId: string, name: string, archived = false): Message['speaker'] =>

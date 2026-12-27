@@ -24,6 +24,30 @@ export interface Message {
   createdAt: string | null;
   speaker: MessageSpeaker | null;
 }
+export interface ImageAttachmentInput { buffer: Uint8Array; filename: string }
+export interface FileAttachmentInput { buffer: Uint8Array; filename: string; mimeType: string }
+export interface SendMessageOptions {
+  mentions?: string[];
+  images?: ImageAttachmentInput[];
+  files?: FileAttachmentInput[];
+  /** Aborts an in-flight upload, mount or send when the owning session view goes away. */
+  signal?: AbortSignal;
+}
+export type AttachmentKind = 'image' | 'file';
+export type AttachmentErrorCode = 'FILE_TOO_LARGE' | 'FILE_TYPE_UNSUPPORTED' | 'ATTACHMENT_READ_FAILED';
+/** A draft attachment: a validated copy in the private cache, or a lightweight error chip. */
+export interface DraftAttachment {
+  id: string;
+  kind: AttachmentKind;
+  name: string;
+  size: number;
+  mimeType: string;
+  /** Cache URI of the owned copy (also the Composer thumbnail); null for error chips. */
+  uri: string | null;
+  ownedTemp: boolean;
+  bytes?: Uint8Array | null;
+  error: AttachmentErrorCode | null;
+}
 export interface CacheInfo { source: 'cloud' | 'cache'; syncedAt: string | null; stale: boolean }
 export interface ConfigState {
   configured: boolean;

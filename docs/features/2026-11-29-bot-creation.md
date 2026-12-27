@@ -8,9 +8,10 @@
 
 ## 行为与边界
 
-- 名字是唯一必填可编辑文本，trim 后 1–100 字符；云名增加一次 `qoderbot_` 前缀，UI 展示原名字。头像可选并预览，默认 star/blue；无模型、上下文、提示词输入或预览，不调用模型目录。提示词、模型和头像分别见独立文档。
+- 名字是唯一必填可编辑文本，trim 后 1–100 字符；云名增加一次 `qoderbot_` 前缀，UI 展示原名字。头像可选并预览，默认 star/blue；无上下文档位或提示词输入、无提示词预览。2026-12-27 按 Issue #120（契约 v20）增加模型菜单：弹窗打开后读取 `GET /api/models`，在名字与头像选择器之间展示「模型」下拉，目录含默认模型时默认选中它，否则选中首个可用模型；不提供上下文窗口选择。提示词、模型和头像分别见独立文档。
 - 每次草稿生成 UUID operationId，提交 name/system/avatar/operationId。operationId 经统一 UUID 工具生成，非安全上下文（公网 HTTP）下用 getRandomValues 拼装 UUID v4 回退，见[非安全上下文 UUID 回退](./2026-12-03-nonsecure-context-uuid.md)。创建按钮与 Enter 共用同步在途守卫，双击/双 Enter 最多一次 POST，输入法组合状态不提交。
-- 后端捕获固定 PAT/revision/cache，校验名字、非空且最多 10000 字符的 system、白名单头像和 UUID；拒绝客户端 model、context_window、tools、description 或 MCP 覆盖，不另拼提示词。创建前验证默认模型及档位。
+- 后端捕获固定 PAT/revision/cache，校验名字、非空且最多 10000 字符的 system、白名单头像、UUID 和可选的 `modelId`；拒绝客户端 model、context_window、tools、description 或 MCP 覆盖，不另拼提示词。创建前按当前 PAT 实时目录解析模型：未提交 `modelId` 时验证默认模型及档位；提交时精确匹配该 id 的启用条目并取 1000000 或其最大可用档位，未命中报 `MODEL_UNAVAILABLE`、无合法档位报 `CONTEXT_WINDOW_UNSUPPORTED`，均不创建 Agent、不回退到默认模型。
+- 模型菜单的状态：目录加载中禁用下拉与「创建」；目录为空或加载失败时展示脱敏提示、禁用「创建」并提供「重新加载模型」；创建结果未知时下拉冻结、不再重载目录。切换模型属于修改草稿，重新生成 operationId 并清除上次提交的错误。桌面壳未桥接模型目录时不请求目录、不显示菜单、提交体不含 `modelId`。
 - 云 Agent 使用 name/model/system/description，并显式 `tools:[]`，不默认启用 shell、文件操作或 MCP。Bot 创建成功后自动创建云 Session 并生成欢迎语，不需要用户再点击开始；默认环境由后端选择，不接收 UI environmentId。会话复用、欢迎初始化与失败恢复按[会话生命周期](./2026-11-29-session-lifecycle.md)执行。
 - operationId 作为创建 Agent 的 `Idempotency-Key`。同草稿的受控重试保持键、规范化正文和原 PAT 作用域，修改草稿才换键；切 PAT 关闭旧草稿，不在新 PAT 重放旧请求。
 - 响应丢失、提交后 abort 或配置切换可能已创建；结果未知显示 `CREATE_OUTCOME_UNKNOWN`，保留草稿及 operationId，先同步原 PAT 列表，不按名字猜成功、不自动重发。仅确认可安全重试后复用原键/正文/PAT；无法确认先人工核对。上游幂等期限与冲突行为须对应 Managed 端点证据，不承诺无限期或跨重启 exactly-once。
@@ -20,6 +21,8 @@
 
 - 用合成名字/system/头像、模拟上游和专用临时目录覆盖 trim/长度、恶意覆盖、UUID、双击/Enter/IME、同草稿键与正文、改草稿换键、200→201、正确云字段及空 tools；文件上传为零，成功创建后自动初始化一个 Session 并发送一次欢迎引导，重复创建键复用同一会话且不重发欢迎。
 - 覆盖默认模型错误、创建结果未知、配置切换、云成功缓存失败及旧列表晚到；证明不按同名判断、不自动重发、不污染新 PAT，成功 Bot 不被旧列表抹去。
+- 模型菜单（Issue #120）：覆盖目录加载中/为空/失败及重试、默认选中规则、切换模型更换 operationId、卸载或 revision 变化中止在途目录请求、结果未知后冻结、桌面未桥接时隐藏菜单；所选模型未知/禁用/无档位时 409 且 Agent 创建为零，原始上游模型字段仍被拒绝。回归入口：[models.test.mjs](../../server/test/models.test.mjs)、[create-bot-models.test.jsx](../../web/src/test/create-bot-models.test.jsx)、[api.test.js](../../web/src/test/api.test.js)、[desktop-transport.test.js](../../web/src/test/desktop-transport.test.js)。
+- 2026-12-27 本片执行记录：合成上游与模拟 BFF 的自动化回归通过，真实 Chromium 的 `dev:mock` 流程（打开弹窗 → 切换模型 → 创建 Bot → 自动欢迎会话，浅/深色）通过；真实 QCA 目录下的菜单与所选模型创建未在本片执行，桌面与移动端界面未开放该菜单。
 - 自动验收不读取用户缓存或创建真实资源；真实 Agent 创建须另获指定目标及云费用范围授权，幂等能力不能仅凭合成 fixture 宣称云端已验证。
 
 ## 内联重命名

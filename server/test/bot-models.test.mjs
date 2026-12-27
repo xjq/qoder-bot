@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { api, withApp, mockCloud, cloudAgent, cloudSession } from './helpers.mjs';
-import { parseAgentModel, normalizeModelCatalog, validateBotModelInput, resolveModelChoice, sameAgentModel } from '../bot-format.mjs';
+import { parseAgentModel, validateBotModelInput, resolveModelChoice, sameAgentModel } from '../bot-format.mjs';
 import { SESSION_AGENT_PATCH_BETA } from '../qca-client.mjs';
 
 const configure = async origin => (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-pat' } })).data.revision;
@@ -14,29 +14,17 @@ const catalogModels = () => [
   { id: 'mode-disabled', type: 'model', display_name: 'Disabled', is_enabled: false, available_context_windows: [1000000] },
 ];
 
-test('pure model helpers parse string/object models, whitelist catalog and pick max context window', () => {
+test('pure model helpers parse string/object models and pick max context window for updates', () => {
   assert.deepEqual(parseAgentModel('mode-abc'), { id: 'mode-abc', contextWindow: null });
   assert.deepEqual(parseAgentModel({ id: 'mode-abc', context_window: 204000, effort: 'high' }), { id: 'mode-abc', contextWindow: 204000 });
   assert.equal(parseAgentModel(null), null);
   assert.equal(parseAgentModel({ id: '' }), null);
 
-  const normalized = normalizeModelCatalog({ data: catalogModels() });
-  assert.deepEqual(normalized, [
-    { id: 'auto', displayName: 'Auto', maxContextWindow: 1000000 },
-    { id: 'mode-ultra', displayName: '旗舰（Ultra）', maxContextWindow: 1000000 },
-    { id: 'mode-deepseek-pro', displayName: 'DeepSeek-V4-Pro', maxContextWindow: 204000 },
-    { id: 'mode-no-tiers', displayName: 'LegacyModel', maxContextWindow: null },
-  ]);
-  assert.equal(Object.hasOwn(normalized[0], 'secret_leak'), false);
-
   assert.deepEqual(resolveModelChoice({ data: catalogModels() }, 'mode-deepseek-pro'), {
     cloud: { id: 'mode-deepseek-pro', context_window: 204000 },
     model: { id: 'mode-deepseek-pro', contextWindow: 204000 },
   });
-  assert.deepEqual(resolveModelChoice({ data: catalogModels() }, 'mode-no-tiers'), {
-    cloud: { id: 'mode-no-tiers' },
-    model: { id: 'mode-no-tiers', contextWindow: null },
-  });
+  assert.throws(() => resolveModelChoice({ data: catalogModels() }, 'mode-no-tiers'), { code: 'CONTEXT_WINDOW_UNSUPPORTED', status: 409 });
   assert.throws(() => resolveModelChoice({ data: catalogModels() }, 'mode-disabled'), { code: 'MODEL_UNAVAILABLE', status: 409 });
   assert.throws(() => resolveModelChoice({ data: catalogModels() }, 'missing'), { code: 'MODEL_UNAVAILABLE', status: 409 });
 
@@ -50,7 +38,9 @@ test('pure model helpers parse string/object models, whitelist catalog and pick 
 
 test('GET /api/models returns whitelisted enabled models and GET/POST /api/bots/:botId/model updates Agent with max context and hot-patches active Session', async () => {
   const cloud = mockCloud();
-  cloud.models.splice(0, cloud.models.length, ...catalogModels());
+  const models = catalogModels().map(item => item.id === 'mode-deepseek-pro'
+    ? { ...item, available_context_windows: [200000, 1000000, 2000000] } : item);
+  cloud.models.splice(0, cloud.models.length, ...models);
   cloud.agents.splice(0, cloud.agents.length, cloudAgent('agent_chat', { name: 'qoderbot_chat', model: 'auto', version: 2 }));
   cloud.sessions.splice(0, cloud.sessions.length, cloudSession('sess_active', 'agent_chat', { agent: cloudAgent('agent_chat', { model: { id: 'auto', context_window: 1000000 } }) }));
 
@@ -58,8 +48,10 @@ test('GET /api/models returns whitelisted enabled models and GET/POST /api/bots/
     const rev = await configure(origin);
     const listRes = await api(origin, '/api/models', { revision: rev });
     assert.equal(listRes.status, 200);
-    assert.equal(listRes.data.models.length, 4);
-    assert.equal(listRes.data.models[2].maxContextWindow, 204000);
+    assert.deepEqual(listRes.data.items.map(item => item.id), ['auto', 'mode-ultra', 'mode-deepseek-pro']);
+    assert.deepEqual(listRes.data.items[2], {
+      id: 'mode-deepseek-pro', displayName: 'DeepSeek-V4-Pro', contextWindow: 1000000, maxContextWindow: 2000000,
+    });
 
     const before = await api(origin, '/api/bots/agent_chat/model', { revision: rev });
     assert.equal(before.status, 200);
@@ -70,20 +62,20 @@ test('GET /api/models returns whitelisted enabled models and GET/POST /api/bots/
     });
     assert.equal(updated.status, 200);
     assert.deepEqual(updated.data, {
-      model: { id: 'mode-deepseek-pro', contextWindow: 204000 },
+      model: { id: 'mode-deepseek-pro', contextWindow: 2000000 },
       sessionSync: { status: 'updated', sessionId: 'sess_active' },
     });
 
     const agentPatch = cloud.calls.find(call => call.method === 'POST' && call.path === '/agents/agent_chat');
-    assert.deepEqual(agentPatch.body, { model: { id: 'mode-deepseek-pro', context_window: 204000 }, version: 2 });
+    assert.deepEqual(agentPatch.body, { model: { id: 'mode-deepseek-pro', context_window: 2000000 }, version: 2 });
 
     const sessionPatch = cloud.calls.find(call => call.method === 'POST' && call.path === '/sessions/sess_active');
     assert.equal(sessionPatch.headers.get('x-qoder-beta'), SESSION_AGENT_PATCH_BETA);
-    assert.deepEqual(sessionPatch.body, { agent: { model: { id: 'mode-deepseek-pro', context_window: 204000 } } });
-    assert.deepEqual(cloud.sessions[0].agent.model, { id: 'mode-deepseek-pro', context_window: 204000 });
+    assert.deepEqual(sessionPatch.body, { agent: { model: { id: 'mode-deepseek-pro', context_window: 2000000 } } });
+    assert.deepEqual(cloud.sessions[0].agent.model, { id: 'mode-deepseek-pro', context_window: 2000000 });
 
     const after = await api(origin, '/api/bots/agent_chat/model', { revision: rev });
-    assert.deepEqual(after.data, { model: { id: 'mode-deepseek-pro', contextWindow: 204000 } });
+    assert.deepEqual(after.data, { model: { id: 'mode-deepseek-pro', contextWindow: 2000000 } });
   });
 });
 

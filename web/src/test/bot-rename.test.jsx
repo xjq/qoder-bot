@@ -324,6 +324,7 @@ it('aborts and ignores late rename after new PAT even with the same Bot id', asy
   const request = writes()[0];
   bots = [{ id: 'a', name: '新身份助手', avatar, group: work }];
   await userEvent.click(screen.getByRole('button', { name: '设置' }));
+  await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
   await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
   await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
   await screen.findByRole('button', { name: '打开 Bot 新身份助手' });
@@ -343,6 +344,7 @@ it('aborts and ignores late read-only check after new PAT', async () => {
   const request = calls.find(call => call.path.endsWith('/name/check'));
   bots = [{ id: 'a', name: '新身份助手', avatar, group: work }];
   await userEvent.click(screen.getByRole('button', { name: '设置' }));
+  await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
   await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
   await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
   await screen.findByRole('button', { name: '打开 Bot 新身份助手' });

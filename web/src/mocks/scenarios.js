@@ -4,6 +4,7 @@ export const SCENARIOS = Object.freeze([
   'config-changed', 'config-delayed', 'cache-error', 'cache-unavailable',
   'environment-unavailable', 'environment-create-unknown', 'model-unavailable',
   'context-window-unsupported', 'create-unknown', 'delete-unknown',
+  'models-empty', 'models-unavailable',
   'send-unknown', 'cancel-unknown', 'session-unavailable',
   'welcome-pending', 'welcome-no-session', 'welcome-unknown', 'welcome-rejected',
   'group-chat', 'group-no-reply', 'group-member-conflict', 'group-member-unknown', 'group-slow-reply',

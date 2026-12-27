@@ -442,7 +442,7 @@ describe('C161 打断、零发言兜底与身份隔离', () => {
     expect(await screen.findByText('本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '同步历史与状态' })).toBeNull();
     await waitFor(() => expect(input).not.toBeDisabled());
-    expect(screen.getByText('云端已连接')).toBeInTheDocument();
+    expect(screen.queryByText('云端已连接')).toBeNull();
     setScenario('group-chat');
     await sendAndWait(user, input, '再问一次');
     expect(screen.queryByText('本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试')).toBeNull();
@@ -455,7 +455,7 @@ describe('C161 打断、零发言兜底与身份隔离', () => {
     await openGroup(user);
     await screen.findByText('我也说一句：记得带水。');
     await user.click(screen.getByRole('button', { name: '设置' }));
-    await user.click(screen.getByRole('button', { name: '断开连接' }));
+    await user.click(screen.getByRole('menuitem', { name: '断开连接' }));
     await user.type(await screen.findByLabelText('Qoder PAT'), 'demo-pat-b');
     await user.click(screen.getByRole('button', { name: '连接' }));
     await screen.findAllByRole('button', { name: /打开 Bot/ });

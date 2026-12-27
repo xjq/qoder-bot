@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
+import { createAndroidAttachmentPicker } from '../business/attachment-picker';
 import { toUiError } from '../business/errors';
 import type { Bot, CacheInfo, ErrorPayload, GroupMember, Session, Welcome } from '../business/types';
 import { useChatSession } from '../chat/useChatSession';
@@ -175,7 +176,12 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
   onArchived: (botId: string) => void;
 }) {
   const { p, status } = useTheme();
-  const chat = useChatSession(owner, session, revision, blocked, onWelcome, onRotated);
+  // Attachment sending ships on Android only; iOS keeps the text composer and its permission surface.
+  const picker = useMemo(() => Platform.OS === 'android' ? createAndroidAttachmentPicker() : null, []);
+  useEffect(() => {
+    if (picker) void picker.cleanupOrphans();
+  }, [picker]);
+  const chat = useChatSession(owner, session, revision, blocked, onWelcome, onRotated, picker);
   const state = chat.state;
   const isGroup = bot.kind === 'group';
   const [roster, setRoster] = useState<GroupMember[] | null>(null);
@@ -257,7 +263,11 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
 
       <Composer draft={state.draft} onDraft={chat.setDraft} onSend={(_text, mentions) => chat.send(mentions)} onCancel={chat.cancel}
         ready={ready} busy={busy} canceling={state.canceling}
-        mentionCandidates={isGroup ? candidates : undefined} onMentionOpen={isGroup ? refreshRoster : undefined} />
+        mentionCandidates={isGroup ? candidates : undefined} onMentionOpen={isGroup ? refreshRoster : undefined}
+        attachments={picker ? chat.state.attachments : undefined} attachError={picker ? chat.state.attachError : undefined}
+        picking={picker ? chat.state.picking : undefined}
+        onPickImage={picker ? chat.pickImage : undefined} onPickFile={picker ? chat.pickFile : undefined}
+        onRemoveAttachment={picker ? chat.removeAttachment : undefined} />
     </View>
   );
 }

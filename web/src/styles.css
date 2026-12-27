@@ -121,6 +121,33 @@ body {
 .dsb-side-foot .bt-round:hover { background: var(--qb-color-state-hover); color: var(--qb-color-text-primary); }
 .dsb-frame[data-rail] .dsb-side-foot { flex-direction: column; }
 
+/* 设置菜单（Issue 113）：从底栏齿轮原地弹出的紧凑菜单。展开态在按钮正上方，二级菜单向右展开并用透明桥接
+   覆盖缝隙；层级高于聊天区、低于模态框。颜色与动效只消费 --qb-* 语义变量，随浅/深色板与静态模式自动适配。 */
+.qb-settings-anchor { position: relative; flex: none; display: inline-flex; }
+.qb-settings-menu, .qb-settings-submenu { position: absolute; z-index: 40; display: flex; flex-direction: column; gap: 1px; min-width: 172px; padding: 4px; border: 1px solid var(--qb-color-border-subtle); border-radius: 10px; background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); box-shadow: var(--qb-shadow-popover); transform-origin: bottom right; animation: qb-popover-in var(--qb-duration-popover) var(--qb-ease-standard); }
+.qb-settings-menu { right: 0; bottom: calc(100% + 8px); }
+.qb-settings-entry { position: relative; display: flex; flex-direction: column; }
+.qb-settings-entry > [role="menuitem"] { flex: 1 1 auto; min-width: 0; padding-right: 60px; }
+.qb-settings-entry:has(> .qb-settings-submenu)::before { content: ""; position: absolute; top: 0; bottom: 0; right: -7px; width: 7px; }
+.qb-settings-submenu { min-width: 136px; left: calc(100% + 6px); top: -5px; transform-origin: top left; }
+.qb-settings-menu [role="menuitem"], .qb-settings-submenu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--qb-color-text-primary); font-family: inherit; font-size: 13px; line-height: 20px; font-weight: 400; text-align: left; white-space: nowrap; cursor: pointer; transition: background-color var(--qb-duration-hover) var(--qb-ease-standard), color var(--qb-duration-hover) var(--qb-ease-standard); }
+.qb-settings-submenu [role="menuitemradio"] { justify-content: space-between; }
+.qb-settings-menu [role="menuitem"]:hover:not(:disabled):not(.qb-settings-danger), .qb-settings-menu [role="menuitem"]:focus-visible:not(:disabled):not(.qb-settings-danger), .qb-settings-submenu [role="menuitemradio"]:hover, .qb-settings-submenu [role="menuitemradio"]:focus-visible { background: var(--qb-color-state-hover); }
+.qb-settings-menu [role="menuitem"]:active:not(:disabled), .qb-settings-submenu [role="menuitemradio"]:active { background: var(--qb-color-state-pressed); }
+.qb-settings-menu [role="menuitem"]:disabled { color: var(--qb-color-text-disabled); cursor: not-allowed; }
+.qb-settings-menu .qb-settings-danger { color: var(--qb-color-status-danger-text); }
+.qb-settings-menu .qb-settings-danger:hover:not(:disabled), .qb-settings-menu .qb-settings-danger:focus-visible:not(:disabled) { background: color-mix(in srgb, var(--qb-color-status-danger-text) 10%, transparent); }
+.qb-settings-menu .qb-settings-danger:active:not(:disabled) { background: color-mix(in srgb, var(--qb-color-status-danger-text) 18%, transparent); }
+.qb-settings-value { position: absolute; top: 50%; right: 10px; display: inline-flex; align-items: center; gap: 2px; transform: translateY(-50%); pointer-events: none; color: var(--qb-color-text-secondary); font-size: 12px; line-height: 16px; }
+.qb-settings-value svg, .qb-settings-submenu svg { flex: none; width: 14px; height: 14px; }
+.qb-settings-submenu [aria-checked="true"] svg { color: var(--qb-color-accent-base); }
+.qb-settings-sep { height: 1px; margin: 3px 6px; background: var(--qb-color-border-subtle); }
+.qb-settings-hint, .qb-settings-alert { margin: 4px 6px; font-size: 12px; line-height: 16px; white-space: normal; }
+.qb-settings-hint { color: var(--qb-color-text-secondary); }
+.qb-settings-alert { color: var(--qb-color-status-danger-text); overflow-wrap: anywhere; }
+/* 折叠窄轨（56px）放不下菜单，改由侧栏右侧弹出，避免右对齐定位时左侧越界。 */
+.dsb-frame[data-rail] .qb-settings-menu { left: calc(100% + 8px); right: auto; bottom: 0; transform-origin: bottom left; }
+
 /* 会话开始前的恢复/异常视图保留原结构。 */
 .qb-session-start { flex: 1; position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 32px; text-align: center; gap: 16px; }
 .qb-session-start h2 { font-size: 20px; font-weight: 500; margin: 0; }
@@ -148,6 +175,12 @@ body {
 .qb-dialog .bt-round { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--qb-color-text-secondary); display: inline-grid; place-items: center; cursor: pointer; }
 .qb-dialog .bt-round:hover { background: var(--qb-color-state-hover); color: var(--qb-color-text-primary); }
 .qb-dialog-body { padding: 24px; font-size: 14px; line-height: 22px; }
+/* 紧凑小窗（更新 PAT、桌面应用更新）：最大宽 380，内边距与表单间距同步收紧。 */
+.qb-pat-dialog, .qb-update-dialog { width: min(380px, 100%); }
+.qb-pat-dialog .qb-dialog-body, .qb-update-dialog .qb-dialog-body { padding: 20px; }
+.qb-pat-dialog .qb-form { gap: 14px; }
+.qb-update-body { display: flex; flex-direction: column; gap: 14px; }
+.qb-update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .qb-form { display: flex; flex-direction: column; gap: 18px; }
 .qb-note { color: var(--qb-color-text-secondary); font-size: 12px; line-height: 18px; margin: 0; }
 
@@ -182,7 +215,7 @@ body {
 .qb-segment-option input:checked + span { background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); box-shadow: var(--qb-shadow-raised); }
 .qb-segment-option input:focus-visible + span { outline: 2px solid var(--qb-color-focus-ring); outline-offset: 2px; }
 
-/* 会话区：顶部悬浮 Bot 胶囊；正常「云端已连接」收进属性面板（保留读屏 status），非 ready/离线态在胶囊下方浮现状态提示。 */
+/* 会话区：顶部悬浮 Bot 胶囊；离线缓存、异常与恢复提示仍为流式排布。 */
 .qb-chat-head { position: absolute; top: 0; left: 0; right: 0; z-index: 10; display: flex; justify-content: center; align-items: flex-start; padding: calc(10px + env(safe-area-inset-top, 0px)) 56px 0; pointer-events: none; }
 .qb-chat-head::before { content: ""; position: absolute; inset: 0 0 auto; height: calc(64px + env(safe-area-inset-top, 0px)); background: linear-gradient(to bottom, var(--qb-color-surface-workspace) 40%, transparent 100%); pointer-events: none; z-index: -1; }
 .qb-bot-pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; max-width: min(320px, 100%); height: 38px; padding: 4px 12px 4px 6px; border: 1px solid var(--qb-color-border-subtle); border-radius: 999px; background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); font-family: inherit; font-size: 13px; line-height: 20px; font-weight: 500; box-shadow: var(--qb-shadow-raised); cursor: pointer; transition: background-color var(--qb-duration-hover) var(--qb-ease-standard), border-color var(--qb-duration-hover) var(--qb-ease-standard), box-shadow var(--qb-duration-hover) var(--qb-ease-standard), transform var(--qb-duration-press) var(--qb-ease-standard); }
@@ -193,10 +226,10 @@ body {
 .qb-bot-pill-chev { display: inline-flex; flex: none; color: var(--qb-color-text-secondary); }
 .qb-bot-pill-chev svg { width: 14px; height: 14px; }
 .qb-bot-pill[aria-expanded="true"] .qb-bot-pill-chev { color: var(--qb-color-accent-base); }
-.qb-chat-status { position: absolute; top: calc(52px + env(safe-area-inset-top, 0px)); right: 24px; left: 24px; text-align: center; font-size: 11px; line-height: 16px; color: var(--qb-color-text-secondary); pointer-events: none; z-index: 9; }
-.qb-chat-status[data-ready="true"] { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.dsb-main[data-bot-pill] { padding-top: calc(54px + env(safe-area-inset-top, 0px)); }
+.dsb-main[data-bot-pill] .dsb-scroll { padding-top: 8px; }
 .qb-chat-error { padding: 12px 24px 10px; display: flex; align-items: center; justify-content: center; gap: 12px; border-bottom: 1px solid var(--qb-color-border-subtle); }
-.qb-group-note, .qb-group-notice { padding: 12px 24px 0; text-align: center; }
+.qb-chat-stale, .qb-group-note, .qb-group-notice { padding: 12px 24px 0; text-align: center; }
 .qb-environment-error { margin: 8px 24px; }
 .qb-load-older { padding: 8px 12px; border: 0; border-radius: 8px; color: var(--qb-color-text-secondary); background: transparent; font-family: inherit; font-size: 12px; align-self: center; cursor: pointer; }
 .qb-load-older:hover { background: var(--qb-color-state-hover); }
@@ -238,7 +271,7 @@ body {
 .dsb-side { padding-bottom: 8px; background: var(--qb-color-surface-sidebar); border-right-color: var(--qb-color-border-subtle); }
 .dsb-frame[data-rail] .dsb-side { padding-bottom: 8px; }
 .dsb-main { background: var(--qb-color-surface-workspace); --dsh-chat-content-width: min(800px, 100%); }
-.dsb-chat .dsb-scroll { padding: calc(60px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) 16px calc(24px + env(safe-area-inset-left, 0px)); }
+.dsb-chat .dsb-scroll { padding: calc(24px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) 16px calc(24px + env(safe-area-inset-left, 0px)); }
 .dsb-column { max-width: min(800px, 100%); margin: 0 auto; }
 .dsb-composer-root { padding: 0 calc(24px + env(safe-area-inset-right, 0px)) calc(13px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px)); }
 .dsb-composer-wrap { max-width: min(848px, 100%); }
@@ -274,6 +307,17 @@ body {
 .bt-input:hover:not(:disabled):not(:focus) { border-color: var(--qb-color-text-secondary); }
 .bt-input:focus { border-color: var(--qb-color-focus-ring); box-shadow: 0 0 0 2px var(--qb-color-chat-composer-border); }
 .bt-input::placeholder { color: var(--qb-color-text-placeholder); }
+/* 新建 Bot 的模型菜单（Issue #120）：沿用表单控件的边框/底色/焦点环；原生下拉箭头跟随文字色，窄屏不超出 400px 表单。 */
+.qb-model-field { gap: 8px; }
+.qb-model-field > label { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.qb-model-select { appearance: none; padding-right: 32px; text-overflow: ellipsis; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23999' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 11px center; }
+.qb-model-select:focus { border-color: var(--qb-color-focus-ring); box-shadow: 0 0 0 2px var(--qb-color-chat-composer-border); }
+.qb-model-select:disabled { color: var(--qb-color-text-secondary); cursor: not-allowed; opacity: 1; }
+.qb-model-select option { background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); }
+.qb-model-note { overflow-wrap: anywhere; }
+.qb-model-retry { align-self: flex-start; min-height: 28px; padding: 4px 8px; font-size: 12px; }
 .bt-create-looks { border-color: var(--qb-color-border-subtle); background: var(--qb-color-surface-panel); }
 .bt-shape:hover, .bt-color:hover { background: var(--qb-color-state-hover); }
 .bt-create-name { color: var(--qb-color-text-primary); }
@@ -293,16 +337,26 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
   .qb-overlay { padding: 12px; }
   .qb-dialog { max-height: calc(100dvh - 24px); }
   .qb-dialog-body { padding: 18px; }
+  /* 抽屉宽度内一级菜单仍在齿轮正上方；二级菜单改为内联缩进，避免在窄屏右侧溢出。
+     折叠状态跨断点保留，抽屉内底栏恢复单行，使齿轮（及菜单的右对齐基准）留在抽屉右下角。 */
+  .dsb-frame[data-rail] .dsb-side-foot { flex-direction: row; }
+  .dsb-frame[data-rail] .qb-settings-menu { left: auto; right: 0; bottom: calc(100% + 8px); transform-origin: bottom right; }
+  .qb-settings-submenu { position: static; min-width: 0; margin: 2px 0 4px 12px; box-shadow: none; border: 0; border-left: 1px solid var(--qb-color-border-subtle); border-radius: 0; animation: none; }
+  .qb-settings-entry:has(> .qb-settings-submenu)::before { display: none; }
+  /* 内联展开后菜单项不再是整条目的高度中点：当前取值简写仍对齐其父菜单项。 */
+  .qb-settings-entry:has(> .qb-settings-submenu) > .qb-settings-value { top: 16px; }
   .qb-chat-error { flex-direction: column; gap: 6px; }
   .bt-bubble { max-width: 100%; }
-  .dsb-chat .dsb-scroll { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); }
+  .dsb-chat .dsb-scroll { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); padding-top: calc(48px + env(safe-area-inset-top, 0px)); }
   .dsb-composer-root { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); }
-  .qb-chat-status { left: 60px; right: 16px; }
   .qb-chat-error, .qb-group-note, .qb-group-notice { padding-inline: 16px; }
+  /* 顶部流式提示避开左上角固定的侧栏抽屉按钮（left: 12px + 宽 32px）。 */
+  .qb-chat-stale { padding-inline: 56px 16px; }
 }
 @media (max-width: 768px) and (pointer: coarse) {
   .qb-attach-btn { min-width: 40px; min-height: 40px; }
   .qb-attach-item { min-height: 44px; }
+  .qb-settings-menu [role="menuitem"], .qb-settings-submenu [role="menuitemradio"] { min-height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0s !important; transition-duration: 0s !important; }

@@ -66,9 +66,10 @@ function httpError(response, operation, resource, vaultBound = false) {
   return new AppError('CLOUD_ERROR');
 }
 
-export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat, signal, timeoutMs = 30000 } = {}) {
+export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat, signal, timeoutMs = 30000, encodeFileUpload } = {}) {
   let base;
   try {
+    if (encodeFileUpload !== undefined && typeof encodeFileUpload !== 'function') throw new Error();
     const parsed = new URL(baseUrl);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) {
       throw new Error();
@@ -77,7 +78,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     if (typeof fetchImpl !== 'function' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error();
   } catch { throw new AppError('INVALID_INPUT'); }
 
-  async function request(path, { operation, resource, method = 'GET', input, formData, operationId, stream = false, cursor, vaultBound = false, timeoutMs: perRequestTimeout, extraHeaders } = {}) {
+  async function request(path, { operation, resource, method = 'GET', input, formData, operationId, stream = false, cursor, vaultBound = false, timeoutMs: perRequestTimeout, rawBody, contentType, extraHeaders } = {}) {
     if (typeof pat !== 'string' || !pat.trim()) throw new AppError('PAT_REQUIRED');
     if (signal?.aborted) throw new AppError('CONFIG_CHANGED');
     const controller = new AbortController();
@@ -96,6 +97,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     try {
       const headers = new Headers({ authorization: `Bearer ${pat}`, accept: stream ? 'text/event-stream' : 'application/json' });
       if (input !== undefined) headers.set('content-type', 'application/json');
+      else if (contentType !== undefined) headers.set('content-type', contentType);
       if (operationId !== undefined) headers.set('idempotency-key', operationId);
       if (cursor !== undefined && cursor !== null) headers.set('last-event-id', cursor);
       if (extraHeaders && typeof extraHeaders === 'object') {
@@ -104,6 +106,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       const init = { method, headers, signal: requestSignal, redirect: 'error' };
       if (input !== undefined) init.body = JSON.stringify(input);
       else if (formData !== undefined) init.body = formData;
+      else if (rawBody !== undefined) init.body = rawBody;
       return await Promise.race([interrupted, (async () => {
         submitted = true;
         const response = await fetchImpl(base + path, init);
@@ -148,11 +151,22 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { description, version } }),
     updateAgentName: async (id, fields, version) => request('/agents/' + segment(id),
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { ...fields, version } }),
+    // Issue #114: partial model update. Only {model, version} is sent; name/description/system/
+    // tools/skills/multiagent/metadata are never resent (a group roster holding an archived
+    // member must not be re-validated upstream). No Idempotency-Key, no implicit retry.
+    updateAgentModel: async (id, model, version) => {
+      if (!model || typeof model !== 'object' || Array.isArray(model)
+        || typeof model.id !== 'string' || !model.id
+        || !Number.isSafeInteger(model.context_window) || model.context_window <= 0
+        || !Number.isSafeInteger(version) || version <= 0) throw new AppError('INVALID_INPUT');
+      return request('/agents/' + segment(id), {
+        operation: 'updateAgent', resource: 'agent', method: 'POST',
+        input: { model: { id: model.id, context_window: model.context_window }, version },
+      });
+    },
     // Partial update: only {multiagent, system, version}; description/tools/skills/metadata stay untouched.
     updateAgentMultiagent: async (id, fields, version) => request('/agents/' + segment(id),
       { operation: 'updateAgentMultiagent', resource: 'agent', method: 'POST', input: { ...fields, version } }),
-    updateAgentModel: async (id, model, version) => request('/agents/' + segment(id),
-      { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { model, version } }),
     archiveAgent: async (id) => request('/agents/' + segment(id) + '/archive', { operation: 'archiveAgent', resource: 'agent', method: 'POST' }),
     listSessions: async (agentId, page, { includeArchived = false } = {}) => {
       if (typeof agentId !== 'string' || !agentId) throw new AppError('INVALID_INPUT');
@@ -179,6 +193,14 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     listSessionThreads: async (sessionId, page) => request('/sessions/' + segment(sessionId) + '/threads' + pagination(page),
       { resource: 'session' }),
     uploadFile: async (buffer, filename, mimeType) => {
+      // Platforms whose multipart serialization differs from the default form encoder inject
+      // one that returns { body, contentType? }; without contentType the body is sent as a form.
+      if (encodeFileUpload) {
+        const encoded = await encodeFileUpload({ buffer, filename, mimeType });
+        if (encoded === null || typeof encoded !== 'object' || !('body' in encoded)) throw new AppError('INVALID_INPUT');
+        const custom = encoded.contentType === undefined ? { formData: encoded.body } : { rawBody: encoded.body, contentType: encoded.contentType };
+        return request('/files', { operation: 'uploadFile', resource: 'file', method: 'POST', timeoutMs: 120000, ...custom });
+      }
       const form = new FormData();
       form.append('file', new Blob([buffer], { type: mimeType }), filename);
       form.append('name', filename);

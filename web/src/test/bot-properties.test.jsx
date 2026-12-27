@@ -56,7 +56,7 @@ describe('主窗体顶部 Bot 胶囊与右侧属性面板', () => {
     expect(within(panel).getByText('云端已连接')).toBeInTheDocument();
 
     // 看到当前模型与定时任务列表，且无定时任务详情编辑入口或新建表单
-    expect(await within(panel).findByText('Auto（自动）')).toBeInTheDocument();
+    expect(await within(panel).findByText('GLM-5.4')).toBeInTheDocument();
     expect(await within(panel).findByText('每日早报 A')).toBeInTheDocument();
     expect(within(panel).getByText('周五回顾 A')).toBeInTheDocument();
     expect(within(panel).getByText(/在对话中用自然语言创建或修改定时任务/)).toBeInTheDocument();
@@ -76,7 +76,7 @@ describe('主窗体顶部 Bot 胶囊与右侧属性面板', () => {
     await user.click(screen.getByRole('button', { name: '星星助手 A 属性' }));
 
     const panel = await screen.findByRole('complementary', { name: 'Bot 属性' });
-    await within(panel).findByText('Auto（自动）');
+    await within(panel).findByText('GLM-5.4');
 
     await user.click(within(panel).getByRole('button', { name: '选择模型' }));
     const listbox = within(panel).getByRole('listbox', { name: '可选模型' });
@@ -153,7 +153,7 @@ describe('主窗体顶部 Bot 胶囊与右侧属性面板', () => {
     let modelRequested = false;
     let routineRequested = false;
     server.use(
-      http.get(/\/api\/models$/, () => { modelRequested = true; return HttpResponse.json({ models: [] }); }),
+      http.get(/\/api\/models$/, () => { modelRequested = true; return HttpResponse.json({ items: [], defaultModelId: null }); }),
       http.get(/\/api\/bots\/[^/]+\/model$/, () => { modelRequested = true; return HttpResponse.json({ model: null }); }),
       http.get(/\/api\/bots\/[^/]+\/routines$/, () => { routineRequested = true; return HttpResponse.json({ items: [], nextPage: null }); }),
     );

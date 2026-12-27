@@ -83,7 +83,8 @@ test('group creation sends the exact coordinator body without beta header and ne
     const call = cloud.calls.find(call => call.path === '/agents' && call.method === 'POST');
     assert.equal(call.headers.get('idempotency-key'), body.operationId);
     assert.equal(call.headers.get('x-qoder-beta'), null);
-    assert.deepEqual(call.body.model, { id: 'auto', context_window: 1000000 });
+    // The catalog-resolved id of the Qwen4-Max entry, as listed in the real account.
+    assert.deepEqual(call.body.model, { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 });
     assert.deepEqual(call.body.tools, [{ type: 'agent_toolset_20260401' }]);
     assert.deepEqual(call.body.multiagent, { type: 'coordinator', agents: [{ type: 'agent', id: 'agent_alice' }, { type: 'agent', id: 'agent_bob' }] });
     assert.deepEqual(call.body.metadata, { qoderbot_group_v1: 'enabled' });
