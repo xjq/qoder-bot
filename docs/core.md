@@ -84,7 +84,7 @@ assert.equal(defaultEnvironment.name, 'qoder-bot-env');
 功能规则分别见[Bot 列表](./features/2026-11-29-bot-list.md)、[Bot 创建](./features/2026-11-29-bot-creation.md)、[头像](./features/2026-11-29-avatar.md)、[默认模型](./features/2026-11-29-default-model.md)及[固定提示词](./features/2026-11-29-system-prompt.md)。
 
 - `bot-format.mjs` 的 `validateBotInput`、`buildAgentBody` 和 `normalizeAgent` 分离输入校验、云正文构造与公开对象投影；名字/头像映射共用该模块，非法创建输入与非法既有描述走不同处理路径。列表只归一化，不更新云 description。
-- `bot-defaults.mjs` 保存 `DEFAULT_AGENT_MODEL`（Issue #114 起为 `qwen4max`/1000000，原为 `auto`）；`validateDefaultModel` 以当前 PAT 目录的 `available_context_windows` 校验，不将 `max_input_tokens` 当档位字段，也不回退到其它模型。`matchesAgentModel` 判断既有 Agent 的 `model` 是否已是目标配置，字符串简写不算匹配。调用链不依赖 Web 模块或 CLI。
+- `bot-defaults.mjs` 保存 `DEFAULT_AGENT_MODEL`（Issue #114 起为 `{id:'qwen4max', name:'Qwen4-Max', context_window:1000000}`，原为 `auto`）。真实账号目录的 id 是不透明的 `mode-<hash>`，因此 `validateDefaultModel` 每次按当前 PAT 目录解析：已启用条目的 `id` 或 `display_name` 与目标一致（忽略大小写与分隔符）即匹配，命中多个不同 id 报 `MODEL_UNAVAILABLE`；再以 `available_context_windows` 校验档位，不将 `max_input_tokens` 当档位字段，不回退到其它模型。返回值为目录中的真实 id 与档位。`matchesAgentModel` 判断既有 Agent 的 `model` 是否已是目标配置，字符串简写不算匹配。调用链不依赖 Web 模块或 CLI。
 - 生产提示词入口为 [web/src/bot-prompt.js](../web/src/bot-prompt.js)。核心只校验提交的 system，不二次拼模板；下方断言使用显式合成 system，不是生产模板。
 
 ### 3.3 创建幂等与缓存
@@ -100,7 +100,7 @@ assert.equal(request.headers.get('authorization'), 'Bearer test-only-pat');
 assert.equal(request.headers.get('idempotency-key'), operationId);
 assert.deepEqual(JSON.parse(request.body), {
   name: 'qoderbot_abc',
-  model: { id: 'qwen4max', context_window: 1000000 },
+  model: { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 },
   system: 'TEST ONLY: name=abc',
   description: JSON.stringify({ shape: 'star', color: 'blue', group: null }),
   tools: []
@@ -110,7 +110,7 @@ assert.deepEqual(normalizeAgent(cloudAgent), {
 });
 ```
 
-合成 qwen4max/1M 目录只证明适配逻辑，不证明真实账号可用。历史记录：2026-11-28 的目录核查记录中，auto 的 `max_input_tokens=200000`，可选档位包含 1000000；这针对的是旧默认值 auto，不是当前账号、`qwen4max` 或本次验收通过的证据。Issue #114 的 `qwen4max` 精确 id 与档位尚未经真实云 `/models` 核实，状态见[默认模型](./features/2026-11-29-default-model.md)。
+上例的 `model` 是测试账号目录中 `Qwen4-Max` 条目的真实 id（2026-12-27 核实，见[默认模型](./features/2026-11-29-default-model.md)）；其它账号的 id 可能不同，由目录解析决定。历史记录：2026-11-28 的目录核查记录中，auto 的 `max_input_tokens=200000`，可选档位包含 1000000；2026-12-27 的目录已不再列出 auto。
 
 ### 3.4 分组归属更新
 
@@ -130,12 +130,12 @@ assert.deepEqual(normalizeAgent(cloudAgent), {
 
 功能范围与安全边界只见[默认模型](./features/2026-11-29-default-model.md)。改模是内部共享核心能力，不挂载 HTTP 路由、不进入 `runtime.mjs` 操作表，UI 没有模型入口；唯一调用方是 [scripts/migrate-bot-model.mjs](../scripts/migrate-bot-model.mjs)。
 
-- `qca-client.mjs` 的 `updateAgentModel(id, model, version)` 只发送 `{model:{id,context_window},version}`，不携带其它 Agent 字段，不重发群聊 Bot 的 `multiagent` 名录（名录含已归档成员时上游按 C001 取证返回 404）。不发 `Idempotency-Key`、无隐式重试；错误映射沿用 `updateAgent`：401→`PAT_INVALID`、403→`CLOUD_FORBIDDEN`、404→`BOT_NOT_FOUND`、400→`INVALID_INPUT`、409→`BOT_UPDATE_CONFLICT`、429→`CLOUD_RATE_LIMIT`，5xx 与提交后的网络故障为 `UPDATE_OUTCOME_UNKNOWN`，不读取错误正文。
+- `qca-client.mjs` 的 `updateAgentModel(id, model, version)` 只发送 `{model:{id,context_window},version}`（id 为 `validateDefaultModel` 解析出的目录真实 id），不携带其它 Agent 字段，不重发群聊 Bot 的 `multiagent` 名录（名录含已归档成员时上游按 C001 取证返回 404）。不发 `Idempotency-Key`、无隐式重试；错误映射沿用 `updateAgent`：401→`PAT_INVALID`、403→`CLOUD_FORBIDDEN`、404→`BOT_NOT_FOUND`、400→`INVALID_INPUT`、409→`BOT_UPDATE_CONFLICT`、429→`CLOUD_RATE_LIMIT`，5xx 与提交后的网络故障为 `UPDATE_OUTCOME_UNKNOWN`，不读取错误正文。
 - `updateBotModel(context, id, {model, dryRun})`：未传入已校验的 `model` 时先以当前 PAT 目录执行 `validateDefaultModel`（目录不满足即失败，Agent 写次数为 0）；使用与重命名、分组、Skill、记忆、Vault 相同的 `metadataMutation` 守卫，不占用 `withBotMutation`，不阻断会话创建、发送与 SSE。精确读取 Agent 后，`model` 已达标则零云写返回 `skipped`，`dryRun` 时零云写返回 `planned`。写入后须同时满足：`id` 一致、未归档、`version` 严格递增、`model` 等于目标，且 `name`、`description`、`system`、`tools`、`skills`、`metadata`（与键顺序无关）、群成员集合及既有投影字段均与写入前一致；不满足按 `UPDATE_OUTCOME_UNKNOWN` 处理，只做一次只读 `getAgent` 核对，不重放 POST。409 等明确错误直接上抛。
 - `migrateBotModels(context, {modelConfig, dryRun, skipRunning})`：先过目录门禁，再完整分页枚举 Agent，只处理未归档的 `qoderbot_` 前缀 Agent，逐个串行调用 `updateBotModel`。`PAT_INVALID`、`PAT_REQUIRED`、`CLOUD_FORBIDDEN`、`CONFIG_CHANGED` 中止整批；单 Bot 的并发归档计入 `skipped`，冲突、结果未知、限流及临时故障计入 `failed` 且不影响其余 Bot。默认不检查运行中会话（Session 保持创建时的 Agent 快照，新版本只作用于之后新建的会话）；`skipRunning` 时存在非 idle/terminated 会话或本地待建会话的 Bot 以 `BOT_BUSY` 计入 `skipped`。汇总只含 Bot ID、名称、类型、原因与错误码。
 - 启动恢复、`configure` 与 `syncMetadata` 不调用上述方法：对 Agent 保持只读，零 `/models` 调用。
 
-回归入口：[bot-model-migration.test.mjs](../server/test/bot-model-migration.test.mjs)，覆盖创建默认模型与目录拒绝、仅模型写入与字段保留、名录含已归档成员的群聊、幂等跳过、只读计划、409 不重试、结果未知单次只读核对（含写入未落库、伴随其它字段变更、响应不可确认三种不确认情形）、元数据互斥、归档与非法目标、运行中会话不受影响、跨页批量与逐 Bot 错误隔离、`skipRunning`、账号级错误中止及无 HTTP 路由。模拟上游对 `model` 部分更新的语义是夹具假设；真实云的模型 id、档位与更新契约尚未核实，未执行线上迁移。
+回归入口：[bot-model-migration.test.mjs](../server/test/bot-model-migration.test.mjs)，覆盖创建默认模型与目录拒绝、仅模型写入与字段保留、名录含已归档成员的群聊、幂等跳过、只读计划、409 不重试、结果未知单次只读核对（含写入未落库、伴随其它字段变更、响应不可确认三种不确认情形）、元数据互斥、归档与非法目标、运行中会话不受影响、跨页批量与逐 Bot 错误隔离、`skipRunning`、账号级错误中止及无 HTTP 路由。真实云核实（2026-12-27，测试账号）：目录解析得到 `Qwen4-Max` → `mode-6b51c5e2eee3482b95357e47b3509642`、1000000；用解析结果创建探针 Agent 成功；对探针仅发送 `model` 与 `version` 的部分更新保持其余字段不变、旧 `version` 返回 409；只读迁移计划列出 9 个携带 `auto` 的普通 Bot。执行迁移（`--apply`）与群聊 Bot 的真实改模未执行。
 
 ## 4. SQLite 缓存、会话与历史实现
 
@@ -300,7 +300,7 @@ assert.equal(cancelCalls.length, 0);
 | B5 SSE | [sse.test.mjs](../server/test/sse.test.mjs)、[sse-limits.test.mjs](../server/test/sse-limits.test.mjs)：UTF-8/chunk/多 data/CRLF、parse/normalize、历史与 pump 窗口、完整 ID 去重、idle 新 GET、缓存告警、drain/close 与 1 MiB/4096 限额、abort 清理。 |
 | B6 归档 | [delete-bot.test.mjs](../server/test/delete-bot.test.mjs)：完整活动分页与重复检查、共享守卫/预占、fresh client 核对、内存与磁盘归档标记、目标流关闭、缓存故障与晚到页；消息保留及 Session 归档/cancel 计数为 0。 |
 | B7 集成与隔离 | [integration.test.mjs](../server/test/integration.test.mjs)、[revision-isolation.test.mjs](../server/test/revision-isolation.test.mjs)、[inflight-reconfiguration.test.mjs](../server/test/inflight-reconfiguration.test.mjs)、[headers.test.mjs](../server/test/headers.test.mjs)：模拟 HTTP 闭环、跨 PAT/Session 上下文、迟到配置回调、缓存警告与脱敏响应头；镜像/卷不由这些测试证明。 |
-| 既有 Bot 改模（Issue #114） | [bot-model-migration.test.mjs](../server/test/bot-model-migration.test.mjs)、[bot-format.test.mjs](../server/test/bot-format.test.mjs)、[qca-client.test.mjs](../server/test/qca-client.test.mjs)、[transport-errors.test.mjs](../server/test/transport-errors.test.mjs)：默认模型目录校验、仅模型部分更新与字段保留核对、幂等跳过、冲突不重试、未知结果单次只读核对、跨页批量迁移与错误隔离；均为合成上游，不证明真实账号可用。 |
+| 既有 Bot 改模（Issue #114） | [bot-model-migration.test.mjs](../server/test/bot-model-migration.test.mjs)、[bot-format.test.mjs](../server/test/bot-format.test.mjs)、[bots.test.mjs](../server/test/bots.test.mjs)、[group-bots.test.mjs](../server/test/group-bots.test.mjs)、[qca-client.test.mjs](../server/test/qca-client.test.mjs)、[transport-errors.test.mjs](../server/test/transport-errors.test.mjs)：默认目标按目录 id 或 display_name 解析（含真实目录复刻）、创建路径发送字面量目录 id、仅模型部分更新与字段保留核对、幂等跳过、冲突不重试、未知结果单次只读核对、跨页批量迁移与错误隔离。 |
 | 共享核心边界 | [core-boundary.test.mjs](../server/test/core-boundary.test.mjs)：显式纯文件清单守护纯核心不依赖 Node/Express/Buffer；新增 `server` 根级纯模块须同步清单。 |
 
 验收证据须注明实际日期、命令、环境与结果；本文保留的 2026-11-28 模型字段核查（§3.3）仅为历史，未提供本次的真实云、Docker 或平台通过证据。未运行项目按[开发指引](../AGENTS.md#开发规范)明确标为未验证。

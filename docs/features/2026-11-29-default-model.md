@@ -1,17 +1,17 @@
 # 2026-11-29 Bot 默认模型与上下文档位
 
-日期：2026-11-29（初版）。2026-12-27 按 Issue #114 更新：默认模型由 `auto` 切换为 `qwen4max`。本文记录功能需求与验收要求；真实云核实与线上迁移状态见文末「验证状态」，不代表已全部验证。
+日期：2026-11-29（初版）。2026-12-27 按 Issue #114 更新：默认模型由 `auto` 切换为目录中的 `Qwen4-Max`。本文记录功能需求与验收要求；真实云核实与线上迁移状态见文末「验证状态」，不代表已全部验证。
 
 ## 目标
 
-后端为新 Bot（普通 Bot 与群聊 Bot）固定使用 Managed `qwen4max` 模型和 1M 上下文，在当前 PAT 的真实目录能力不支持时明确失败，不隐式降级；已有的未归档 Bot 通过受控迁移工具切换到同一配置。
+后端为新 Bot（普通 Bot 与群聊 Bot）固定使用当前账号目录中名为 `Qwen4-Max` 的模型和 1M 上下文，在当前 PAT 的真实目录能力不支持时明确失败，不隐式降级；已有的未归档 Bot 通过受控迁移工具切换到同一配置。
 
 ## 行为与边界
 
-- 默认配置仅在后端固定为 `{id:'qwen4max',context_window:1000000}`。1M 是 1000000 tokens，不是 1048576；UI 不展示、选择或提交模型/上下文，也不调用模型目录。`normalizeAgent` 投影不含 `model` 字段，HTTP/SSE 契约不因模型切换变化。
-- 创建前由后端查询当前 PAT 的模型目录。目录不分页、不带查询参数；验证 `qwen4max` 存在且处于可用启用状态，并以 `available_context_windows` 是否包含 1000000 判断档位支持。
+- 默认目标仅在后端固定为 `{id:'qwen4max',name:'Qwen4-Max',context_window:1000000}`，发往上游的是目录解析出的真实 id（见「默认模型的解析方式」）。1M 是 1000000 tokens，不是 1048576；UI 不展示、选择或提交模型/上下文，也不调用模型目录。`normalizeAgent` 投影不含 `model` 字段，HTTP/SSE 契约不因模型切换变化。
+- 创建前由后端查询当前 PAT 的模型目录。目录不分页、不带查询参数；按 id 或 `display_name` 找到 `Qwen4-Max` 且处于启用状态，并以 `available_context_windows` 是否包含 1000000 判断档位支持。
 - `max_input_tokens` 不是可提交上下文档位依据；即使其小于 1000000，只要可选档位包含 1000000，也不能据此误拒绝。CLI 或其它 Qoder 产品的模型能力不能证明 Managed 账号支持。
-- `qwen4max` 缺失或禁用报 `MODEL_UNAVAILABLE`，目录不支持 1000000 报 `CONTEXT_WINDOW_UNSUPPORTED`；不静默换模型（包括不回退到 `auto`）、不降低上下文、不新增 UI 选择器。模型目录故障与 PAT 401 分开处理，不把模型不可用误报为凭据失效；未确认目录能力不创建 Agent。
+- 目录中找不到启用的 `Qwen4-Max`（缺失、禁用或匹配到多个不同条目）报 `MODEL_UNAVAILABLE`，目录不支持 1000000 报 `CONTEXT_WINDOW_UNSUPPORTED`；不静默换模型（包括不回退到 `auto`）、不降低上下文、不新增 UI 选择器。模型目录故障与 PAT 401 分开处理，不把模型不可用误报为凭据失效；未确认目录能力不创建 Agent。
 - 合成目录与注明日期的历史核查仅证明相应适配或历史情况，不证明当前账号可用，不扩展为面向用户的模型管理功能。
 
 ## 已有 Bot 更新（Issue #114，2026-12-27）
@@ -19,7 +19,7 @@
 默认模型切换只影响此后新建的 Agent。已有 Bot 的模型在创建时写入云端 Agent，不会随默认值变化，因此由独立工具 [scripts/migrate-bot-model.mjs](../../scripts/migrate-bot-model.mjs) 按操作者显式调用执行，应用本身不提供改模入口。
 
 - **范围**：当前 PAT 下全部未归档且名字以 `qoderbot_` 开头的 Agent（普通 Bot 与群聊 Bot）。非 `qoderbot_` 前缀的 Agent 与已归档（云端归档或本地缓存标记归档）的 Bot 不读取、不写入。
-- **写入内容**：每个 Bot 仅发送 `POST /agents/{id}`，正文为 `{model:{id:'qwen4max',context_window:1000000},version}`，并携带读取到的当前 `version`（OCC）。不重发 `name`、`description`（头像与分组）、`system`、`tools`、`skills`、`metadata`（欢迎标记、群聊标记、记忆指针、Vault 绑定）与 `multiagent`（群成员名录）；群聊 Bot 的名录即使仍含已归档成员也不重发。
+- **写入内容**：每个 Bot 仅发送 `POST /agents/{id}`，正文为 `{model:{id:<目录解析出的 Qwen4-Max id>,context_window:1000000},version}`，并携带读取到的当前 `version`（OCC）。不重发 `name`、`description`（头像与分组）、`system`、`tools`、`skills`、`metadata`（欢迎标记、群聊标记、记忆指针、Vault 绑定）与 `multiagent`（群成员名录）；群聊 Bot 的名录即使仍含已归档成员也不重发。
 - **写入后核对**：仅当返回对象的 `id` 一致、未归档、`version` 严格递增、`model` 等于目标配置，且上述字段与写入前读取结果逐项一致时，才视为成功；否则按结果未知处理。
 - **幂等与冲突**：`model` 已等于目标配置的 Bot 直接跳过（零云写），旧的对象简写（如只有 `id` 字符串的 `'auto'`）会被改写为显式对象。上游返回 409（版本冲突）时报 `BOT_UPDATE_CONFLICT`，不自动重试，该 Bot 计入失败清单，其余 Bot 继续。
 - **结果未知**：提交后网络故障、超时、5xx 或无法核对的响应按 `UPDATE_OUTCOME_UNKNOWN` 处理，只做一次只读 `GET /agents/{id}` 核对，绝不重放 POST。
@@ -29,27 +29,45 @@
 
 ## 验收要求
 
-- 用合成目录、模拟上游及专用临时目录覆盖 `qwen4max` 启用/缺失/禁用、支持/缺失 1000000、仅有 1048576、`max_input_tokens` 较低但档位支持，以及目录临时故障；证明正确错误、不降级、失败时 Agent 创建为零。
-- 检查云创建模型准确为 `qwen4max`/1000000（普通 Bot 与群聊 Bot），UI 无模型与上下文入口、不提交覆盖字段、不查询模型目录。
+- 用合成目录、模拟上游及专用临时目录覆盖 `Qwen4-Max` 条目存在/缺失/禁用、支持/缺失 1000000、仅有 1048576、`max_input_tokens` 较低但档位支持，以及目录临时故障；证明正确错误、不降级、失败时 Agent 创建为零。
+- 检查云创建模型准确为目录中 `Qwen4-Max` 条目的 id/1000000（普通 Bot 与群聊 Bot），断言使用字面量而非被测常量；UI 无模型与上下文入口、不提交覆盖字段、不查询模型目录。
 - 改模回归覆盖：仅发送 `model` 与 `version`、其余字段逐项保留（含名录含已归档成员的群聊）、已达标跳过、409 不重试、结果未知仅单次只读核对、运行中会话不被取消、非托管与已归档 Agent 零写入、账号级错误中止整批、汇总不含上游正文与凭据。
 - 自动验收不读取用户缓存或创建真实资源；真实目录访问、临时探针 Agent 与线上既有 Bot 迁移须在获授权的真实 PAT 环境执行，不用合成测试宣称当前账号可用。
 
 ## 验证状态（2026-12-27）
 
-- **合成回归**：`npm --prefix server test` 通过，覆盖上述创建与改模要求；回归入口见 [bot-model-migration.test.mjs](../../server/test/bot-model-migration.test.mjs)、[bot-format.test.mjs](../../server/test/bot-format.test.mjs)、[bots.test.mjs](../../server/test/bots.test.mjs)、[group-bots.test.mjs](../../server/test/group-bots.test.mjs)、[qca-client.test.mjs](../../server/test/qca-client.test.mjs)、[transport-errors.test.mjs](../../server/test/transport-errors.test.mjs)。模拟上游对 `model` 部分更新的接受与字段保留行为是测试夹具假设，不是云端事实。
-- **真实云核实：未执行（待授权）**。本次实现环境未提供已授权的真实 PAT，以下三项均未执行，当前默认值的真实可用性未经证实：
-  1. 真实账号 `GET /models` 中模型的精确 `id`（本实现按 Issue 目标使用 `qwen4max`，与 `qwen4-max` 等写法之间是否存在差异未核实）及其 `available_context_windows` 是否包含 1000000；
-  2. `POST /agents/{id}` 仅携带 `model` 与 `version` 时的部分更新语义（其余字段是否保持原值、成功响应的 `model` 形态）及旧 `version` 的 409 行为；
-  3. 线上既有未归档 Bot 的批量更新。
-- **待授权环境下的执行顺序**（凭据仅经环境变量 `QODER_PAT` 提供）：
-  1. `node scripts/migrate-bot-model.mjs --probe-models`：核对精确 `id` 与档位。若与默认值不同，先修改 [server/bot-defaults.mjs](../../server/bot-defaults.mjs) 及对应单测并更新本文，再继续。
-  2. `node scripts/migrate-bot-model.mjs --probe-update`：用临时探针 Agent 验证改模契约（结束时自动归档探针）。
-  3. `node scripts/migrate-bot-model.mjs`（默认只读计划）→ 确认汇总后 `node scripts/migrate-bot-model.mjs --apply`；失败项可修正后重跑，已更新 Bot 自动跳过。
-- **群聊委派行为未在新模型下验证**：C001 取证关于委派需显式指示 `send_to_agent`、重复委派与接力轮次的结论均来自 `auto` 模型，并明确不得外推到其它模型；群聊 Bot 改用 `qwen4max` 后的委派与禁言效果尚未在真实云验证。
-- **合入后的影响**：在真实目录核实之前，若当前账号目录中不存在启用且支持 1000000 档位的 `qwen4max`，新建普通 Bot 与群聊 Bot 将按设计返回 `MODEL_UNAVAILABLE` 或 `CONTEXT_WINDOW_UNSUPPORTED`，不会回退到 `auto`。
+### 真实云证据
+
+测试账号的真实目录与 Agent 通过 E2E 工作流核实（[run 52095149785](https://github.com/xjq/qoder-bot/actions/runs/52095149785) 只读取证；[run 52096105084](https://github.com/xjq/qoder-bot/actions/runs/52096105084) 与 [run 52096279478](https://github.com/xjq/qoder-bot/actions/runs/52096279478) 对本分支实现的核验）。
+
+- `GET /models` 返回 19 个条目，全部启用，**id 均为 `mode-<32 位十六进制>`**，没有 `qwen4max`，也没有旧默认值 `auto`。条目带 `display_name`，没有公开文档示例中的 `type`、`source` 字段。
+- 产品名到真实 id 的映射（本账号）：`Qwen4-Max` → `mode-6b51c5e2eee3482b95357e47b3509642`，`available_context_windows` 为 `[200000, 400000, 600000, 800000, 1000000]`，`default_context_window` 为 200000。其余条目为 旗舰（Ultra）、高级（Pro）、基础（Standard）、机密（Confidential）、Qwen3.8-Flash、Kimi-K3.2-Flash、Kimi-K3.1-Pro、GLM-5.4、GLM-5.3-Flash、Deepseek-V4.1-Flash-1214、Deepseek-V4.1-Flash-1017、DeepSeek-V4-Pro、DeepSeek-Flash、MiniMax-M4、MiniMax-M3.1-Flash、Ling-3.2-air、Ling-3.1-flash、Step-5；除 DeepSeek-V4-Pro（仅 200000/204000）外均含 1000000 档位。
+- 账号下 11 个未归档 Agent 中，9 个 `qoderbot_` 普通 Bot 的 `model` 均为 `{id:'auto',context_window:1000000}`（上一版默认值），没有未归档群聊 Bot。`auto` 已不在目录中但既有 Agent 仍携带它。
+- 由此得到的结论：目录 id 不是可写死的产品名，且目录已在不通知的情况下变更过一次。因此默认模型不按字面 id 固定，而是每次使用时按当前 PAT 的目录解析（见下）。
+
+### 默认模型的解析方式
+
+- 代码中的默认目标为 `{id:'qwen4max', name:'Qwen4-Max', context_window:1000000}`，其中 `name` 是已在真实目录核实的 `display_name`，`id` 仅用于按产品名标识模型的目录。
+- 每次创建或迁移前，后端用 `validateDefaultModel` 在当前 PAT 目录中查找已启用条目：`id` 或 `display_name` 与目标一致（忽略大小写、连字符、下划线与空格）即匹配。多个条目命中且 id 不同时报 `MODEL_UNAVAILABLE`，不猜测。
+- 发送给上游的 `model` 是目录中的真实 id 与档位。本账号下即 `{id:'mode-6b51c5e2eee3482b95357e47b3509642', context_window:1000000}`。
+
+### 已执行与未执行
+
+- **合成回归**：`npm --prefix server test` 626 项通过。模拟上游的默认目录是真实 `Qwen4-Max` 条目的复刻（哈希 id 加 `display_name`），创建路径断言云端收到的 `model` 为字面量 `mode-6b51c5e2eee3482b95357e47b3509642`/1000000，不引用被测常量。回归入口见 [bot-model-migration.test.mjs](../../server/test/bot-model-migration.test.mjs)、[bot-format.test.mjs](../../server/test/bot-format.test.mjs)、[bots.test.mjs](../../server/test/bots.test.mjs)、[group-bots.test.mjs](../../server/test/group-bots.test.mjs)、[qca-client.test.mjs](../../server/test/qca-client.test.mjs)、[transport-errors.test.mjs](../../server/test/transport-errors.test.mjs)。
+- **真实云：目录解析** 已验证。`node scripts/migrate-bot-model.mjs --probe-models` 在测试账号 exit 0，解析结果为 `Qwen4-Max` → `mode-6b51c5e2eee3482b95357e47b3509642`、1000000。
+- **真实云：创建** 已验证。用解析结果创建临时探针 Agent 成功，回读的 `model` 为 `{"id":"mode-6b51c5e2eee3482b95357e47b3509642","context_window":1000000}`；探针随后归档。经应用界面创建普通 Bot 与群聊 Bot 的浏览器流程未在本次执行。
+- **真实云：部分更新契约** 已验证（`--probe-update` exit 0）。对临时探针 Agent 仅发送 `{model, version}`：`version` 递增，`name`、`description`、`system`、`tools`、`skills`、`metadata`、`multiagent` 均未变化，回读的 `model` 等于目标；使用更新前的 `version` 再次提交返回 `BOT_UPDATE_CONFLICT`（409）；重复执行为幂等跳过；探针 Agent 已归档。
+- **真实云：迁移计划** 已执行只读计划。测试账号 11 个 Agent 中 9 个符合条件，全部为携带 `auto`/1000000 的普通 Bot，计划更新 9 个，跳过 0、失败 0。
+- **真实云：执行迁移（`--apply`）** 未执行，等待授权。当前 9 个既有 Bot 仍为 `auto`，验收标准中「已有未归档 Bot 均已更新」尚未成立。授权后执行 `node scripts/migrate-bot-model.mjs --apply`，可重复执行。
+- **未验证**：目录 id 是否随账号或工作区不同而变化（只有一个账号的样本）。按名称解析不依赖该假设。群聊 Bot（名录含或不含已归档成员）的真实改模未执行，仅有合成回归；账号下目前没有未归档群聊 Bot。
+
+### 已知影响
+
+- 旧版实现按字面 id `auto` 校验目录。在本账号当前目录下，`master` 新建普通 Bot 与群聊 Bot 同样会返回 `MODEL_UNAVAILABLE`；本改动一并解决。
+- 群聊委派行为未在新模型下验证。C001 取证关于委派需显式指示 `send_to_agent`、重复委派与接力轮次的结论均来自 `auto` 模型，并明确不得外推到其它模型。
 
 ## 关联文档
 
 - [项目总览与开发指引](../../AGENTS.md)、[接口契约](../api-contract.md)、[共享业务核心](../core.md)、[Web 前端](../web.md)。本地错误及创建字段以接口契约为准。
 - [Bot 创建](./2026-11-29-bot-creation.md)、[固定提示词](./2026-11-29-system-prompt.md)、[Multiagent 能力取证](./2026-12-13-qca-multiagent-group-capability.md)（Session 快照语义依据）。
-- 定位：[默认模型](../../server/bot-defaults.mjs)、[目录与输入校验](../../server/bot-format.mjs)、[Managed 客户端](../../server/qca-client.mjs)、[Bot 服务（改模与批量迁移）](../../server/bot-service.mjs)、[迁移工具](../../scripts/migrate-bot-model.mjs)、[创建弹窗](../../web/src/components/CreateBotDialog.jsx)。
+- 定位：[默认模型](../../server/bot-defaults.mjs)（默认目标）、[目录与输入校验](../../server/bot-format.mjs)、[Managed 客户端](../../server/qca-client.mjs)、[Bot 服务（改模与批量迁移）](../../server/bot-service.mjs)、[迁移工具](../../scripts/migrate-bot-model.mjs)、[创建弹窗](../../web/src/components/CreateBotDialog.jsx)。
