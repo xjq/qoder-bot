@@ -1,17 +1,19 @@
 // Issue #122: native model selection when creating a Bot (Android + iOS share this screen).
 import React from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { ModelCatalog } from '../business/types';
 import { CreateBotScreen } from '../screens/CreateBotScreen';
-import { ThemeContext, themeOf } from '../ui/tokens';
+import type { ViewStyle } from 'react-native';
+import { palette, ThemeContext, themeOf } from '../ui/tokens';
 
 const avatar = { shape: 'star', color: 'blue' };
 const insets = { top: 24, right: 0, bottom: 34, left: 0 };
-const boundary = (node: React.ReactNode) => (
+// `dark` selects the appearance the screen renders in; everything else about the fixture is identical.
+const boundary = (node: React.ReactNode, dark = false) => (
   <SafeAreaInsetsContext.Provider value={insets}>
-    <ThemeContext.Provider value={themeOf(false)}>{node}</ThemeContext.Provider>
+    <ThemeContext.Provider value={themeOf(dark)}>{node}</ThemeContext.Provider>
   </SafeAreaInsetsContext.Provider>
 );
 function deferred<T>() {
@@ -25,7 +27,7 @@ const catalog = (entries: [string, string?][], defaultModelId: string | null = n
 });
 const nameOf = (input: unknown) => (input as { operationId?: string }).operationId;
 
-function mount(props: Partial<React.ComponentProps<typeof CreateBotScreen>> = {}) {
+function mount(props: Partial<React.ComponentProps<typeof CreateBotScreen>> = {}, dark = false) {
   const ids: string[] = [];
   const onCreate = jest.fn(() => Promise.resolve());
   const onClose = jest.fn();
@@ -36,9 +38,9 @@ function mount(props: Partial<React.ComponentProps<typeof CreateBotScreen>> = {}
     newOperationId: () => { ids.push(`op-${ids.length + 1}`); return ids[ids.length - 1]; },
     ...props,
   };
-  const view = render(boundary(<CreateBotScreen {...base} />));
+  const view = render(boundary(<CreateBotScreen {...base} />, dark));
   const rerender = (next: Partial<React.ComponentProps<typeof CreateBotScreen>>) =>
-    view.rerender(boundary(<CreateBotScreen {...base} {...next} />));
+    view.rerender(boundary(<CreateBotScreen {...base} {...next} />, dark));
   // Report the callbacks the screen actually received, so an override is the one being asserted on.
   return { view, rerender, ids, onCreate: base.onCreate as jest.Mock, onClose: base.onClose as jest.Mock, onClearError: base.onClearError as jest.Mock, onCheckBots: base.onCheckBots as jest.Mock };
 }
@@ -469,5 +471,98 @@ describe('创建页双平台适配', () => {
     await screen.findByText('Mode A');
     expect(screen.UNSAFE_getByType(KeyboardAvoidingView).props.behavior).toBeUndefined();
     expect(screen.getByRole('button', { name: '模型' })).not.toBeDisabled();
+  });
+});
+
+// Issue #122: the model picker and the frozen states use theme tokens only, so both appearances
+// must be asserted. Each case runs once per appearance against that appearance's own palette.
+describe('创建页模型区浅色/深色主题', () => {
+  const light = palette(false);
+  const dark = palette(true);
+  const entry = (p: ReturnType<typeof palette>) => [
+    ['card', p.card], ['ink', p.ink], ['accent', p.accent], ['active', p.active], ['danger', p.danger], ['scrim', p.scrim], ['line', p.line],
+  ] as const;
+
+  test('主题夹具覆盖两种不同的外观，而非同一组颜色', () => {
+    for (const [key, value] of entry(light)) {
+      expect(value).not.toBe(dark[key]);
+    }
+    // Anchored to the design tokens' panel surfaces, so a renamed token cannot silently pass.
+    expect(light.card).toBe('#FFFFFF');
+    expect(dark.card).toBe('#1F1F1C');
+  });
+
+  // The host element that directly contains the element with `testID`, read from the rendered tree.
+  const hostParentOf = (testID: string) => {
+    const walk = (node: { props?: Record<string, unknown>; children?: unknown[] } | null, parent: unknown): unknown => {
+      if (!node || typeof node !== 'object') return null;
+      if (node.props?.testID === testID) return parent;
+      for (const child of [node.children ?? []].flat()) {
+        const hit = walk(child as never, node);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const found = walk(screen.toJSON() as never, null) as { props: { style: ViewStyle } } | null;
+    if (!found) throw new Error(`no rendered parent for ${testID}`);
+    return found;
+  };
+
+  test.each([false, true])('模型弹层在深色=%s 下使用该主题的文字、卡片、选中态与遮罩', async isDark => {
+    const p = isDark ? dark : light;
+    const { rerender } = mount({ loadModels: async () => catalog([['mode-a', 'Mode A'], ['mode-b', 'Mode B']], 'mode-a') }, isDark);
+    await screen.findByText('Mode A');
+    fireEvent.press(screen.getByRole('button', { name: '模型' }));
+    await screen.findByText('选择模型');
+    expect(screen.getByTestId('model-picker')).toHaveStyle({ backgroundColor: p.card, borderColor: p.line });
+    // The backdrop carries the theme scrim, and the modal shadow takes the appearance's opacity.
+    expect(StyleSheet.flatten(hostParentOf('model-picker').props.style ?? undefined)?.backgroundColor).toBe(p.scrim);
+    const sheetStyle = StyleSheet.flatten(screen.getByTestId('model-picker').props.style) ?? {};
+    expect(sheetStyle.shadowOpacity).toBe(isDark ? 0.52 : 0.16);
+    expect(screen.getByText('选择模型')).toHaveStyle({ color: p.ink });
+    const selected = screen.getByLabelText('选择模型 Mode A');
+    const other = screen.getByLabelText('选择模型 Mode B');
+    expect(selected).toHaveStyle({ backgroundColor: p.active });
+    // The selected row reads in the accent ink; the unselected row in the theme's primary ink.
+    expect(within(selected).getByText('Mode A')).toHaveStyle({ color: p.accent });
+    expect(other).toHaveStyle({ backgroundColor: p.card });
+    expect(screen.getByText('Mode B')).toHaveStyle({ color: p.ink });
+    expect(screen.getByLabelText('取消')).toHaveStyle({ borderColor: p.line2 });
+    expect(screen.getByText('取消')).toHaveStyle({ color: p.ink });
+    fireEvent.press(other);
+    await waitFor(() => expect(screen.queryByText('选择模型')).toBeNull());
+    // Closed: the trigger shows the selection with the same theme's ink on the card surface.
+    expect(screen.getByRole('button', { name: '模型' })).toHaveStyle({ backgroundColor: p.card, borderColor: p.line2 });
+    expect(screen.getByText('Mode B')).toHaveStyle({ color: p.ink });
+    expect(screen.getByText('模型')).toHaveStyle({ color: p.ink2 });
+    rerender({});
+  });
+
+  test.each([false, true])('目录加载失败在深色=%s 下以主题警示色提示，创建按钮使用主题禁用色', async isDark => {
+    const p = isDark ? dark : light;
+    const loadModels = jest.fn().mockRejectedValue(new Error('private upstream detail'));
+    mount({ loadModels }, isDark);
+    await screen.findByLabelText('重新加载模型');
+    expect(screen.getByRole('alert')).toHaveStyle({ color: p.danger });
+    expect(screen.getByRole('alert')).toHaveTextContent('无法加载可用模型：服务暂时不可用');
+    expect(screen.getByRole('button', { name: '创建' })).toHaveStyle({ backgroundColor: p.primaryDisabledBg });
+    expect(screen.getByText('创建')).toHaveStyle({ color: p.primaryDisabledInk });
+    expect(screen.getByLabelText('Bot 名字')).toHaveStyle({ color: p.ink, backgroundColor: p.card });
+    expect(screen.getByLabelText('重新加载模型')).toHaveStyle({ borderColor: p.line2 });
+  });
+
+  test.each([false, true])('创建结果未知冻结态在深色=%s 下同样只取主题色', async isDark => {
+    const p = isDark ? dark : light;
+    const { onCreate } = mount({
+      loadModels: async () => catalog([['mode-a', 'Mode A']]),
+      error: '创建结果待确认，请核对 Bot 列表', errorCode: 'CREATE_OUTCOME_UNKNOWN',
+    }, isDark);
+    await screen.findByText('Mode A');
+    expect(screen.getByText('创建结果待确认，请核对 Bot 列表')).toHaveStyle({ color: p.danger });
+    expect(screen.getByRole('button', { name: '核对 Bot 列表' })).toHaveStyle({ borderColor: p.line2 });
+    expect(screen.getByText('核对 Bot 列表')).toHaveStyle({ color: p.ink });
+    expect(screen.getByRole('button', { name: '创建' })).toHaveStyle({ backgroundColor: p.primaryDisabledBg });
+    fireEvent.changeText(screen.getByLabelText('Bot 名字'), '改名重试');
+    expect(onCreate).not.toHaveBeenCalled();
   });
 });

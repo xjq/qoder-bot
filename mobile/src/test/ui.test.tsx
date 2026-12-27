@@ -463,9 +463,11 @@ describe('ConfigScreen 的瞬态 PAT 候选', () => {
   });
 });
 
+// Issue #122: the name and avatar are still the only free-form inputs. A screen given a model
+// catalog additionally offers the model picker (covered in create-bot-models.test.tsx).
 describe('创建只允许名字与头像', () => {
   const base = { onClose: jest.fn(), busy: false, error: null };
-  test('缺固定提示词时禁用创建且不提供模型/system 输入', () => {
+  test('缺固定提示词时禁用创建；未提供模型目录时不出现模型与 system 输入', () => {
     const create = jest.fn();
     render(boundary(<CreateBotScreen {...base} canCreate={false} onCreate={create} />));
     fireEvent.changeText(screen.getByLabelText('Bot 名字'), '助手');
@@ -474,6 +476,21 @@ describe('创建只允许名字与头像', () => {
     fireEvent.press(screen.getByRole('button', { name: '创建' }));
     expect(create).not.toHaveBeenCalled();
     expect(screen.queryByLabelText(/模型|system|提示词正文/)).toBeNull();
+  });
+  test('提供模型目录时只增加模型选择，不提供 system 或上下文窗口输入', async () => {
+    const create = jest.fn();
+    render(boundary(<CreateBotScreen {...base} canCreate onCreate={create} loadModels={async () => ({
+      items: [{ id: 'mode-a', displayName: 'Mode A', contextWindow: 1000000 }], defaultModelId: 'mode-a',
+    })} />));
+    await screen.findByText('Mode A');
+    // The context tier is resolved by the shared core and is never an input on the screen.
+    expect(screen.getByRole('button', { name: '模型' })).not.toBeDisabled();
+    expect(screen.queryByLabelText(/system|提示词正文|上下文/)).toBeNull();
+    expect(screen.queryByText(/上下文|1000000/)).toBeNull();
+    fireEvent.changeText(screen.getByLabelText('Bot 名字'), '助手');
+    fireEvent.press(screen.getByRole('button', { name: '创建' }));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(Object.keys(create.mock.calls[0][0]).sort()).toEqual(['avatar', 'modelId', 'name', 'operationId']);
   });
   test('名字 trim 后超过 100 禁提交并提示，不截断用户输入', () => {
     const create = jest.fn();

@@ -438,7 +438,7 @@ describe('HomeScreen 新建 Bot 模型选择 (Issue #122)', () => {
     await waitFor(() => expect(screen.queryByText('所选模型不可用')).toBeNull());
   });
 
-  test('创建结果未知：冻结晶草稿，只读核对刷新列表且不重发创建', async () => {
+  test('创建结果未知：冻结名字与模型等草稿内容，只读核对刷新列表且不重发创建', async () => {
     const owner = fakeOwner();
     (owner.createBot as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('unknown'), { code: 'CREATE_OUTCOME_UNKNOWN' }));
     await openCreate(owner);
