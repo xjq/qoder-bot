@@ -249,6 +249,7 @@ describe('创建后的欢迎初始化', () => {
     render(<App />); await screen.findByRole('button', { name: '新建 Bot' }); await createWelcomeBot();
     await userEvent.click(await screen.findByRole('button', { name: '重试欢迎初始化' }));
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'demo-pat-b');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     await waitFor(() => expect(retrySignal.aborted).toBe(true));
@@ -324,7 +325,7 @@ describe('完整前端流程', () => {
     render(<App />);
     await screen.findByRole('button', { name: '打开 Bot 测试助手' });
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
-    await userEvent.click(screen.getByRole('button', { name: '断开连接' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '断开连接' }));
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: '重新检查后端' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
@@ -625,6 +626,7 @@ describe('完整前端流程', () => {
         : { environment: { id: 'env2' } }), { headers: { 'Content-Type': 'application/json', 'X-QoderBot-Revision': 'r2' } }));
     });
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     await waitFor(() => expect(checks).toBe(1));
@@ -632,7 +634,7 @@ describe('完整前端流程', () => {
     expect(stream.signal.aborted).toBe(true);
     expect(screen.getByLabelText('Qoder PAT')).toHaveValue('');
     await act(async () => release(json({ configured: true, revision: 'r2', sync: { status: 'ready', lastSyncedAt: null } })));
-    await userEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByRole('button', { name: '打开 Bot 新配置助手' })).toBeInTheDocument();
     expect(revisions).toEqual(['r2', 'r2']);
     expect(posts).toBe(1);
@@ -647,6 +649,7 @@ describe('完整前端流程', () => {
     const stream = requests.find(request => request.path.endsWith('/stream'));
     const gets = requests.filter(request => request.path === '/api/config' && request.method === 'GET').length;
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'invalid-candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/PAT 无效/);
@@ -671,12 +674,13 @@ describe('完整前端流程', () => {
       return Promise.resolve(new Response(JSON.stringify(path === '/api/bots' ? { items: [{ ...botList[0], name: '核对后的助手' }], nextPage: null } : { environment: { id: 'env2' } }), { headers: { 'Content-Type': 'application/json', 'X-QoderBot-Revision': 'r2' } }));
     });
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     act(() => emit({ type: 'error', error: { code: 'CONFIG_CHANGED', message: '配置变化', retryable: false } }));
     await waitFor(() => expect(revisions).toEqual(['r2', 'r2']));
     await act(async () => release(json({ configured: true, revision: 'old-candidate', sync: { status: 'ready', lastSyncedAt: null } })));
-    await userEvent.click(screen.getByRole('button', { name: '关闭对话框' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('button', { name: '打开 Bot 核对后的助手' })).toBeInTheDocument();
     expect(revisions).toEqual(['r2', 'r2']);
   });
@@ -700,7 +704,7 @@ describe('完整前端流程', () => {
     await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
     await chatLog().findByText('已有历史');
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
-    await userEvent.click(screen.getByRole('button', { name: '断开连接' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '断开连接' }));
     await screen.findByLabelText('Qoder PAT');
     expect(screen.queryByText('已有历史')).toBeNull();
     expect(requests.filter(r => r.method === 'DELETE').map(r => r.path)).toEqual(['/api/config']);
@@ -876,5 +880,112 @@ describe('工作区极简空态（设计系统 v0.1.2）', () => {
     await userEvent.click(screen.getByRole('button', { name: 'QoderBot' }));
     mascot(container);
     expect(row).not.toHaveAttribute('aria-current');
+  });
+});
+
+describe('设置菜单（Issue 113）', () => {
+  it('点设置在原地弹出紧凑菜单而不是大弹窗，Web 端没有检查更新入口，也不发出任何桌面更新请求', async () => {
+    render(<App />);
+    await connect();
+    expect(screen.queryByRole('menu')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    const menu = screen.getByRole('menu', { name: '设置菜单' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['外观', '动态效果', '更新 PAT', '断开连接']);
+    expect(within(menu).getByRole('separator')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '检查更新' })).toBeNull();
+    expect(requests.filter(request => request.path.startsWith('/api/desktop'))).toEqual([]);
+    // 与 Bot 行菜单互斥：打开设置菜单会收起已展开的 Bot 行菜单。
+    await userEvent.click(screen.getByRole('button', { name: 'Bot 测试助手 操作' }));
+    expect(screen.queryByRole('menu', { name: '设置菜单' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    expect(screen.queryByRole('menu', { name: 'Bot 测试助手 菜单' })).toBeNull();
+  });
+
+  it('外观与动态效果在二级菜单中切换，即时生效且不中断当前会话、流与草稿', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开 Bot 测试助手' }));
+    const composer = await screen.findByRole('textbox', { name: '消息' });
+    await waitFor(() => expect(composer).not.toBeDisabled());
+    await userEvent.type(composer, '尚未发送的草稿');
+    const stream = requests.find(request => request.path.endsWith('/stream'));
+    const configGets = requests.filter(request => request.path === '/api/config').length;
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '外观' }));
+    await userEvent.click(within(screen.getByRole('menu', { name: '外观选项' })).getByRole('menuitemradio', { name: '深色' }));
+    expect(document.documentElement.dataset.qbTheme).toBe('dark');
+    expect(JSON.parse(localStorage.getItem('qoderbot:theme:v1'))).toMatchObject({ appearance: 'dark' });
+    await userEvent.click(screen.getByRole('menuitem', { name: '动态效果' }));
+    await userEvent.click(within(screen.getByRole('menu', { name: '动态效果选项' })).getByRole('menuitemradio', { name: '关闭动效' }));
+    expect(document.documentElement.dataset.qbMotion).toBe('off');
+    expect(screen.getByRole('menu', { name: '设置菜单' })).toBeInTheDocument();
+    expect(composer).toHaveValue('尚未发送的草稿');
+    expect(stream.signal.aborted).toBe(false);
+    // 焦点仍在二级菜单内：第一次 Escape 只收起二级菜单，第二次才收起整个菜单。
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu', { name: '动态效果选项' })).toBeNull();
+    expect(screen.getByRole('menu', { name: '设置菜单' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    await userEvent.type(composer, '，继续输入');
+    expect(composer).toHaveValue('尚未发送的草稿，继续输入');
+    expect(requests.filter(request => request.path === '/api/config')).toHaveLength(configGets);
+    expect(requests.filter(request => request.path.endsWith('/stream'))).toHaveLength(1);
+  });
+
+  it('更新 PAT 打开紧凑小窗：仅含说明、密码输入、错误提示与提交按钮', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '更新 PAT' }));
+    const dialog = screen.getByRole('dialog', { name: '更新 PAT' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(within(dialog).getByLabelText('Qoder PAT')).toHaveValue('');
+    expect(within(dialog).queryByRole('radio', { name: '深色' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: '断开连接' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: '清除已保存的 PAT' })).toBeNull();
+    expect(within(dialog).queryByText(/应用更新/)).toBeNull();
+    expect(within(dialog).getAllByRole('button').map(button => button.getAttribute('aria-label') || button.textContent).sort()).toEqual(['关闭对话框', '更新连接'].sort());
+    await userEvent.type(within(dialog).getByLabelText('Qoder PAT'), 'invalid-candidate');
+    await userEvent.click(within(dialog).getByRole('button', { name: '更新连接' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/PAT 无效/);
+    await userEvent.click(within(dialog).getByRole('button', { name: '关闭对话框' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: '设置' })).toHaveFocus();
+  });
+
+  it('断开连接返回未连接页并告知聊天缓存仍保留；重新连接后提示消失', async () => {
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '断开连接' }));
+    const forced = await screen.findByRole('dialog', { name: '连接 Qoder Cloud Agents' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(within(forced).getByRole('status')).toHaveTextContent('已删除本机保存的 PAT；聊天缓存仍保留，云端任务可能继续执行或计费');
+    expect(within(forced).queryByRole('alert')).toBeNull();
+    expect(requests.filter(request => request.method === 'DELETE').map(request => request.path)).toEqual(['/api/config']);
+    await userEvent.type(within(forced).getByLabelText('Qoder PAT'), 'demo-pat-a');
+    await userEvent.click(within(forced).getByRole('button', { name: '连接' }));
+    await screen.findByRole('button', { name: '打开 Bot 测试助手' });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('窄屏抽屉内按 Escape 只收起设置菜单，不关闭抽屉；再按一次才关闭抽屉', async () => {
+    vi.stubGlobal('matchMedia', query => ({ media: query, matches: true, addEventListener() {}, removeEventListener() {} }));
+    render(<App />);
+    await connect();
+    await userEvent.click(screen.getByRole('button', { name: '打开侧栏' }));
+    await userEvent.click(screen.getByRole('button', { name: '设置' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '外观' }));
+    await userEvent.click(within(screen.getByRole('menu', { name: '外观选项' })).getByRole('menuitemradio', { name: '深色' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu', { name: '外观选项' })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('button', { name: '设置' })).toHaveFocus();
+    expect(document.querySelector('.dsb-frame')).toHaveAttribute('data-drawer-open');
+    await userEvent.keyboard('{Escape}');
+    expect(document.querySelector('.dsb-frame')).not.toHaveAttribute('data-drawer-open');
   });
 });

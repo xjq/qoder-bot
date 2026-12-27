@@ -455,7 +455,7 @@ describe('C161 打断、零发言兜底与身份隔离', () => {
     await openGroup(user);
     await screen.findByText('我也说一句：记得带水。');
     await user.click(screen.getByRole('button', { name: '设置' }));
-    await user.click(screen.getByRole('button', { name: '断开连接' }));
+    await user.click(screen.getByRole('menuitem', { name: '断开连接' }));
     await user.type(await screen.findByLabelText('Qoder PAT'), 'demo-pat-b');
     await user.click(screen.getByRole('button', { name: '连接' }));
     await screen.findAllByRole('button', { name: /打开 Bot/ });
