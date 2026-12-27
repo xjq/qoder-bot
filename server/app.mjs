@@ -14,6 +14,7 @@ import { createBotsRouter } from './routes/bots.mjs';
 import { createRoutinesRouter } from './routes/routines.mjs';
 import { createSkillsRouter } from './routes/skills.mjs';
 import { createVaultsRouter } from './routes/vaults.mjs';
+import { createModelsRouter } from './routes/models.mjs';
 import { createSessionsRouter } from './routes/sessions.mjs';
 
 export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotationTiming,
@@ -58,6 +59,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotation
   app.use('/api/bots', createRoutinesRouter({ business, runtime }));
   app.use('/api/bots', createSkillsRouter({ business, runtime }));
   app.use('/api/vaults', createVaultsRouter({ business, vaultService }));
+  app.use('/api/models', createModelsRouter({ business, runtime }));
   app.use('/api/sessions', createSessionsRouter({ business, botService, sessionService, routineService, skillService, rotationService }));
   app.use((req, res) => res.status(404).json(errorEnvelope(new AppError('INVALID_INPUT'))));
   app.use(async (error, req, res, next) => {

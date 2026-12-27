@@ -557,6 +557,8 @@ export const handlers = [
     }
     const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: body.avatar.shape, color: body.avatar.color }, group: null, kind: 'chat', welcomeEnabled: true };
     store.bots.set(bot.id, { bot, archived: false });
+    store.botModels.set(bot.id, { id: 'auto', contextWindow: 1000000 });
+    store.routines.set(bot.id, []);
     store.operations.set(body.operationId, { input: JSON.stringify(body), bot });
     if (getScenario() === 'create-unknown') reject('CREATE_OUTCOME_UNKNOWN');
     return reply({ bot, ...initializeBot(store, bot.id) }, 201, revision, true);
@@ -813,5 +815,99 @@ export const handlers = [
   parameterRoute('get', '/api/vaults/[^/?]+/entries', ({ id, store, revision }) => {
     if (!store.vaults.some(vault => vault.id === id)) reject('VAULT_UNAVAILABLE');
     return reply({ authEntries: (store.vaultEntries.get(id) ?? []).map(entry => ({ ...entry })), nextPage: null }, 200, revision);
+  }),
+  // v20: cloud-authoritative model catalog, per-Bot model selection (Plan A active session sync), and routines toggle.
+  route('get', '/api/models', ({ store, revision }) => reply({ models: store.models.map(item => ({ ...item })) }, 200, revision)),
+  parameterRoute('get', '/api/bots/[^/?]+/model', ({ id, store, revision }) => {
+    const record = findBot(store, id, true);
+    if (isGroup(record)) reject('INVALID_INPUT');
+    return reply({ model: store.botModels.get(id) ?? { id: 'auto', contextWindow: 1000000 } }, 200, revision);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/model', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['modelId']);
+    requireCurrent(revision);
+    if (typeof body.modelId !== 'string' || !body.modelId.trim() || [...body.modelId.trim()].length > 256 || /\p{Cc}/u.test(body.modelId)) reject('INVALID_INPUT');
+    const modelId = body.modelId.trim();
+    const record = findBot(store, id, true);
+    if (isGroup(record)) reject('INVALID_INPUT');
+    if (getScenario() === 'model-update-conflict') reject('BOT_UPDATE_CONFLICT');
+    const chosen = store.models.find(item => item.id === modelId);
+    if (!chosen || getScenario() === 'model-unavailable') reject('MODEL_UNAVAILABLE');
+    const target = { id: chosen.id, contextWindow: chosen.maxContextWindow };
+    const current = store.botModels.get(id) ?? null;
+    const noWrite = JSON.stringify(current) === JSON.stringify(target);
+    const baseVersion = record.version ?? 1;
+    record.modelObservation = { modelId, target, baseVersion, noWrite };
+    if (!noWrite) {
+      record.version = baseVersion + 1;
+      store.botModels.set(id, target);
+    }
+    if (getScenario() === 'model-update-unknown') reject('UPDATE_OUTCOME_UNKNOWN');
+    const live = oldestAvailable(store, id)[0] || null;
+    const sessionSync = !live
+      ? { status: 'no_session', sessionId: null }
+      : getScenario() === 'model-session-sync-failed'
+        ? { status: 'failed', sessionId: live.id }
+        : { status: 'updated', sessionId: live.id };
+    return reply({ model: target, sessionSync }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/model/check', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['modelId']);
+    requireCurrent(revision);
+    if (typeof body.modelId !== 'string' || !body.modelId.trim() || [...body.modelId.trim()].length > 256 || /\p{Cc}/u.test(body.modelId)) reject('INVALID_INPUT');
+    const modelId = body.modelId.trim();
+    const record = findBot(store, id);
+    if (isGroup(record)) reject('INVALID_INPUT');
+    const archived = isArchived(record);
+    const model = store.botModels.get(id) ?? null;
+    const obs = record.modelObservation;
+    const confirmed = !archived && obs?.modelId === modelId
+      && JSON.stringify(model) === JSON.stringify(obs.target)
+      && (obs.noWrite || (record.version ?? 1) > obs.baseVersion);
+    return reply({ model, archived, confirmed }, 200, revision);
+  }),
+  parameterRoute('get', '/api/bots/[^/?]+/routines', ({ id, store, revision }) => {
+    findBot(store, id, true);
+    const items = (store.routines.get(id) ?? []).map(item => ({ ...item, upcomingRunsAt: [...item.upcomingRunsAt] }));
+    return reply({ items, nextPage: null, cache: cache(store) }, 200, revision);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/routines/[^/?]+/pause', async ({ request, url, id, store, revision }) => {
+    await jsonBody(request, []);
+    requireCurrent(revision);
+    findBot(store, id, true);
+    const routineId = decodeURIComponent(url.pathname.split('/')[5]);
+    const list = store.routines.get(id) ?? [];
+    const target = list.find(item => item.id === routineId);
+    if (!target) reject('ROUTINE_NOT_FOUND');
+    target.enabled = false;
+    target.upcomingRunsAt = [];
+    target.updatedAt = new Date().toISOString();
+    if (getScenario() === 'routine-toggle-unknown') reject('UPDATE_OUTCOME_UNKNOWN');
+    return reply({ routine: { ...target, upcomingRunsAt: [...target.upcomingRunsAt] } }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/routines/[^/?]+/resume', async ({ request, url, id, store, revision }) => {
+    await jsonBody(request, []);
+    requireCurrent(revision);
+    findBot(store, id, true);
+    const routineId = decodeURIComponent(url.pathname.split('/')[5]);
+    const list = store.routines.get(id) ?? [];
+    const target = list.find(item => item.id === routineId);
+    if (!target) reject('ROUTINE_NOT_FOUND');
+    target.enabled = true;
+    target.upcomingRunsAt = ['2026-01-03T01:00:00.000Z'];
+    target.updatedAt = new Date().toISOString();
+    if (getScenario() === 'routine-toggle-unknown') reject('UPDATE_OUTCOME_UNKNOWN');
+    return reply({ routine: { ...target, upcomingRunsAt: [...target.upcomingRunsAt] } }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/routines/[^/?]+/check', async ({ request, url, id, store, revision }) => {
+    const body = await jsonBody(request, ['operation', 'content', 'cron', 'timezone', 'baselineUpdatedAt']);
+    requireCurrent(revision);
+    findBot(store, id, true);
+    const routineId = decodeURIComponent(url.pathname.split('/')[5]);
+    const list = store.routines.get(id) ?? [];
+    const target = list.find(item => item.id === routineId);
+    if (!target) return reply({ status: 'unknown', routine: null }, 200, revision);
+    const confirmed = (body.operation === 'pause' && !target.enabled) || (body.operation === 'resume' && target.enabled);
+    return reply({ status: confirmed ? 'confirmed' : 'unknown', routine: { ...target, upcomingRunsAt: [...target.upcomingRunsAt] } }, 200, revision);
   }),
 ];

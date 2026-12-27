@@ -311,3 +311,66 @@ export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL)
     || !model.available_context_windows.includes(context)) throw new AppError('CONTEXT_WINDOW_UNSUPPORTED');
   return { id: modelConfig.id, context_window: context };
 }
+
+// Real QCA Agents return `model` either as an opaque string ID or as `{ id, context_window, ... }`.
+export function parseAgentModel(value) {
+  if (typeof value === 'string') {
+    const id = value.trim();
+    return id ? { id, contextWindow: null } : null;
+  }
+  if (object(value) && typeof value.id === 'string') {
+    const id = value.id.trim();
+    if (!id) return null;
+    const contextWindow = Number.isSafeInteger(value.context_window) && value.context_window > 0
+      ? value.context_window : null;
+    return { id, contextWindow };
+  }
+  return null;
+}
+
+function maxContextWindowOf(entry) {
+  if (!Array.isArray(entry.available_context_windows)) return null;
+  const tiers = entry.available_context_windows.filter(value => Number.isSafeInteger(value) && value > 0);
+  return tiers.length ? Math.max(...tiers) : null;
+}
+
+export function normalizeModelCatalog(catalog) {
+  if (!object(catalog) || !Array.isArray(catalog.data)) throw new AppError('CLOUD_ERROR');
+  const seen = new Set();
+  const models = [];
+  for (const entry of catalog.data) {
+    if (!object(entry) || typeof entry.id !== 'string' || entry.is_enabled === false) continue;
+    const id = entry.id.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const displayName = typeof entry.display_name === 'string' && entry.display_name.trim()
+      ? entry.display_name.trim() : id;
+    models.push({ id, displayName, maxContextWindow: maxContextWindowOf(entry) });
+  }
+  return models;
+}
+
+export function validateBotModelInput(input) {
+  if (!object(input) || Object.keys(input).length !== 1 || typeof input.modelId !== 'string'
+    || !input.modelId.isWellFormed() || /\p{Cc}/u.test(input.modelId)) throw new AppError('INVALID_INPUT');
+  const modelId = input.modelId.trim();
+  if (!modelId || characterCount(modelId) > 256) throw new AppError('INVALID_INPUT');
+  return modelId;
+}
+
+// Single-model selection automatically picks the maximum available context window tier.
+export function resolveModelChoice(catalog, modelId) {
+  const models = normalizeModelCatalog(catalog);
+  const entry = models.find(item => item.id === modelId);
+  if (!entry) throw new AppError('MODEL_UNAVAILABLE');
+  const cloud = entry.maxContextWindow
+    ? { id: entry.id, context_window: entry.maxContextWindow } : { id: entry.id };
+  return { cloud, model: { id: entry.id, contextWindow: entry.maxContextWindow } };
+}
+
+export function sameAgentModel(rawModel, target) {
+  if (!target) return false;
+  const parsed = parseAgentModel(rawModel);
+  if (!parsed || parsed.id !== target.id) return false;
+  return target.contextWindow === null || parsed.contextWindow === target.contextWindow;
+}

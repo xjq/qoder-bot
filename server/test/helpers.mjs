@@ -244,7 +244,7 @@ export function mockCloud() {
       if (method === 'GET' && !agentMatch[2]) return json(agent);
       if (method === 'POST' && !agentMatch[2]) {
         if (agent.archived_at || body?.version !== agent.version) return error(409);
-        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'metadata', 'version'].includes(key))
+        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'metadata', 'model', 'version'].includes(key))
           || Object.hasOwn(body, 'description') && (typeof body.description !== 'string' || [...body.description].length > 2048)
           || Object.hasOwn(body, 'name') && (typeof body.name !== 'string' || !body.name || [...body.name].length > 256)
           || Object.hasOwn(body, 'system') && (typeof body.system !== 'string' || [...body.system].length > 100000)
@@ -258,7 +258,7 @@ export function mockCloud() {
         if (Object.hasOwn(body, 'skills') && (!Array.isArray(body.skills)
           || body.skills.some(entry => !entry || entry.type !== 'custom' || typeof entry.skill_id !== 'string'
             || !state.skills.some(skill => skill.id === entry.skill_id)))) return error(400);
-        for (const key of ['description', 'name', 'system', 'tools', 'skills', 'multiagent']) if (Object.hasOwn(body, key)) agent[key] = body[key];
+        for (const key of ['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'model']) if (Object.hasOwn(body, key)) agent[key] = body[key];
         // Probe 2026-12-13 (Issue #66): upstream merges metadata per key and keeps existing keys.
         if (Object.hasOwn(body, 'metadata')) agent.metadata = { ...agent.metadata, ...body.metadata };
         agent.version++;
@@ -302,12 +302,20 @@ export function mockCloud() {
       const suffix = sessionMatch[2] ?? '';
       if (method === 'GET' && !suffix) return json(session);
       if (method === 'POST' && !suffix) {
-        if (session.archived_at || Object.keys(body).some(key => key !== 'metadata')
-          || Object.values(body.metadata ?? {}).some(value => value !== null && (typeof value !== 'string' || [...value].length > 512))) return error(400);
-        for (const [key, value] of Object.entries(body.metadata ?? {})) {
-          if (value === null) delete session.metadata[key]; else session.metadata[key] = value;
+        if (session.archived_at || Object.keys(body).some(key => !['metadata', 'agent'].includes(key))) return error(400);
+        if (Object.hasOwn(body, 'agent')) {
+          if (headers.get('x-qoder-beta') !== 'session-agent-patch-2026-07-21'
+            || !body.agent || typeof body.agent !== 'object' || Array.isArray(body.agent)
+            || !Object.hasOwn(body.agent, 'model')) return error(400);
+          session.agent = { ...session.agent, model: body.agent.model };
         }
-        emit(id, { id: `evt_updated_${++state.metadataSequence}`, type: 'session.updated', metadata: session.metadata });
+        if (Object.hasOwn(body, 'metadata')) {
+          if (Object.values(body.metadata ?? {}).some(value => value !== null && (typeof value !== 'string' || [...value].length > 512))) return error(400);
+          for (const [key, value] of Object.entries(body.metadata ?? {})) {
+            if (value === null) delete session.metadata[key]; else session.metadata[key] = value;
+          }
+          emit(id, { id: `evt_updated_${++state.metadataSequence}`, type: 'session.updated', metadata: session.metadata });
+        }
         return json(session);
       }
       if (suffix === '/cancel' && method === 'POST') {

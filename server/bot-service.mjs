@@ -3,7 +3,8 @@ import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel,
   validateBotGroupInput, mergeGroupDescription, normalizeBotGroup, validateBotNameInput, buildAgentNameUpdate,
   isGroupAgent, groupRosterIds, assertGroupMemberEligible, validateGroupBotInput, validateGroupMembersInput, buildGroupAgentBody,
   parseMemoryStorePointer, mergeMemoryStorePointer, validateMemoryStoreId, MEMORY_STORE_POINTER_KEY,
-  parseVaultIds, mergeVaultIds, validateVaultIdsInput, VAULT_IDS_KEY } from './bot-format.mjs';
+  parseVaultIds, mergeVaultIds, validateVaultIdsInput, VAULT_IDS_KEY,
+  parseAgentModel, normalizeModelCatalog, validateBotModelInput, resolveModelChoice, sameAgentModel } from './bot-format.mjs';
 import { buildGroupSystemPrompt, groupPromptMemberIds } from './group-prompt.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 import { botPreviews } from './bot-preview.mjs';
@@ -692,8 +693,89 @@ export function createBotService() {
     }
     return { bot, archived, confirmed };
   };
+  const listModels = async (context) => {
+    assertCurrent(context);
+    const catalog = await context.client.listModels();
+    assertCurrent(context);
+    return { models: normalizeModelCatalog(catalog) };
+  };
+  const getBotModel = async (context, id) => {
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    const raw = await getRawAgent(context, id);
+    if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    if (isGroupAgent(raw)) throw new AppError('INVALID_INPUT');
+    return { model: parseAgentModel(raw.model) };
+  };
+  const matchesModelObservation = (agent, id, observation) => {
+    if (!observation || agent?.id !== id || agent.archived_at || !Number.isSafeInteger(agent.version)
+      || agent.version < observation.version || !observation.noWrite && agent.version === observation.version) return false;
+    if (isGroupAgent(agent)) return false;
+    return sameAgentModel(agent.model, observation.target);
+  };
+  const updateBotModel = async (context, id, input) => {
+    const modelId = validateBotModelInput(input);
+    assertCurrent(context);
+    const guard = guardFor(context, id);
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    // Same metadata mutex as rename/group/members/vaults: never blocks Session creation, sending or SSE.
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) throw new AppError('BOT_UPDATE_CONFLICT');
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    try {
+      const raw = await getRawAgent(context, id);
+      assertCurrent(context);
+      if (raw.archived_at) { markArchived(context, id, raw.archived_at); throw new AppError('BOT_ARCHIVED'); }
+      if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+      if (isGroupAgent(raw)) throw new AppError('INVALID_INPUT');
+      if (!Number.isSafeInteger(raw.version) || raw.version <= 0) throw new AppError('CLOUD_ERROR');
+      const catalog = await context.client.listModels();
+      assertCurrent(context);
+      const choice = resolveModelChoice(catalog, modelId);
+      const noWrite = sameAgentModel(raw.model, choice.model);
+      const observation = { modelId, target: choice.model, version: raw.version, noWrite };
+      guard.modelObservation = observation;
+      let updated = raw;
+      if (!noWrite) {
+        const confirmedUpdate = candidate => matchesModelObservation(candidate, id, observation);
+        try {
+          updated = await context.client.updateAgentModel(id, choice.cloud, raw.version);
+          assertCurrent(context);
+          if (!confirmedUpdate(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+        } catch (error) {
+          assertCurrent(context);
+          if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
+          try {
+            updated = context.withFreshClient
+              ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+            assertCurrent(context);
+          } catch (confirmationError) {
+            assertCurrent(context);
+            if (confirmationError.code === 'PAT_INVALID') throw confirmationError;
+            updated = null;
+          }
+          if (!confirmedUpdate(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+        }
+      }
+      return { model: parseAgentModel(updated.model) ?? choice.model, cloudModel: choice.cloud };
+    } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
+  };
+  const checkBotModel = async (context, id, input) => {
+    const modelId = validateBotModelInput(input);
+    const guard = guardFor(context, id);
+    const observation = guard.modelObservation;
+    const raw = await getRawAgent(context, id);
+    if (isGroupAgent(raw)) throw new AppError('INVALID_INPUT');
+    if (raw.archived_at && !guard.archived) markArchived(context, id, raw.archived_at);
+    const archived = Boolean(raw.archived_at) || archivedLocally(context, id);
+    const confirmed = !archived && guard.modelObservation === observation && observation?.modelId === modelId
+      && matchesModelObservation(raw, id, observation);
+    return { model: parseAgentModel(raw.model), archived, confirmed };
+  };
   return {
-    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
+    deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults,
+    listModels, getBotModel, updateBotModel, checkBotModel,
+    getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, createBot,
     createGroupBot, getGroupMembers, updateGroupMembers, checkGroupMembers,
     reserveSession, isSessionPending,
     registerBotStream(context, id, stop) {

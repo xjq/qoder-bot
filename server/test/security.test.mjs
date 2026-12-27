@@ -64,10 +64,13 @@ test('malformed/oversized JSON returns safe JSON400 without body leakage', async
   });
 });
 
-test('removed model/environment selection APIs do not expose cloud resources', async () => {
+test('removed environment selection API stays 404 and unauthenticated model catalog requires PAT without cloud access', async () => {
   const cloud = mockCloud();
   await withApp(cloud, async origin => {
-    for (const path of ['/api/models', '/api/environments']) assert.equal((await api(origin, path)).status, 404);
+    assert.equal((await api(origin, '/api/environments')).status, 404);
+    const models = await api(origin, '/api/models');
+    assert.equal(models.status, 401);
+    assert.equal(models.data.error.code, 'PAT_REQUIRED');
     assert.equal(cloud.calls.length, 0);
   });
 });

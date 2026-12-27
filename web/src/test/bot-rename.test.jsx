@@ -261,8 +261,8 @@ it('updates selected sidebar and chat title without changing session, history, d
   await screen.findByRole('button', { name: '打断对话' });
   await submit();
   expect(await screen.findByRole('button', { name: '打开 Bot 新名字' })).toHaveAttribute('aria-current', 'page');
-  // 设计 v0.1.2：工作区不再显示 Bot 名称胶囊，当前 Bot 只由侧栏选中行标识。
-  expect(within(screen.getByRole('region', { name: '聊天区域' })).queryByText('新名字')).toBeNull();
+  // 顶部 Bot 胶囊随当前 Bot 重命名即时同步更新。
+  expect(within(screen.getByRole('region', { name: '聊天区域' })).getByRole('button', { name: '新名字 属性' })).toBeInTheDocument();
   expect(screen.getByText('保留的历史')).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: '消息' })).toHaveValue('保留草稿');
   expect(screen.getByRole('button', { name: '打断对话' })).toBeInTheDocument();
@@ -288,7 +288,7 @@ it('pending and unknown do not block chatting, and other Bot edits never auto-se
   check = () => json({ bot: { ...bots[1], name: '乙新名' }, archived: false, confirmed: true });
   await userEvent.click(screen.getByRole('button', { name: '核对重命名' }));
   expect(await screen.findByRole('button', { name: '打开 Bot 乙新名' })).not.toHaveAttribute('aria-current');
-  expect(within(screen.getByRole('region', { name: '聊天区域' })).queryByText('甲新名')).toBeNull();
+  expect(within(screen.getByRole('region', { name: '聊天区域' })).getByRole('button', { name: '甲新名 属性' })).toBeInTheDocument();
   expect(stream.signal.aborted).toBe(false);
   expect(screen.getByRole('textbox', { name: '消息' })).toHaveValue('保留草稿');
 });

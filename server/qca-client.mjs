@@ -1,6 +1,7 @@
 import { AppError, asAppError } from './errors.mjs';
 
 const DEFAULT_BASE = 'https://api.qoder.com/api/v1/cloud';
+export const SESSION_AGENT_PATCH_BETA = 'session-agent-patch-2026-07-21';
 const BODY_NETWORK_CODES = new Set(['UND_ERR_SOCKET', 'UND_ERR_BODY_TIMEOUT', 'ECONNRESET', 'ETIMEDOUT']);
 const unknownCode = (operation) => ({
   createAgent: 'CREATE_OUTCOME_UNKNOWN', createSession: 'CREATE_OUTCOME_UNKNOWN',
@@ -76,7 +77,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     if (typeof fetchImpl !== 'function' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error();
   } catch { throw new AppError('INVALID_INPUT'); }
 
-  async function request(path, { operation, resource, method = 'GET', input, formData, operationId, stream = false, cursor, vaultBound = false, timeoutMs: perRequestTimeout } = {}) {
+  async function request(path, { operation, resource, method = 'GET', input, formData, operationId, stream = false, cursor, vaultBound = false, timeoutMs: perRequestTimeout, extraHeaders } = {}) {
     if (typeof pat !== 'string' || !pat.trim()) throw new AppError('PAT_REQUIRED');
     if (signal?.aborted) throw new AppError('CONFIG_CHANGED');
     const controller = new AbortController();
@@ -97,6 +98,9 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       if (input !== undefined) headers.set('content-type', 'application/json');
       if (operationId !== undefined) headers.set('idempotency-key', operationId);
       if (cursor !== undefined && cursor !== null) headers.set('last-event-id', cursor);
+      if (extraHeaders && typeof extraHeaders === 'object') {
+        for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
+      }
       const init = { method, headers, signal: requestSignal, redirect: 'error' };
       if (input !== undefined) init.body = JSON.stringify(input);
       else if (formData !== undefined) init.body = formData;
@@ -147,6 +151,8 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     // Partial update: only {multiagent, system, version}; description/tools/skills/metadata stay untouched.
     updateAgentMultiagent: async (id, fields, version) => request('/agents/' + segment(id),
       { operation: 'updateAgentMultiagent', resource: 'agent', method: 'POST', input: { ...fields, version } }),
+    updateAgentModel: async (id, model, version) => request('/agents/' + segment(id),
+      { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { model, version } }),
     archiveAgent: async (id) => request('/agents/' + segment(id) + '/archive', { operation: 'archiveAgent', resource: 'agent', method: 'POST' }),
     listSessions: async (agentId, page, { includeArchived = false } = {}) => {
       if (typeof agentId !== 'string' || !agentId) throw new AppError('INVALID_INPUT');
@@ -162,6 +168,10 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     },
     updateSessionMetadata: (id, metadata) => request('/sessions/' + segment(id),
       { operation: 'updateSession', resource: 'session', method: 'POST', input: { metadata } }),
+    updateSessionModel: (id, model) => request('/sessions/' + segment(id),
+      { operation: 'updateSession', resource: 'session', method: 'POST',
+        extraHeaders: { 'x-qoder-beta': SESSION_AGENT_PATCH_BETA },
+        input: { agent: { model } } }),
     getSession: async (id) => request('/sessions/' + segment(id), { resource: 'session' }),
     listEvents: async (sessionId, page) => request('/sessions/' + segment(sessionId) + '/events' + pagination(page, { order: 'desc' }),
       { resource: 'session' }),

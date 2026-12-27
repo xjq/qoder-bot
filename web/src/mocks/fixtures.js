@@ -104,8 +104,43 @@ export function createIdentity(identity, scenario = 'normal') {
     ]],
     [`vault_mock_${identity}_personal`, []],
   ]);
+  const models = [
+    { id: 'auto', displayName: 'Auto（自动）', maxContextWindow: 1000000 },
+    { id: 'mode-ultra', displayName: '旗舰（Ultra）', maxContextWindow: 1000000 },
+    { id: 'mode-qwen4max', displayName: 'Qwen4-Max', maxContextWindow: 1000000 },
+    { id: 'mode-deepseek-pro', displayName: 'DeepSeek-V4-Pro', maxContextWindow: 204000 },
+  ];
+  const botModels = new Map([
+    [starId, { id: 'auto', contextWindow: 1000000 }],
+    [bunnyId, { id: 'mode-qwen4max', contextWindow: 1000000 }],
+  ]);
+  const routines = new Map([
+    [starId, [
+      {
+        id: `dep_mock_${identity}_daily`,
+        name: `每日早报 ${suffix}`,
+        content: '整理今日重点并发送简报',
+        cron: '0 9 * * *',
+        timezone: 'Asia/Shanghai',
+        enabled: true,
+        updatedAt: MOCK_TIME,
+        upcomingRunsAt: ['2026-01-02T01:00:00.000Z'],
+      },
+      {
+        id: `dep_mock_${identity}_weekly`,
+        name: `周五回顾 ${suffix}`,
+        content: '汇总本周完成事项',
+        cron: '0 18 * * 5',
+        timezone: 'Asia/Shanghai',
+        enabled: false,
+        updatedAt: MOCK_TIME,
+        upcomingRunsAt: [],
+      },
+    ]],
+    [bunnyId, []],
+  ]);
   return {
-    bots, sessions, history, vaults, vaultEntries,
+    bots, sessions, history, vaults, vaultEntries, models, botModels, routines,
     environment: scenario === 'no-environment' ? null : { id: `env_mock_${identity}_default`, name: 'qoder-bot-env' },
     operations: new Map(), pages: new Map(), runs: new Map(), hiddenMessageIds: new Set(), syncedAt: MOCK_TIME,
   };
