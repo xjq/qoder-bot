@@ -1,9 +1,10 @@
 import * as Crypto from 'expo-crypto';
 import type { UiPrefs } from './ui-prefs';
 import type {
-  AuthEntryPage, BotGroup, BotPage, BotState, BotVaultsCheck, BotVaultsUpdate, ConfigState, CreateBotResult, CreateGroupBotResult,
-  Envelope, GroupMembersCheck, GroupMembersResult, GroupMembersUpdate, HistoryPage, ModelCatalog, SendResult, SendMessageOptions,
-  SessionLookup, SessionStart, StreamFrame, TimelinePage, VaultPage,
+  AuthEntryPage, BotGroup, BotModelCheckResult, BotModelResult, BotModelUpdateResult, BotPage, BotState, BotVaultsCheck,
+  BotVaultsUpdate, ConfigState, CreateBotResult, CreateGroupBotResult,
+  Envelope, GroupMembersCheck, GroupMembersResult, GroupMembersUpdate, HistoryPage, ModelCatalog, RoutineCheck, RoutinePage,
+  RoutineState, SendResult, SendMessageOptions, SessionLookup, SessionStart, StreamFrame, TimelinePage, VaultPage,
 } from './types';
 
 export interface SubscriptionHandlers {
@@ -206,6 +207,41 @@ export class BusinessOwner {
   }
 
   cancelSession(sessionId: string) { return this.run<{ status: string }>('cancelSession', { sessionId }); }
+
+  // Issue #127: the single-chat Bot model and its scheduled routines, straight through the shared
+  // core. Reads take an optional local signal; writes never do, so a write that has left the App is
+  // either confirmed or reported unknown and is never cancelled half-way by the caller.
+  getBotModel(botId: string, options?: { signal?: AbortSignal }) {
+    return this.run<BotModelResult>('getBotModel', { botId }, { signal: options?.signal });
+  }
+
+  updateBotModel(botId: string, modelId: string, options?: { signal?: AbortSignal }) {
+    return this.run<BotModelUpdateResult>('updateBotModel', { botId, modelId }, { signal: options?.signal });
+  }
+
+  checkBotModel(botId: string, modelId: string, options?: { signal?: AbortSignal }) {
+    return this.run<BotModelCheckResult>('checkBotModel', { botId, modelId }, { signal: options?.signal });
+  }
+
+  listRoutines(botId: string, page?: string, options?: { signal?: AbortSignal }) {
+    return this.run<RoutinePage>('listRoutines', page ? { botId, page } : { botId }, { signal: options?.signal });
+  }
+
+  pauseRoutine(botId: string, routineId: string) {
+    return this.run<RoutineState>('pauseRoutine', { botId, routineId });
+  }
+
+  resumeRoutine(botId: string, routineId: string) {
+    return this.run<RoutineState>('resumeRoutine', { botId, routineId });
+  }
+
+  checkRoutine(
+    botId: string,
+    routineId: string,
+    input: { operation: 'update' | 'pause' | 'resume' | 'archive'; content?: string; cron?: string; timezone?: string; baselineUpdatedAt?: string },
+  ) {
+    return this.run<RoutineCheck>('checkRoutine', { botId, routineId, ...input });
+  }
 
   abortSubscription() {
     this.subscription?.abort();

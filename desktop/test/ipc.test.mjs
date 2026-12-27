@@ -8,7 +8,7 @@ const methods = ['listModels', 'getConfig', 'configure', 'disconnect', 'listBots
   'createGroupBot', 'getGroupMembers', 'updateGroupMembers', 'checkGroupMembers',
   'listRoutines', 'getRoutine', 'updateRoutine', 'pauseRoutine', 'resumeRoutine', 'archiveRoutine', 'checkRoutine', 'checkRoutineCreate', 'checkSkillCreate',
   'listVaults', 'listVaultAuthEntries', 'updateBotVaults', 'checkBotVaults',
-  'getUpdateState', 'checkForUpdates', 'installUpdate'];
+  'getUpdateState', 'checkForUpdates', 'installUpdate', 'getBotModel', 'updateBotModel', 'checkBotModel'];
 const pause = () => new Promise(resolve => setImmediate(resolve));
 function windowFixture() {
   const window = new EventEmitter();
@@ -753,6 +753,73 @@ test('createBot accepts a shared-validated modelId and rejects malformed ids bef
     rejected(await f.business('createBot', { ...base, [key]: 'override' }), 'INVALID_INPUT');
   }
   assert.equal(f.calls.length, 4, 'every rejected envelope is stopped before runtime.execute');
+});
+
+// Issue #127: getBotModel / updateBotModel / checkBotModel carry the properties panel of a single-chat Bot.
+test('the model operations pass their fixed inputs to the runtime and revision-check the answer', async t => {
+  const f = await setup(t);
+  const current = { model: { id: 'qwen4max', contextWindow: 1000000 } };
+  f.runtime.execute = async (method, input, options) => { f.calls.push({ method, input, options }); return { data: current, revision: 'rev-one' }; };
+  assert.deepEqual(await f.business('getBotModel', { botId: 'agent_demo' }), { ok: true, data: current, revision: 'rev-one' });
+  assert.equal(f.calls.at(-1).method, 'getBotModel');
+  assert.deepEqual(f.calls.at(-1).input, { botId: 'agent_demo' });
+  assert.equal(f.calls.at(-1).options.revision, 'rev-one');
+  assert.ok(f.calls.at(-1).options.signal instanceof AbortSignal);
+  assert.equal((await f.business('updateBotModel', { botId: 'agent_demo', modelId: 'mode-x' })).ok, true);
+  assert.deepEqual(f.calls.at(-1).input, { botId: 'agent_demo', modelId: 'mode-x' });
+  assert.equal((await f.business('checkBotModel', { botId: 'agent_demo', modelId: 'mode-x' })).ok, true);
+  assert.deepEqual(f.calls.at(-1).input, { botId: 'agent_demo', modelId: 'mode-x' });
+  assert.deepEqual(f.calls.map(call => call.method), ['getBotModel', 'updateBotModel', 'checkBotModel']);
+  // The bridge adds nothing and withholds nothing of the projected result.
+  const data = { model: { id: 'mode', contextWindow: 200000 }, sessionSync: { status: 'failed', sessionId: null } };
+  f.runtime.execute = async () => ({ data, revision: 'rev-one' });
+  assert.deepEqual((await f.business('updateBotModel', { botId: 'agent_demo', modelId: 'mode' })).data, data);
+  // The answer of another configuration never reaches the renderer.
+  f.runtime.execute = async () => ({ data: current, revision: 'rev-other' });
+  rejected(await f.business('getBotModel', { botId: 'agent_demo' }), 'CONFIG_CHANGED');
+  // A private upstream field inside the result is withheld whole, never forwarded to the renderer.
+  for (const key of ['description', 'token', 'headers', 'raw', 'fingerprint', 'databasePath']) {
+    f.runtime.execute = async () => ({ data: { model: { id: 'mode', contextWindow: 1, [key]: 'private upstream value' } }, revision: 'rev-one' });
+    rejected(await f.business('getBotModel', { botId: 'agent_demo' }), 'CLOUD_ERROR');
+  }
+});
+
+test('updateBotModel and checkBotModel require a well-formed modelId; raw upstream fields never reach the runtime', async t => {
+  const f = await setup(t);
+  const base = { botId: 'agent_demo' };
+  for (const method of ['updateBotModel', 'checkBotModel']) {
+    // Unlike createBot, the model is not optional here: an omitted one is rejected before the runtime.
+    for (const input of [{ ...base }, { ...base, modelId: undefined }, { ...base, modelId: null }]) {
+      rejected(await f.business(method, input), 'INVALID_INPUT');
+    }
+    for (const modelId of ['', ' ', ' mode-x', 'mode-x ', 'x'.repeat(257), 42, true, { id: 'mode-x' }, ['mode-x'], 'mode\u0000x', 'mode\n', 'mode\u007f', 'mode\u0085x', '\ud83d', 'mode\ud800x']) {
+      rejected(await f.business(method, { ...base, modelId }), 'INVALID_INPUT');
+    }
+    // The documented upper bound and non-ASCII names pass the bridge rule.
+    assert.equal((await f.business(method, { ...base, modelId: 'x'.repeat(256) })).ok, true);
+    assert.equal((await f.business(method, { ...base, modelId: '模型-名字·𝒳' })).ok, true);
+    assert.deepEqual(f.calls.at(-1).input, { ...base, modelId: '模型-名字·𝒳' });
+  }
+  // A bad bot identity and a query-like page token are refused for every model operation.
+  for (const method of ['getBotModel', 'updateBotModel', 'checkBotModel']) {
+    for (const botId of ['', 'a b', 'a/b', 'a\nb', null, 7]) rejected(await f.business(method, { botId }), 'INVALID_INPUT');
+    rejected(await f.business(method, { botId: 'agent_demo', page: 'p' }), 'INVALID_INPUT');
+    rejected(await f.business(method), 'INVALID_INPUT');
+  }
+  assert.equal((await f.business('getBotModel', { botId: 'agent_demo' })).ok, true);
+  const passed = f.calls.length;
+  // Any field the shared core would spread onto the upstream write is stopped at the bridge.
+  for (const key of ['model', 'context_window', 'contextWindow', 'version', 'system', 'tools', 'description', 'name', 'sessionSync', 'dryRun', 'model_id', 'operationId']) {
+    for (const method of ['updateBotModel', 'checkBotModel']) {
+      rejected(await f.business(method, { ...base, modelId: 'mode-x', [key]: 'override' }), 'INVALID_INPUT');
+    }
+  }
+  assert.equal(f.calls.length, passed, 'every rejected envelope is stopped before runtime.execute');
+  // createBot keeps its Issue #122 contract: an omitted modelId is still accepted.
+  const draft = { name: 'sample', system: 'default', avatar: { shape: 'star', color: 'blue' }, operationId: '11111111-1111-4111-8111-111111111111' };
+  assert.equal((await f.business('createBot', draft)).ok, true);
+  assert.equal((await f.business('createBot', { ...draft, modelId: 'qwen4max' })).ok, true);
+  assert.equal((await f.business('createBot', { ...draft, modelId: null })).ok, false);
 });
 
 // `pending` leaves one listModels call unresolved in the runtime; the caller settles it late.

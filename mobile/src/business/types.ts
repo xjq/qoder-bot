@@ -62,7 +62,13 @@ export interface SessionStart { session: Session; initializationError?: ErrorPay
 export interface CreateBotResult extends SessionStart { bot: Bot }
 // Issue #122: the whitelisted model catalog projection for choosing a model at Bot creation.
 // The context tier is never chosen or shown by clients; the shared core resolves it.
-export interface ModelCatalogItem { id: string; displayName: string; contextWindow: number }
+export interface ModelCatalogItem {
+  id: string;
+  displayName: string;
+  contextWindow: number;
+  /** Largest context tier the model offers (Issue #127); absent in older fixtures. */
+  maxContextWindow?: number;
+}
 export interface ModelCatalog { items: ModelCatalogItem[]; defaultModelId: string | null }
 export interface HistoryPage {
   items: Message[];
@@ -97,6 +103,13 @@ export interface RoutinePage { items: Routine[]; nextPage: string | null; cache?
 export interface RoutineState { routine: Routine }
 export interface RoutineArchive { routineId: string; archived: true }
 export interface RoutineCheck { status: 'confirmed' | 'unknown'; routine: Routine | null }
+// Issue #127: single-chat Bot model (HTTP/SSE contract v21, shared core). `sessionSync` reports
+// whether the hot switch of the oldest usable Session was applied; it never rolls the Agent back.
+export interface BotModel { id: string; contextWindow: number | null }
+export interface BotModelResult { model: BotModel | null }
+export interface SessionModelSync { status: 'updated' | 'no_session' | 'failed'; sessionId: string | null }
+export interface BotModelUpdateResult { model: BotModel; sessionSync: SessionModelSync }
+export interface BotModelCheckResult { model: BotModel | null; archived: boolean; confirmed: boolean }
 export interface Skill { id: string; name: string }
 export interface SkillCheck { status: 'confirmed' | 'created_unbound' | 'unknown'; skill: Skill | null }
 export interface Vault { id: string; displayName: string | null; createdAt: string | null; updatedAt: string | null }
@@ -117,9 +130,10 @@ export interface StreamFrame {
     botId?: string;
     newSessionId?: string;
     eventId?: string;
+    // routine.result / skill.result frames carry null when the cloud returned no object (Issue #127).
     routine?: Routine | null;
     skill?: Skill | null;
-    error?: ErrorPayload;
+    error?: ErrorPayload | null;
   };
   frameId: string | null;
 }

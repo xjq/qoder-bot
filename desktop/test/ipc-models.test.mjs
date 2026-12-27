@@ -211,3 +211,100 @@ test('an illegal modelId or raw upstream override is stopped at the bridge with 
   assert.equal(edge.error.code, 'MODEL_UNAVAILABLE');
   assert.equal(agentWrites().length, 0);
 });
+
+// Issue #127: the properties panel of an existing single-chat Bot, through the same real chain.
+// The Agent read, the model-only Agent write with its optimistic-concurrency version and the hot
+// patch of the active Session all belong to the shared core; the bridge only carries fixed inputs.
+test('preload exposes getBotModel, updateBotModel and checkBotModel as frozen named methods on both platforms', async t => {
+  for (const platform of ['win32', 'darwin']) {
+    const { bridge } = await chain(t, platform);
+    for (const name of ['getBotModel', 'updateBotModel', 'checkBotModel', 'listRoutines', 'pauseRoutine', 'resumeRoutine', 'checkRoutine']) {
+      assert.equal(typeof bridge[name], 'function', `${platform}: ${name} missing`);
+    }
+    assert.ok(Object.isFrozen(bridge));
+  }
+});
+
+test('a single-chat Bot switches its model through the bridge: Agent written once, Session hot-patched, result projected', async t => {
+  const { bridge, cloud, configured } = await chain(t);
+  const revision = await configured();
+  const calls = () => cloud.state.calls.filter(call => call.method === 'POST');
+  const agentWrites = () => calls().filter(call => call.path === '/agents/agent_demo');
+  const sessionWrites = () => calls().filter(call => call.path === '/sessions/sess_demo');
+  // The seeded Session belongs to this Bot, so the core has a usable Session to hot-patch.
+  assert.equal(cloud.state.sessions[0].agent.id, 'agent_demo');
+
+  const before = await bridge.getBotModel({ botId: 'agent_demo' }, { requestId: randomUUID(), revision });
+  assert.equal(before.ok, true, JSON.stringify(before));
+  assert.deepEqual(Object.keys(before.data), ['model']);
+  assert.deepEqual(Object.keys(before.data.model).sort(), ['contextWindow', 'id']);
+
+  const switched = await bridge.updateBotModel({ botId: 'agent_demo', modelId: ULTRA }, { requestId: randomUUID(), revision });
+  assert.equal(switched.ok, true, JSON.stringify(switched));
+  assert.equal(switched.data.model.id, ULTRA);
+  assert.equal(switched.data.model.contextWindow, 1000000);
+  assert.deepEqual(Object.keys(switched.data).sort(), ['model', 'sessionSync']);
+  assert.deepEqual(switched.data.sessionSync, { status: 'updated', sessionId: 'sess_demo' });
+
+  // Exactly one model-only Agent write carrying the Agent version it was read at …
+  assert.equal(agentWrites().length, 1, 'the model switch writes the Agent once');
+  const write = agentWrites()[0];
+  assert.deepEqual(Object.keys(write.body).sort(), ['model', 'version'], 'a model switch never rewrites other Agent fields');
+  assert.deepEqual(write.body.model, { id: ULTRA, context_window: 1000000 });
+  assert.equal(write.body.version, 1);
+  // … and one hot patch of the oldest usable Session on the beta header.
+  assert.equal(sessionWrites().length, 1, 'the active Session is patched once');
+  assert.equal(sessionWrites()[0].headers.get('x-qoder-beta'), 'session-agent-patch-2026-07-21');
+  assert.deepEqual(sessionWrites()[0].body, { agent: { model: { id: ULTRA, context_window: 1000000 } } });
+
+  const after = await bridge.getBotModel({ botId: 'agent_demo' }, { requestId: randomUUID(), revision });
+  assert.deepEqual(after.data.model, { id: ULTRA, contextWindow: 1000000 });
+
+  // The read-only confirmation observes the Agent this switch wrote and needs no further write.
+  const writesBefore = calls().length;
+  const checked = await bridge.checkBotModel({ botId: 'agent_demo', modelId: ULTRA }, { requestId: randomUUID(), revision });
+  assert.equal(checked.ok, true, JSON.stringify(checked));
+  assert.deepEqual(checked.data, { model: { id: ULTRA, contextWindow: 1000000 }, archived: false, confirmed: true });
+  assert.equal(calls().length, writesBefore, 'a confirmation never writes');
+  // Confirming a model that was never requested for this Bot reports it as not confirmed.
+  const other = await bridge.checkBotModel({ botId: 'agent_demo', modelId: PRO }, { requestId: randomUUID(), revision });
+  assert.equal(other.data.confirmed, false);
+  assert.equal(calls().length, writesBefore);
+
+  // Nothing upstream-private is part of any answer.
+  for (const result of [before, switched, after, checked]) {
+    for (const key of ['available_context_windows', 'system', 'description', 'tools', 'prompt', 'context_window', 'version']) {
+      assert.equal(JSON.stringify(result).includes(`"${key}"`), false, `upstream field leaked: ${key}`);
+    }
+  }
+});
+
+test('an illegal modelId or a raw upstream override is stopped at the bridge with zero upstream traffic', async t => {
+  const { bridge, cloud, configured } = await chain(t, 'darwin');
+  const revision = await configured();
+  const base = { botId: 'agent_demo' };
+  const seen = () => cloud.state.calls;
+  for (const method of ['updateBotModel', 'checkBotModel']) {
+    const before = seen().length;
+    for (const input of [{ ...base }, { ...base, modelId: undefined }, { ...base, modelId: null }, { ...base, modelId: '' }, { ...base, modelId: ' auto' },
+      { ...base, modelId: 'x'.repeat(257) }, { ...base, modelId: 7 }, { ...base, modelId: 'mode\u0000x' }, { ...base, modelId: '\ud800' }]) {
+      const rejected = await bridge[method](input, { requestId: randomUUID(), revision });
+      assert.equal(rejected.ok, false, `${method} accepted ${JSON.stringify(input)}`);
+      assert.equal(rejected.error.code, 'INVALID_INPUT');
+      assert.equal(rejected.status, 400);
+    }
+    for (const key of ['model', 'context_window', 'version', 'system', 'tools', 'description', 'dryRun', 'sessionSync']) {
+      const rejected = await bridge[method]({ ...base, modelId: ULTRA, [key]: 'override' }, { requestId: randomUUID(), revision });
+      assert.equal(rejected.ok, false, `${method} accepted raw upstream override ${key}`);
+      assert.equal(rejected.error.code, 'INVALID_INPUT');
+    }
+    assert.equal(seen().length, before, 'a bridge rejection must not reach the cloud');
+  }
+  for (const method of ['getBotModel']) {
+    const rejected = await bridge[method]({ botId: 'agent_demo', page: 'p' }, { requestId: randomUUID(), revision });
+    assert.equal(rejected.error.code, 'INVALID_INPUT');
+  }
+  // A stale configuration is refused the same way as every other business call.
+  const stale = await bridge.getBotModel({ botId: 'agent_demo' }, { requestId: randomUUID(), revision: 'rev-stale' });
+  assert.equal(stale.error.code, 'CONFIG_CHANGED');
+});

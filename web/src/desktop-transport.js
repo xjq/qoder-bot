@@ -63,6 +63,17 @@ function operationFor(url, method, body) {
       if (method === 'POST' && parts.length === 4 && parts[2] === 'name' && parts[3] === 'check') return ['checkBotName', input];
       if (method === 'POST' && parts.length === 3 && parts[2] === 'group') return ['moveBot', input];
       if (method === 'POST' && parts.length === 4 && parts[2] === 'group' && parts[3] === 'check') return ['checkBotGroup', input];
+      // Issue #127: the properties panel of a single-chat Bot. Model reads and writes take no query
+      // parameter; the routine list pages exactly like the timeline.
+      if (!url.searchParams.has('page') && parts.length === 3 && parts[2] === 'model' && method === 'GET') return ['getBotModel', input];
+      if (!url.searchParams.has('page') && parts.length === 3 && parts[2] === 'model' && method === 'POST') return ['updateBotModel', input];
+      if (!url.searchParams.has('page') && parts.length === 4 && parts[2] === 'model' && parts[3] === 'check' && method === 'POST') return ['checkBotModel', input];
+      if (parts.length === 3 && parts[2] === 'routines' && method === 'GET') return ['listRoutines', { ...input, ...page }];
+      if (method === 'POST' && parts.length === 5 && parts[2] === 'routines' && ['pause', 'resume', 'check'].includes(parts[4]) && !url.searchParams.has('page')) {
+        // The routine identity comes from the path only: a body that carries it is a mismatch, never merged.
+        if (body && (Object.hasOwn(body, 'routineId') || Object.hasOwn(body, 'botId'))) throw failure('INVALID_INPUT', 400);
+        return [`${parts[4]}Routine`, { botId: parts[1], routineId: parts[3], ...(body ?? {}) }];
+      }
     }
   }
   if (parts[0] === 'sessions' && parts[1]) {

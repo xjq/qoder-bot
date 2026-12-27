@@ -272,3 +272,73 @@ it.each([
   expect(fixture.off).toHaveBeenCalledOnce();
   expect(fixture.bridge.unsubscribe).toHaveBeenCalledOnce();
 });
+
+// Issue #127: the properties panel routes. Each maps to one fixed IPC operation and never to HTTP.
+const propertyRoutes = [
+  ['/api/bots/a/model', 'GET', undefined, 'getBotModel', { botId: 'a' }],
+  ['/api/bots/a/model', 'POST', { modelId: 'mode-x' }, 'updateBotModel', { botId: 'a', modelId: 'mode-x' }],
+  ['/api/bots/a/model/check', 'POST', { modelId: 'mode-x' }, 'checkBotModel', { botId: 'a', modelId: 'mode-x' }],
+  ['/api/bots/a/routines', 'GET', undefined, 'listRoutines', { botId: 'a' }],
+  ['/api/bots/a/routines?page=offset%3A20', 'GET', undefined, 'listRoutines', { botId: 'a', page: 'offset:20' }],
+  ['/api/bots/a/routines/r1/pause', 'POST', {}, 'pauseRoutine', { botId: 'a', routineId: 'r1' }],
+  ['/api/bots/a/routines/r1/resume', 'POST', {}, 'resumeRoutine', { botId: 'a', routineId: 'r1' }],
+  ['/api/bots/a/routines/r1/check', 'POST', { operation: 'pause' }, 'checkRoutine', { botId: 'a', routineId: 'r1', operation: 'pause' }],
+];
+const bridgeFor = (operation, call) => vi.stubGlobal('qoderbot', { [operation]: call });
+
+it.each(propertyRoutes)('桌面属性面板 %s %s 只调用固定业务入口', async (path, method, body, operation, input) => {
+  const call = vi.fn(async () => ({ ok: true, data: { value: 'confirmed' }, revision: 'r' }));
+  const fetch = vi.fn(() => { throw new Error('不得访问 HTTP BFF'); });
+  bridgeFor(operation, call);
+  vi.stubGlobal('fetch', fetch);
+  expect(await apiRequest(path, { method, body, revision: 'r' })).toEqual({ value: 'confirmed' });
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(call).toHaveBeenCalledWith(input, { requestId: expect.any(String), revision: 'r' });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('模型与定时任务入口拒绝查询参数、路径与请求体不一致的请求，不回退 HTTP', async () => {
+  const fetch = vi.fn(() => { throw new Error('不得访问 HTTP BFF'); });
+  vi.stubGlobal('fetch', fetch);
+  // The model read, write and confirmation take no query parameter.
+  const model = vi.fn(async () => ({ ok: true, data: { model: null }, revision: 'r' }));
+  bridgeFor('getBotModel', model);
+  await expect(apiRequest('/api/bots/a/model?page=p', { revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  await expect(apiRequest('/api/bots/a/model/check', { revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  await expect(apiRequest('/api/bots/a/model/x', { method: 'POST', body: { modelId: 'mode-x' }, revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  expect(model).not.toHaveBeenCalled();
+  // The body crosses the bridge exactly as sent; the main process rejects any field outside the
+  // operation's whitelist (desktop/test/ipc.test.mjs), so the renderer never cleans or widens it.
+  const update = vi.fn(async () => ({ ok: false, status: 400, error: { code: 'INVALID_INPUT', message: 'x', retryable: false } }));
+  bridgeFor('updateBotModel', update);
+  await expect(apiRequest('/api/bots/a/model', { method: 'POST', body: { modelId: 'mode-x', routineId: 'r1' }, revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  expect(update).toHaveBeenCalledWith({ botId: 'a', modelId: 'mode-x', routineId: 'r1' }, { requestId: expect.any(String), revision: 'r' });
+
+  // Routine writes refuse a body that carries the routine or Bot identity, and a page token.
+  for (const [operation, action] of [['pauseRoutine', 'pause'], ['resumeRoutine', 'resume'], ['checkRoutine', 'check']]) {
+    const call = vi.fn(async () => ({ ok: true, data: {}, revision: 'r' }));
+    bridgeFor(operation, call);
+    await expect(apiRequest(`/api/bots/a/routines/r1/${action}`, { method: 'POST', body: { routineId: 'other' }, revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+    await expect(apiRequest(`/api/bots/a/routines/r1/${action}`, { method: 'POST', body: { botId: 'other' }, revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+    await expect(apiRequest(`/api/bots/a/routines/r1/${action}?page=p`, { method: 'POST', body: {}, revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+    await expect(apiRequest(`/api/bots/a/routines/r1/${action}`, { method: 'GET', revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+    expect(call).not.toHaveBeenCalled();
+  }
+  // The routine list is read-only and its per-routine sub-paths are not mapped at all.
+  const list = vi.fn(async () => ({ ok: true, data: { items: [] }, revision: 'r' }));
+  bridgeFor('listRoutines', list);
+  await expect(apiRequest('/api/bots/a/routines', { method: 'POST', body: {}, revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  await expect(apiRequest('/api/bots/a/routines/r1', { revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  await expect(apiRequest('/api/bots/a/routines/r1/archive', { method: 'POST', body: {}, revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  await expect(apiRequest('/api/bots/a/routines?x=1', { revision: 'r' })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  expect(list).not.toHaveBeenCalled();
+
+  // A desktop shell whose bridge predates the panel keeps failing closed instead of using HTTP.
+  vi.stubGlobal('qoderbot', { listBots: vi.fn() });
+  for (const [path, options] of [
+    ['/api/bots/a/model', { revision: 'r' }], ['/api/bots/a/model', { method: 'POST', body: { modelId: 'mode-x' }, revision: 'r' }],
+    ['/api/bots/a/model/check', { method: 'POST', body: { modelId: 'mode-x' }, revision: 'r' }], ['/api/bots/a/routines', { revision: 'r' }],
+    ['/api/bots/a/routines/r1/pause', { method: 'POST', body: {}, revision: 'r' }],
+  ]) await expect(apiRequest(path, options)).rejects.toMatchObject({ code: 'CLOUD_ERROR', status: 502 });
+  expect(fetch).not.toHaveBeenCalled();
+});
