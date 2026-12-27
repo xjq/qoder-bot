@@ -81,7 +81,7 @@ test('list methods encode opaque page tokens, send limit100 and session/event or
 test('Agent create transmits the exact supplied body and Idempotency-Key without implicit retries', async () => {
   const agent = { data: { id: 'agent_demo', name: 'qoderbot_abc', archived_at: null } };
   const { client, calls } = fixture(agent);
-  const input = { name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 },
+  const input = { name: 'qoderbot_abc', model: { id: 'qwen4max', context_window: 1000000 },
     system: 'TEST ONLY', description: '{"shape":"star","color":"blue","group":null}', tools: [] };
   assert.deepEqual(await client.createAgent(input, { operationId }), agent);
   assert.equal(calls.length, 1);
@@ -101,6 +101,39 @@ test('Agent description update posts only description/version to the encoded Age
   assert.deepEqual(JSON.parse(calls[0].body), { description, version: 1 });
   assert.equal(calls[0].headers.get('idempotency-key'), null);
   assert.equal(calls[0].headers.get('content-type'), 'application/json');
+});
+
+test('Agent model update posts only model/version to the encoded Agent endpoint without idempotency or retries', async () => {
+  const { client, calls } = fixture({ id: 'agent/中?&', version: 3, model: { id: 'qwen4max', context_window: 1000000 } });
+  assert.deepEqual(await client.updateAgentModel('agent/中?&', { id: 'qwen4max', context_window: 1000000, extra: 'dropped' }, 2),
+    { id: 'agent/中?&', version: 3, model: { id: 'qwen4max', context_window: 1000000 } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].url.pathname, '/api/v1/cloud/agents/agent%2F%E4%B8%AD%3F%26');
+  assert.deepEqual(JSON.parse(calls[0].body), { model: { id: 'qwen4max', context_window: 1000000 }, version: 2 });
+  assert.equal(calls[0].headers.get('idempotency-key'), null);
+  assert.equal(calls[0].headers.get('content-type'), 'application/json');
+  // Invalid model or version shapes are rejected before any request.
+  const guarded = fixture({});
+  for (const [model, version] of [[undefined, 1], ['qwen4max', 1], [{ id: 'qwen4max' }, 1], [{ id: '', context_window: 1000000 }, 1],
+    [{ id: 'qwen4max', context_window: 0 }, 1], [{ id: 'qwen4max', context_window: '1000000' }, 1], [[], 1],
+    [{ id: 'qwen4max', context_window: 1000000 }, 0], [{ id: 'qwen4max', context_window: 1000000 }, '1'], [{ id: 'qwen4max', context_window: 1000000 }, undefined]]) {
+    await assert.rejects(guarded.client.updateAgentModel('agent_demo', model, version), { code: 'INVALID_INPUT' });
+  }
+  assert.equal(guarded.calls.length, 0);
+  for (const [status, code, retryable] of [[401, 'PAT_INVALID', false], [403, 'CLOUD_FORBIDDEN', false],
+    [404, 'BOT_NOT_FOUND', false], [409, 'BOT_UPDATE_CONFLICT', false], [400, 'INVALID_INPUT', false],
+    [429, 'CLOUD_RATE_LIMIT', true], [500, 'UPDATE_OUTCOME_UNKNOWN', false], [502, 'UPDATE_OUTCOME_UNKNOWN', false]]) {
+    let attempts = 0;
+    const failing = createQcaClient({ pat: 'TEST-ONLY', fetchImpl: async (url, init) => {
+      attempts++;
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer TEST-ONLY');
+      return { ok: false, status, headers: new Headers({ 'content-type': 'application/json' }), body: null };
+    } });
+    await assert.rejects(failing.updateAgentModel('agent_demo', { id: 'qwen4max', context_window: 1000000 }, 1),
+      error => error.code === code && error.retryable === retryable && !String(error.message).includes('TEST-ONLY'));
+    assert.equal(attempts, 1, String(status));
+  }
 });
 
 test('Session creation, send ack, cancel status and bodyless archive match the upstream contracts', async () => {

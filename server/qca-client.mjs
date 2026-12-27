@@ -144,6 +144,19 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { description, version } }),
     updateAgentName: async (id, fields, version) => request('/agents/' + segment(id),
       { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { ...fields, version } }),
+    // Issue #114: partial model update. Only {model, version} is sent; name/description/system/
+    // tools/skills/multiagent/metadata are never resent (a group roster holding an archived
+    // member must not be re-validated upstream). No Idempotency-Key, no implicit retry.
+    updateAgentModel: async (id, model, version) => {
+      if (!model || typeof model !== 'object' || Array.isArray(model)
+        || typeof model.id !== 'string' || !model.id
+        || !Number.isSafeInteger(model.context_window) || model.context_window <= 0
+        || !Number.isSafeInteger(version) || version <= 0) throw new AppError('INVALID_INPUT');
+      return request('/agents/' + segment(id), {
+        operation: 'updateAgent', resource: 'agent', method: 'POST',
+        input: { model: { id: model.id, context_window: model.context_window }, version },
+      });
+    },
     // Partial update: only {multiagent, system, version}; description/tools/skills/metadata stay untouched.
     updateAgentMultiagent: async (id, fields, version) => request('/agents/' + segment(id),
       { operation: 'updateAgentMultiagent', resource: 'agent', method: 'POST', input: { ...fields, version } }),

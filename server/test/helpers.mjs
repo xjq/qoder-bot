@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { randomInt } from 'node:crypto';
+// The opaque catalog id of "Qwen4-Max" in the real test account, verified 2026-12-27 (E2E run
+// 52095149785). Tests assert it as a literal so a wrong default cannot pass by agreeing with itself.
+export const QWEN4_MAX_ID = 'mode-6b51c5e2eee3482b95357e47b3509642';
 
 // Fetch rejects some kernel-assigned ports; use the dynamic/private range.
 export async function listenFetchSafe(server) {
@@ -103,7 +106,9 @@ export async function api(origin, path, { method = 'GET', body, rawBody, revisio
 export function cloudAgent(id = 'agent_demo', overrides = {}) {
   return {
     id, type: 'agent', name: 'qoderbot_demo', description: '{"shape":"star","color":"blue"}',
-    model: 'auto', system: 'TEST ONLY', tools: [], mcp_servers: [], skills: [], metadata: {},
+    // Issue #114: a freshly listed Agent already carries the explicit default model object.
+    model: { id: QWEN4_MAX_ID, context_window: 1000000 },
+    system: 'TEST ONLY', tools: [], mcp_servers: [], skills: [], metadata: {},
     version: 1, archived_at: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
     ...overrides,
   };
@@ -147,11 +152,21 @@ export function cloudDeployment(id = 'dep_demo', botId = 'agent_demo', overrides
   };
 }
 
+// Shape of a real /models entry as observed in the test account (no `type` or `source` field).
+export function realCatalogEntry(id, displayName, { is_enabled = true,
+  available_context_windows = [200000, 400000, 600000, 800000, 1000000], ...rest } = {}) {
+  return { id, display_name: displayName, is_enabled, is_new: false, is_vl: true, support_disable_reasoning: true,
+    efforts: ['none', 'low', 'high', 'xhigh'], default_effort: 'high', default_context_window: 200000,
+    available_context_windows, ...rest };
+}
+
 export function mockCloud() {
   const state = {
     agents: [cloudAgent()], sessions: [cloudSession()], events: new Map([['sess_demo', []]]), threads: new Map(),
     environments: [{ id: 'env_default', type: 'environment', name: 'qoder-bot-env', config: { type: 'cloud' }, archived_at: null, created_at: '2026-01-01T00:00:00Z' }],
-    models: [{ id: 'auto', type: 'model', display_name: 'Auto', is_enabled: true, max_input_tokens: 200000, default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] }],
+    // Replica of the real-account "Qwen4-Max" catalog entry (E2E run 52095149785, 2026-12-27):
+    // an opaque id with a human-readable display_name, not a product-name id.
+    models: [realCatalogEntry(QWEN4_MAX_ID, 'Qwen4-Max')],
     calls: [], hooks: new Map(), subscribers: new Map(), retainedFrames: new Map(), idempotency: new Map(), eventSequence: 0, metadataSequence: 0,
     deployments: [], deploymentSequence: 0,
     skills: [], skillSequence: 0,
@@ -244,13 +259,19 @@ export function mockCloud() {
       if (method === 'GET' && !agentMatch[2]) return json(agent);
       if (method === 'POST' && !agentMatch[2]) {
         if (agent.archived_at || body?.version !== agent.version) return error(409);
-        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'metadata', 'version'].includes(key))
+        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'metadata', 'model', 'version'].includes(key))
           || Object.hasOwn(body, 'description') && (typeof body.description !== 'string' || [...body.description].length > 2048)
           || Object.hasOwn(body, 'name') && (typeof body.name !== 'string' || !body.name || [...body.name].length > 256)
           || Object.hasOwn(body, 'system') && (typeof body.system !== 'string' || [...body.system].length > 100000)
           || Object.hasOwn(body, 'tools') && !Array.isArray(body.tools)
           || Object.hasOwn(body, 'metadata') && (!body.metadata || typeof body.metadata !== 'object' || Array.isArray(body.metadata)
             || Object.values(body.metadata).some(value => typeof value !== 'string' || [...value].length > 512))) return error(400);
+        // Issue #114: model accepts the explicit object or the legacy id shorthand; every other
+        // Agent field is left untouched by a partial update.
+        if (Object.hasOwn(body, 'model') && !(typeof body.model === 'string' && body.model
+          || body.model && typeof body.model === 'object' && !Array.isArray(body.model)
+            && typeof body.model.id === 'string' && body.model.id && Number.isSafeInteger(body.model.context_window)
+            && body.model.context_window > 0)) return error(400);
         if (Object.hasOwn(body, 'multiagent')) {
           const problem = multiagentError(body.multiagent, body.tools ?? agent.tools);
           if (problem) return problem;
@@ -258,7 +279,7 @@ export function mockCloud() {
         if (Object.hasOwn(body, 'skills') && (!Array.isArray(body.skills)
           || body.skills.some(entry => !entry || entry.type !== 'custom' || typeof entry.skill_id !== 'string'
             || !state.skills.some(skill => skill.id === entry.skill_id)))) return error(400);
-        for (const key of ['description', 'name', 'system', 'tools', 'skills', 'multiagent']) if (Object.hasOwn(body, key)) agent[key] = body[key];
+        for (const key of ['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'model']) if (Object.hasOwn(body, key)) agent[key] = body[key];
         // Probe 2026-12-13 (Issue #66): upstream merges metadata per key and keeps existing keys.
         if (Object.hasOwn(body, 'metadata')) agent.metadata = { ...agent.metadata, ...body.metadata };
         agent.version++;

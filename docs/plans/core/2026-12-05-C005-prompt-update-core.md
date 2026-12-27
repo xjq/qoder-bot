@@ -23,7 +23,7 @@
 ## 现状交叉核验
 
 - [固定提示词政策](../../features/2026-11-29-system-prompt.md#L11-L16)禁止 UI 编辑/预览，重命名只同步精确默认正文，旧 Session 保持快照。
-- [默认模型政策](../../features/2026-11-29-default-model.md#L11-L15)仍为 auto/1M，无模型选择；Grok 也无 model picker，不能以对齐为由扩展。
+- [默认模型政策](../../features/2026-11-29-default-model.md#L11-L15)仍为固定配置、无模型选择（Issue #114 起为 qwen4max/1M，原 auto/1M）；Grok 也无 model picker，不能以对齐为由扩展。
 - [Bot 投影](../../../server/bot-format.mjs#L57-L85)不返回正文/version；[业务入口](../../../server/runtime.mjs#L190-L214)只有 rename/move 等，不能读取或任意改职责。
 - [云适配](../../../server/qca-client.mjs#L118-L122)已有版本化更新基础；[详情投影](../../../server/bot-service.mjs#L37-L50)剥离原始 Agent 正文。
 
