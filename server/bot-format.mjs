@@ -302,6 +302,16 @@ export function buildAgentBody(input, modelConfig = DEFAULT_AGENT_MODEL) {
     tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL] };
 }
 
+export function matchesAgentModel(agentModel, targetModel = DEFAULT_AGENT_MODEL) {
+  if (!object(targetModel) || typeof targetModel.id !== 'string' || !targetModel.id
+    || !Number.isSafeInteger(targetModel.context_window) || targetModel.context_window <= 0) return false;
+  // A legacy shorthand (a bare id string) never counts as matching: after migration every
+  // managed Agent carries an explicit {id, context_window}. Read-only extension fields on
+  // the cloud object (for example effective_context_window) are tolerated.
+  return object(agentModel) && agentModel.id === targetModel.id
+    && agentModel.context_window === targetModel.context_window;
+}
+
 export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL) {
   if (!object(catalog) || !Array.isArray(catalog.data)) throw new AppError('CLOUD_ERROR');
   const model = catalog.data.find((entry) => object(entry) && entry.id === modelConfig.id && entry.is_enabled !== false);

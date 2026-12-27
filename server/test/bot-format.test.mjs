@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_AGENT_MODEL } from '../bot-defaults.mjs';
 import { normalizeAgent, parseAvatarDescription, buildAgentBody, validateBotInput,
-  validateDefaultModel, SHAPES, COLORS, ROUTINE_TOOL, SKILL_TOOL } from '../bot-format.mjs';
+  validateDefaultModel, matchesAgentModel, SHAPES, COLORS, ROUTINE_TOOL, SKILL_TOOL } from '../bot-format.mjs';
 
 const operationId = 'b936c5a0-5345-4a55-9d65-775466af1171';
 const draft = { name: ' abc ', system: 'TEST ONLY: name=abc',
@@ -12,13 +12,14 @@ const rejectsInput = (fn) => assert.throws(fn, { code: 'INVALID_INPUT', status: 
 test('creation maps the trimmed name, fixed model and compact avatar without operation metadata', () => {
   assert.deepEqual(validateBotInput(draft), { ...draft, name: 'abc' });
   assert.deepEqual(buildAgentBody(draft), {
-    name: 'qoderbot_abc', model: { id: 'auto', context_window: 1000000 },
+    name: 'qoderbot_abc', model: DEFAULT_AGENT_MODEL,
     system: 'TEST ONLY: name=abc', description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL],
   });
-  assert.deepEqual(DEFAULT_AGENT_MODEL, { id: 'auto', context_window: 1000000 });
+  // Issue #114: the default is the qwen4max id with the 1M tier.
+  assert.deepEqual(DEFAULT_AGENT_MODEL, { id: 'qwen4max', context_window: 1000000 });
   assert.ok(Object.isFrozen(DEFAULT_AGENT_MODEL));
   assert.deepEqual(buildAgentBody({ name: 'abc', system: 'TEST ONLY' }, DEFAULT_AGENT_MODEL), {
-    name: 'qoderbot_abc', system: 'TEST ONLY', model: { id: 'auto', context_window: 1000000 },
+    name: 'qoderbot_abc', system: 'TEST ONLY', model: DEFAULT_AGENT_MODEL,
     description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL],
   });
 });
@@ -74,7 +75,7 @@ test('name and system boundaries count Unicode characters and preserve literal i
 });
 
 test('model validation uses the enabled catalog and the 1M tier without trusting the input ceiling', () => {
-  const model = { id: 'auto', type: 'model', is_enabled: true, max_input_tokens: 200000,
+  const model = { id: DEFAULT_AGENT_MODEL.id, type: 'model', is_enabled: true, max_input_tokens: 200000,
     default_context_window: 200000, available_context_windows: [200000, 400000, 1000000] };
   assert.deepEqual(validateDefaultModel({ data: [model], has_more: false }), DEFAULT_AGENT_MODEL);
   const { is_enabled, ...implicitlyEnabled } = model;
@@ -92,4 +93,23 @@ test('model validation uses the enabled catalog and the 1M tier without trusting
       { code: 'CONTEXT_WINDOW_UNSUPPORTED', retryable: false });
   }
   assert.throws(() => validateDefaultModel({ error: { message: 'secret' } }), { code: 'CLOUD_ERROR' });
+});
+
+test('model matching accepts only the explicit target object and rejects legacy shorthands', () => {
+  const target = { id: 'qwen4max', context_window: 1000000 };
+  assert.equal(matchesAgentModel({ id: 'qwen4max', context_window: 1000000 }, target), true);
+  // Read-only extension fields on the cloud object are tolerated.
+  assert.equal(matchesAgentModel({ id: 'qwen4max', context_window: 1000000, effective_context_window: 250000 }, target), true);
+  assert.equal(matchesAgentModel({ ...target }), true);
+  for (const current of ['qwen4max', 'auto', { id: 'qwen4max' }, { id: 'auto', context_window: 1000000 },
+    { id: 'qwen4max', context_window: 400000 }, { id: 'qwen4max', context_window: '1000000' },
+    null, undefined, [], [{ id: 'qwen4max', context_window: 1000000 }]]) {
+    assert.equal(matchesAgentModel(current, target), false);
+  }
+  // An omitted target means the default (see the last assertion of the previous block).
+  for (const invalid of [null, 'qwen4max', { id: '' }, { id: 'qwen4max' }, { id: 'qwen4max', context_window: 0 },
+    { id: 'qwen4max', context_window: 1.5 }, { id: 'qwen4max', context_window: '1000000' }]) {
+    assert.equal(matchesAgentModel({ id: 'qwen4max', context_window: 1000000 }, invalid), false);
+  }
+  assert.equal(matchesAgentModel(DEFAULT_AGENT_MODEL), true);
 });
