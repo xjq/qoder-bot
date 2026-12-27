@@ -105,16 +105,50 @@ jobs:
           set -euo pipefail
           export PATH="$HOME/.maestro/bin:$PATH"
           APK="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          MAESTRO_DEBUG_DIR="${GITHUB_WORKSPACE}/e2e-output/maestro-debug"
+          MAESTRO_EXIT=0
+
+          collect_maestro_screenshots() {
+            local root src base safe dest
+            for root in "$MAESTRO_DEBUG_DIR" "$HOME/.maestro/tests" "${GITHUB_WORKSPACE}/e2e-output"; do
+              [ -d "$root" ] || continue
+              while IFS= read -r -d '' src; do
+                [ "$(dirname "$src")" = "$E2E_SCREENSHOT_DIR" ] && continue
+                base="$(basename "$src")"
+                safe="$(printf '%s' "$base" | LC_ALL=C tr -c 'A-Za-z0-9._-' '_' | sed 's/__*/_/g; s/^_//')"
+                [ -n "$safe" ] || safe="maestro-screenshot.png"
+                dest="$E2E_SCREENSHOT_DIR/$safe"
+                if [ ! -e "$dest" ]; then
+                  cp "$src" "$dest"
+                fi
+              done < <(find "$root" -maxdepth 4 -type f -name '*.png' -print0 2>/dev/null)
+            done
+          }
+
           adb wait-for-device
           adb logcat -c || true
           adb install -r "$APK"
 
           if [ "${HAS_FLOW:-false}" = "true" ]; then
             echo "Running custom Maestro feature flow..."
+            mkdir -p "$MAESTRO_DEBUG_DIR"
+            MAESTRO_ARGS=(test --no-ansi -e "PAT_TEST=${PAT_TEST:-}")
+            MAESTRO_HELP="$(maestro test --help 2>&1 || true)"
+            if printf '%s' "$MAESTRO_HELP" | grep -q -- '--test-output-dir'; then
+              MAESTRO_ARGS+=(--test-output-dir "$MAESTRO_DEBUG_DIR")
+            fi
+            if printf '%s' "$MAESTRO_HELP" | grep -q -- '--debug-output'; then
+              MAESTRO_ARGS+=(--debug-output "$MAESTRO_DEBUG_DIR")
+            fi
+            set +e
             (
               cd "$E2E_SCREENSHOT_DIR"
-              maestro test --no-ansi -e "PAT_TEST=${PAT_TEST:-}" "${GITHUB_WORKSPACE}/e2e-output/flow.yaml"
+              maestro "${MAESTRO_ARGS[@]}" "${GITHUB_WORKSPACE}/e2e-output/flow.yaml"
             ) 2>&1 | tee e2e-output/logs/maestro.log
+            MAESTRO_EXIT=${PIPESTATUS[0]}
+            set -e
+            collect_maestro_screenshots
+            rm -rf "$MAESTRO_DEBUG_DIR"
           else
             echo "Running baseline Android launch smoke..."
             adb shell monkey -p com.qoderbot.mobile -c android.intent.category.LAUNCHER 1
@@ -122,11 +156,20 @@ jobs:
             adb shell pidof com.qoderbot.mobile >/dev/null
           fi
 
-          adb exec-out screencap -p > "$E2E_SCREENSHOT_DIR/android-final.png"
+          if [ "$MAESTRO_EXIT" -ne 0 ]; then
+            adb exec-out screencap -p > "$E2E_SCREENSHOT_DIR/android-failure.png" || true
+          else
+            adb exec-out screencap -p > "$E2E_SCREENSHOT_DIR/android-final.png" || true
+          fi
           adb logcat -d > e2e-output/logs/logcat.txt || true
+          ls -la "$E2E_SCREENSHOT_DIR" || true
+
           if grep -E "FATAL EXCEPTION|AndroidRuntime:.*com\.qoderbot\.mobile" e2e-output/logs/logcat.txt; then
             echo "::error::Fatal Android crash detected in logcat"
             exit 1
+          fi
+          if [ "$MAESTRO_EXIT" -ne 0 ]; then
+            exit "$MAESTRO_EXIT"
           fi
           EOF
           chmod +x e2e-output/run-android.sh
@@ -297,13 +340,38 @@ jobs:
 
           if [ -n "$MAESTRO_FLOW_B64" ]; then
             printf '%s' "$MAESTRO_FLOW_B64" | base64 -d > e2e-output/flow.yaml
+            E2E_SCREENSHOT_DIR="${GITHUB_WORKSPACE}/e2e-output/screenshots"
+            MAESTRO_DEBUG_DIR="${GITHUB_WORKSPACE}/e2e-output/maestro-debug"
+            mkdir -p "$MAESTRO_DEBUG_DIR"
+            MAESTRO_ARGS=(test --no-ansi --udid "$DEVICE" -e "PAT_TEST=${PAT_TEST:-}")
+            MAESTRO_HELP="$(maestro test --help 2>&1 || true)"
+            if printf '%s' "$MAESTRO_HELP" | grep -q -- '--test-output-dir'; then
+              MAESTRO_ARGS+=(--test-output-dir "$MAESTRO_DEBUG_DIR")
+            fi
+            if printf '%s' "$MAESTRO_HELP" | grep -q -- '--debug-output'; then
+              MAESTRO_ARGS+=(--debug-output "$MAESTRO_DEBUG_DIR")
+            fi
             set +e
             (
-              cd e2e-output/screenshots
-              maestro test --no-ansi --udid "$DEVICE" -e "PAT_TEST=${PAT_TEST:-}" "${GITHUB_WORKSPACE}/e2e-output/flow.yaml"
+              cd "$E2E_SCREENSHOT_DIR"
+              maestro "${MAESTRO_ARGS[@]}" "${GITHUB_WORKSPACE}/e2e-output/flow.yaml"
             ) 2>&1 | tee e2e-output/logs/maestro.log
             MAESTRO_EXIT=${PIPESTATUS[0]}
             set -e
+            for root in "$MAESTRO_DEBUG_DIR" "$HOME/.maestro/tests" "${GITHUB_WORKSPACE}/e2e-output"; do
+              [ -d "$root" ] || continue
+              while IFS= read -r -d '' src; do
+                [ "$(dirname "$src")" = "$E2E_SCREENSHOT_DIR" ] && continue
+                base="$(basename "$src")"
+                safe="$(printf '%s' "$base" | LC_ALL=C tr -c 'A-Za-z0-9._-' '_' | sed 's/__*/_/g; s/^_//')"
+                [ -n "$safe" ] || safe="maestro-screenshot.png"
+                dest="$E2E_SCREENSHOT_DIR/$safe"
+                if [ ! -e "$dest" ]; then
+                  cp "$src" "$dest"
+                fi
+              done < <(find "$root" -maxdepth 4 -type f -name '*.png' -print0 2>/dev/null)
+            done
+            rm -rf "$MAESTRO_DEBUG_DIR"
             if [ "$MAESTRO_EXIT" -ne 0 ]; then
               if grep -q "IOSDriverTimeoutException" e2e-output/logs/maestro.log; then
                 echo "::warning::Maestro XCTest driver startup timed out on runner; baseline cold-start screenshot was captured."
