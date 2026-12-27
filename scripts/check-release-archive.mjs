@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isArchiveBranch, parsePrSubject } from './check-release-pr-count.mjs';
 
 const PLAN_ID_RE = /\b([ACDU]\d{3})\b/;
 const MERGED_STATUS_RE = /(已合入|部分合入|已实施合入|实施已合入|里程碑[^\n]{0,12}已[^\n]{0,6}合入)/;
@@ -79,6 +80,22 @@ function fetchClosedIssuesViaGh(rootDir, repo) {
   return JSON.parse(out);
 }
 
+/**
+ * 从主干第一父链的提交标题中收集非归档 PR 的编号。
+ * 合并提交带分支名，可直接排除归档 PR；单提交合入的 PR 不带分支名，
+ * 一律先收集，归档判断留到通过 gh 读到 headRefName 之后。
+ */
+export function collectMergedPrNumbers(subjects) {
+  const prNumbers = [];
+  for (const line of subjects || []) {
+    const parsed = parsePrSubject(line);
+    if (!parsed || !Number.isInteger(parsed.number)) continue;
+    if (parsed.headRef && isArchiveBranch(parsed.headRef)) continue;
+    if (!prNumbers.includes(parsed.number)) prNumbers.push(parsed.number);
+  }
+  return prNumbers;
+}
+
 function fetchMergedPrsSincePrevTagViaGh(rootDir, repo) {
   let prevTag = '';
   try {
@@ -111,7 +128,8 @@ function fetchMergedPrsSincePrevTagViaGh(rootDir, repo) {
 
   let logOut = '';
   try {
-    logOut = execFileSync('git', ['log', `${prevTag}..HEAD`, '--merges', '--format=%s'], {
+    // 只取主干第一父链：同时覆盖合并提交的 PR 与单提交合入（标题以 "(#N)" 结尾）的 PR。
+    logOut = execFileSync('git', ['log', `${prevTag}..HEAD`, '--first-parent', '--format=%s'], {
       cwd: rootDir,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -121,15 +139,7 @@ function fetchMergedPrsSincePrevTagViaGh(rootDir, repo) {
   }
   if (!logOut) return [];
 
-  const prNumbers = [];
-  for (const line of logOut.split(/\r?\n/)) {
-    const m = line.match(/^Merge pull request #(\d+) from [^/]+\/(\S+)/);
-    if (!m) continue;
-    const prNumber = Number(m[1]);
-    const headRef = m[2];
-    if (headRef.startsWith('docs/archive-') || headRef.startsWith('chore/archive-')) continue;
-    if (!prNumbers.includes(prNumber)) prNumbers.push(prNumber);
-  }
+  const prNumbers = collectMergedPrNumbers(logOut.split(/\r?\n/));
   if (prNumbers.length === 0) return [];
 
   const mergedPrs = [];
