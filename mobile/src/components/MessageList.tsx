@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Id, Message } from '../types';
 import { Mark } from '../ui/marks';
+import { formatBytes } from '../business/attachment-picker';
+import { ImageIcon } from '../ui/icons';
 import { layout, radius, type, useTheme } from '../ui/tokens';
 import { Markdown } from './Markdown';
 
@@ -75,14 +77,34 @@ export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: Mes
       ) : null}
       {/* v0.2.0：助手回复无底通透直接排在画布上；用户消息为淡鼠尾草绿/暖炭灰气泡。 */}
       <View testID={`bubble-${item.id}`} style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant, { backgroundColor: item.role === 'user' ? p.user : p.bubble }]}>
+        {/* Image metadata only: the inline image bytes are stripped by the core and never rendered here. */}
+        {item.role === 'user' && item.images && item.images.length > 0 ? (
+          <View testID={`msg-images-${item.id}`} style={[styles.images, item.text.length > 0 ? { marginBottom: 6 } : null]}>
+            {item.images.map((image, index) => (
+              <View key={index} testID={`msg-image-${item.id}-${index}`} style={[styles.image, { borderColor: p.line2, backgroundColor: p.card }]}>
+                <ImageIcon size={16} color={p.ink2} />
+                <Text style={[type.caption, { color: p.ink2 }]}>{imageMeta(image)}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
         {item.role === 'assistant' ? <Markdown text={item.text} />
-          : <Text selectable style={[type.bubble, { color: p.userInk }]}>{item.text}</Text>}
+          : item.text.length > 0 || !item.images?.length
+            ? <Text selectable style={[type.bubble, { color: p.userInk }]}>{item.text}</Text> : null}
         {item.streaming ? <Text style={[type.caption, { color: item.role === 'user' ? p.userInk : p.ink2 }]}>生成中</Text> : null}
       </View>
     </View>} />;
 }
+function imageMeta(image: NonNullable<Message['images']>[number]): string {
+  const parts = ['图片'];
+  if (image.mediaType) parts.push(image.mediaType.replace(/^image\//, '').toUpperCase());
+  if (typeof image.sizeBytes === 'number' && Number.isFinite(image.sizeBytes)) parts.push(formatBytes(image.sizeBytes));
+  return parts.join(' · ');
+}
 const styles = StyleSheet.create({
   item: { marginVertical: 2 },
+  images: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  image: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 },
   speaker: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 2, maxWidth: '100%' },
   bubble: { borderRadius: radius.bubble, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '88%' },
   user: { alignSelf: 'flex-end' },
