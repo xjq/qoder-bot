@@ -15,10 +15,10 @@
 | 主动断开连接 | 删除当前凭据、清视图、保留缓存与云资源 | [2026-11-29-disconnect.md](./features/2026-11-29-disconnect.md) |
 | 缓存与云端同步 | 每 PAT 隔离、完整分页、云优先与 stale 只读 | [2026-11-29-cache-sync.md](./features/2026-11-29-cache-sync.md) |
 | Bot 列表与切换 | 仅显示 `qoderbot_` 前缀未归档 Agent（#3/PR #4）、分页刷新与切换隔离 | [2026-11-29-bot-list.md](./features/2026-11-29-bot-list.md) |
-| Bot 创建 | 名字创建、操作 ID、防重复及结果核对 | [2026-11-29-bot-creation.md](./features/2026-11-29-bot-creation.md) |
+| Bot 创建 | 名字创建、操作 ID、防重复及结果核对；Web 新建弹窗可选模型（#120，契约 v20） | [2026-11-29-bot-creation.md](./features/2026-11-29-bot-creation.md) |
 | Bot 分组 | 描述共享、菜单/拖动移动、无空组及版本冲突核对 | [2026-11-29-bot-groups.md](./features/2026-11-29-bot-groups.md) |
 | 固定提示词 | 既定正文、字面插名及隐藏编辑入口 | [2026-11-29-system-prompt.md](./features/2026-11-29-system-prompt.md) |
-| 默认模型与上下文 | 后端固定目标 Qwen4-Max/1M（#114，原 auto），每次按当前 PAT 目录的 id 或 display_name 解析真实 id 并校验档位，禁止降级；既有 Bot 经独立迁移工具改模（真实云目录、创建、部分更新契约与只读计划已核实，执行迁移待授权） | [2026-11-29-default-model.md](./features/2026-11-29-default-model.md) |
+| 默认模型与上下文 | 后端固定目标 Qwen4-Max/1M（#114，原 auto），每次按当前 PAT 目录的 id 或 display_name 解析真实 id 并校验档位，禁止降级；既有 Bot 经独立迁移工具改模（真实云目录、创建、部分更新契约与只读计划已核实，执行迁移待授权）；新建普通 Bot 可从当前 PAT 目录的启用模型中选择（#120，`GET /api/models` 白名单投影与可选 `modelId`，档位取 1M 或该模型最大档位，不降级；桌面与移动端界面未开放） | [2026-11-29-default-model.md](./features/2026-11-29-default-model.md) |
 | 头像选择与恢复 | 形状/颜色白名单、description 存储与受控渲染 | [2026-11-29-avatar.md](./features/2026-11-29-avatar.md) |
 | 会话复用与开始 | 最老可用复用（C019/#29）、显式创建与旧环境保留 | [2026-11-29-session-lifecycle.md](./features/2026-11-29-session-lifecycle.md) |
 | 消息历史与分页 | 云权威历史、完整事件 ID、顺序与缓存恢复；Bot 级合并时间线（C019/#29） | [2026-11-29-message-history.md](./features/2026-11-29-message-history.md) |

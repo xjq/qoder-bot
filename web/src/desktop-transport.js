@@ -35,6 +35,9 @@ function operationFor(url, method, body) {
     if (method === 'DELETE') return ['disconnect', body ?? {}];
   }
   if (parts[0] === 'environment' && parts[1] === 'default' && parts.length === 2 && method === 'POST') return ['ensureEnvironment', body ?? {}];
+  // Issue #120: model catalog for the creation dialog. A desktop shell without the listModels
+  // bridge is rejected below, and the dialog then keeps its model menu hidden.
+  if (parts[0] === 'models' && parts.length === 1 && method === 'GET' && !url.searchParams.has('page')) return ['listModels', {}];
   if (parts[0] === 'desktop' && parts[1] === 'update') {
     if (parts.length === 2 && method === 'GET') return ['getUpdateState', {}];
     if (parts.length === 3 && parts[2] === 'check' && method === 'POST') return ['checkForUpdates', body ?? {}];

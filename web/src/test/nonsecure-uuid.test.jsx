@@ -21,14 +21,17 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('非安全上下文下的浏览器侧 UUID 调用点', () => {
   it('新建 Bot 弹窗可挂载并提交合法 operationId，不再整页崩溃', async () => {
-    apiRequest.mockResolvedValue({ bot: { id: 'bot-1', name: '测试' }, cacheWarning: null });
+    // The catalog read is answered separately; only the creation POST is inspected here.
+    apiRequest.mockImplementation(path => Promise.resolve(path === '/api/models'
+      ? { items: [{ id: 'model-qwen', displayName: 'Qwen4-Max', contextWindow: 1000000 }], defaultModelId: 'model-qwen' }
+      : { bot: { id: 'bot-1', name: '测试' }, cacheWarning: null }));
     const created = vi.fn();
     render(<CreateBotDialog revision="r" onCreated={created} onClose={vi.fn()} template="TEST ONLY {{name}}" />);
     expect(screen.getByRole('dialog', { name: '新建 Bot' })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Bot名字'), '测试助手');
     await userEvent.click(screen.getByRole('button', { name: '创建', exact: true }));
     expect(apiRequest).toHaveBeenCalledWith('/api/bots', expect.objectContaining({ method: 'POST' }));
-    const body = apiRequest.mock.calls[0][1].body;
+    const body = apiRequest.mock.calls.find(call => call[0] === '/api/bots')[1].body;
     expect(body.operationId).toMatch(UUID_V4);
     expect(created).toHaveBeenCalled();
   });

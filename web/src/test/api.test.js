@@ -491,3 +491,75 @@ describe('independent v5 mock over real HTTP', () => {
     expect((await invalid.json()).error.code).toBe('INVALID_INPUT');
   });
 });
+
+// Issue #120/v20: the dev:mock catalog and the optional creation modelId follow the BFF contract.
+describe('v20 mock model catalog and creation modelId', () => {
+  beforeEach(async () => {
+    const modulePath = '../mocks/handlers.js';
+    mocks = await import(/* @vite-ignore */ modulePath);
+    mocks.resetMockState();
+    boundary.use(...mocks.handlers);
+  });
+
+  const newBot = (extra = {}) => ({ name: '模型助手', system: 'TEST ONLY', avatar: { shape: 'star', color: 'blue' }, operationId: crypto.randomUUID(), ...extra });
+
+  it('lists the selectable catalog as a whitelisted projection with the default model marked', async () => {
+    const { revision } = await connect();
+    const catalog = await business('/api/models', revision);
+    expect(catalog.items).toEqual([
+      { id: 'mode_a_qwen4max', displayName: 'Qwen4-Max', contextWindow: 1000000 },
+      { id: 'mode_a_ultra', displayName: '旗舰（Ultra）', contextWindow: 1000000 },
+      { id: 'mode_a_glm54', displayName: 'GLM-5.4', contextWindow: 1000000 },
+      // No 1M tier: the largest offered tier is used, not max_input_tokens.
+      { id: 'mode_a_deepseek', displayName: 'DeepSeek-V4-Pro', contextWindow: 204000 },
+    ]);
+    expect(catalog.defaultModelId).toBe('mode_a_qwen4max');
+    // Disabled and tier-less entries are dropped; no other cloud field passes through.
+    expect(Object.keys(catalog).sort()).toEqual(['defaultModelId', 'items']);
+    for (const key of ['efforts', 'is_vl', 'is_enabled', 'max_input_tokens', 'default_context_window', 'available_context_windows', 'tierless', 'disabled']) {
+      expect(JSON.stringify(catalog)).not.toContain(key);
+    }
+  });
+
+  it('is business-protected, rejects query parameters and reports an empty or failing catalog', async () => {
+    await expect(business('/api/models', undefined)).rejects.toMatchObject({ code: 'PAT_REQUIRED', status: 401 });
+    const { revision } = await connect();
+    await expect(business('/api/models', `${revision}-stale`)).rejects.toMatchObject({ code: 'CONFIG_CHANGED', status: 409 });
+    await expect(business('/api/models?page=', revision)).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+    mocks.setScenario('models-empty');
+    expect(await business('/api/models', revision)).toEqual({ items: [], defaultModelId: null });
+    mocks.setScenario('models-unavailable');
+    await expect(business('/api/models', revision)).rejects.toMatchObject({ code: 'CLOUD_ERROR', status: 502, retryable: true });
+    mocks.setScenario('pat-invalid');
+    await expect(business('/api/models', revision)).rejects.toMatchObject({ code: 'PAT_INVALID', status: 401 });
+  });
+
+  it('creates a Bot with a selectable modelId and never substitutes another model', async () => {
+    const { revision } = await connect();
+    const chosen = newBot({ modelId: 'mode_a_deepseek' });
+    const created = await business('/api/bots', revision, { method: 'POST', body: chosen });
+    expect(created.bot).toMatchObject({ name: '模型助手', kind: 'chat' });
+    expect(created.bot).not.toHaveProperty('model');
+    // A retry of the same draft replays the same Bot; a changed model is a different draft.
+    expect((await business('/api/bots', revision, { method: 'POST', body: chosen })).bot.id).toBe(created.bot.id);
+    await expect(business('/api/bots', revision, { method: 'POST', body: { ...chosen, modelId: 'mode_a_glm54' } }))
+      .rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+    for (const modelId of ['mode_a_missing', 'qwen4max', 'Qwen4-Max', 'mode_a_disabled', 'mode_a_tierless']) {
+      await expect(business('/api/bots', revision, { method: 'POST', body: newBot({ modelId }) }))
+        .rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE', status: 409, retryable: false });
+    }
+  });
+
+  it('rejects a malformed modelId and raw upstream model overrides before creating', async () => {
+    const { revision } = await connect();
+    for (const extra of [{ modelId: '' }, { modelId: ' mode_a_glm54' }, { modelId: 'mode_a_glm54\n' }, { modelId: 7 },
+      { model: { id: 'mode_a_glm54', context_window: 1000000 } }, { context_window: 1000000 }, { modelId: 'mode_a_glm54', tools: [] }]) {
+      await expect(business('/api/bots', revision, { method: 'POST', body: newBot(extra) }))
+        .rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+    }
+    expect((await business('/api/bots', revision)).items.some(bot => bot.name === '模型助手')).toBe(false);
+    // Omitting modelId keeps the fixed default model.
+    const { apiRequest } = await loadApi();
+    expect((await apiRequest('/api/bots', { method: 'POST', revision, body: newBot() })).bot.name).toBe('模型助手');
+  });
+});

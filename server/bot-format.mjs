@@ -45,7 +45,7 @@ export const SKILL_TOOL = Object.freeze({
     additionalProperties: false,
   },
 });
-const INPUT_FIELDS = new Set(['name', 'system', 'avatar', 'operationId']);
+const INPUT_FIELDS = new Set(['name', 'system', 'avatar', 'operationId', 'modelId']);
 const defaultAvatar = () => ({ shape: 'star', color: 'blue' });
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const validAvatar = (value) => object(value) && SHAPES.includes(value.shape) && COLORS.includes(value.color);
@@ -284,7 +284,18 @@ function normalizeInput(input, requireOperationId) {
     && (typeof input.operationId !== 'string' || !UUID.test(input.operationId))) throw new AppError('INVALID_INPUT');
   const result = { name, system: input.system, avatar: { shape: avatar.shape, color: avatar.color } };
   if (input.operationId !== undefined) result.operationId = input.operationId;
+  // Issue #120: an optional opaque catalog id. It is only ever resolved against the live
+  // catalog server-side; raw upstream model/context_window overrides stay rejected.
+  if (input.modelId !== undefined) result.modelId = validateModelId(input.modelId);
   return result;
+}
+
+// A catalog id is passed through exactly as listed: an opaque string of 1..256 well-formed
+// characters without control characters or leading/trailing whitespace.
+export function validateModelId(value) {
+  if (typeof value !== 'string' || !value || value.length > 256 || !value.isWellFormed()
+    || /\p{Cc}/u.test(value) || value.trim() !== value) throw new AppError('INVALID_INPUT');
+  return value;
 }
 
 export function validateBotInput(input) {
@@ -338,4 +349,55 @@ export function validateDefaultModel(catalog, modelConfig = DEFAULT_AGENT_MODEL)
   if (!Array.isArray(model.available_context_windows)
     || !model.available_context_windows.includes(context)) throw new AppError('CONTEXT_WINDOW_UNSUPPORTED');
   return { id: model.id, context_window: context };
+}
+
+// The tier sent upstream for a user-selected model: the 1M tier when the entry offers it (the
+// same tier as the default model), otherwise the largest tier it offers. `max_input_tokens` is
+// never consulted. Entries without a positive safe-integer tier are not selectable.
+function selectModelContextWindow(entry) {
+  const windows = Array.isArray(entry.available_context_windows)
+    ? entry.available_context_windows.filter(window => Number.isSafeInteger(window) && window > 0) : [];
+  if (!windows.length) return null;
+  return windows.includes(DEFAULT_AGENT_MODEL.context_window) ? DEFAULT_AGENT_MODEL.context_window : Math.max(...windows);
+}
+
+// Issue #120: whitelist projection of the current PAT's model catalog for the creation dialog.
+// Keeps upstream order and the first usable enabled entry per id; drops disabled, malformed and
+// tier-less entries and every other upstream field. `defaultModelId` is the resolved id of the
+// default model when it is itself selectable, otherwise null (other models stay selectable).
+export function projectModelCatalog(catalog) {
+  if (!object(catalog) || !Array.isArray(catalog.data)) throw new AppError('CLOUD_ERROR');
+  const items = [], seen = new Set();
+  for (const entry of catalog.data) {
+    if (!object(entry) || typeof entry.id !== 'string' || !entry.id || entry.is_enabled === false || seen.has(entry.id)) continue;
+    const contextWindow = selectModelContextWindow(entry);
+    if (contextWindow === null) continue;
+    seen.add(entry.id);
+    items.push({ id: entry.id,
+      displayName: typeof entry.display_name === 'string' && entry.display_name.trim() ? entry.display_name.trim() : entry.id,
+      contextWindow });
+  }
+  let defaultModelId = null;
+  try {
+    const resolved = validateDefaultModel(catalog);
+    if (items.some(item => item.id === resolved.id)) defaultModelId = resolved.id;
+  } catch (error) {
+    if (error.code !== 'MODEL_UNAVAILABLE' && error.code !== 'CONTEXT_WINDOW_UNSUPPORTED') throw error;
+  }
+  return { items, defaultModelId };
+}
+
+// Model for a new chat Bot. Without `modelId` the default model semantics are unchanged. With
+// `modelId` the id must match one enabled, tier-capable catalog entry exactly: no fuzzy
+// matching and never a silent fallback to the default model or another tier.
+export function resolveBotModel(catalog, modelId) {
+  if (modelId === undefined) return validateDefaultModel(catalog);
+  if (!object(catalog) || !Array.isArray(catalog.data)) throw new AppError('CLOUD_ERROR');
+  const matches = catalog.data.filter(entry => object(entry) && entry.id === modelId && entry.is_enabled !== false);
+  if (!matches.length) throw new AppError('MODEL_UNAVAILABLE');
+  for (const entry of matches) {
+    const context_window = selectModelContextWindow(entry);
+    if (context_window !== null) return { id: entry.id, context_window };
+  }
+  throw new AppError('CONTEXT_WINDOW_UNSUPPORTED');
 }

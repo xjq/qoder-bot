@@ -20,7 +20,7 @@
 | [cache-store.mjs](../server/cache-store.mjs) | `openPatCache`、元数据事务、归档标记、消息 upsert、查询页及 generation 失效；不接受 HTTP 输入指定文件路径。桌面只打包该缓存适配，不含 HTTP BFF。 |
 | [sync-service.mjs](../server/sync-service.mjs) | 完整分页、Bot/Session/Message 归一化、操作代次及缓存 generation 检查；不全账号预下载历史。 |
 | [qca-client.mjs](../server/qca-client.mjs) | Managed 上游访问、认证、分页、超时及安全错误映射；生产固定基址，测试注入，不从 HTTP 输入读取任意 URL。 |
-| [bot-defaults.mjs](../server/bot-defaults.mjs)、[bot-format.mjs](../server/bot-format.mjs) | 默认模型、输入校验、名字与白名单头像映射、模型目录校验。 |
+| [bot-defaults.mjs](../server/bot-defaults.mjs)、[bot-format.mjs](../server/bot-format.mjs) | 默认模型、输入校验（含可选 `modelId`）、名字与白名单头像映射、模型目录校验与白名单投影、创建时所选模型解析。 |
 | [bot-service.mjs](../server/bot-service.mjs) | Bot 创建/列表/状态/归档、按 PAT 缓存标识与 botId 的共享操作守卫、Session 预占及本地流登记；群聊创建与成员增删/只读核对（C022）复用同一守卫范式。 |
 | [environment-service.mjs](../server/environment-service.mjs) | `ensureDefaultEnvironment` 分页查找并准备默认云环境，同 PAT 并发合并。 |
 | [session-service.mjs](../server/session-service.mjs) | `findSession`、`startSession`、`getHistory`、`getTimeline`、`getSessionState`、`sendMessage`、`cancelSession`；上下文作为参数传递，旧会话不迁移环境。 |
@@ -85,6 +85,7 @@ assert.equal(defaultEnvironment.name, 'qoder-bot-env');
 
 - `bot-format.mjs` 的 `validateBotInput`、`buildAgentBody` 和 `normalizeAgent` 分离输入校验、云正文构造与公开对象投影；名字/头像映射共用该模块，非法创建输入与非法既有描述走不同处理路径。列表只归一化，不更新云 description。
 - `bot-defaults.mjs` 保存 `DEFAULT_AGENT_MODEL`（Issue #114 起为 `{id:'qwen4max', name:'Qwen4-Max', context_window:1000000}`，原为 `auto`）。真实账号目录的 id 是不透明的 `mode-<hash>`，因此 `validateDefaultModel` 每次按当前 PAT 目录解析：已启用条目的 `id` 或 `display_name` 与目标一致（忽略大小写与分隔符）即匹配，命中多个不同 id 报 `MODEL_UNAVAILABLE`；再以 `available_context_windows` 校验档位，不将 `max_input_tokens` 当档位字段，不回退到其它模型。返回值为目录中的真实 id 与档位。`matchesAgentModel` 判断既有 Agent 的 `model` 是否已是目标配置，字符串简写不算匹配。调用链不依赖 Web 模块或 CLI。
+- 创建时的模型选择（Issue #120，契约 v20）：`projectModelCatalog(catalog)` 把当前 PAT 目录投影为 `{items:[{id,displayName,contextWindow}],defaultModelId}`，保持上游顺序、按 id 去重保留首个可用条目，过滤已禁用、缺少 id 或 `available_context_windows` 中无正安全整数的条目，不返回其它上游字段；档位在条目提供 1000000 时取 1000000，否则取其中的最大值，不参考 `max_input_tokens`。`defaultModelId` 复用 `validateDefaultModel`，默认模型缺失、被禁用或档位不符时为 null 而不报错。`resolveBotModel(catalog, modelId)` 在 `modelId` 省略时直接返回 `validateDefaultModel`（缺省语义不变），否则按 `entry.id === modelId` 且已启用精确匹配并取上述档位，未命中报 `MODEL_UNAVAILABLE`、无合法档位报 `CONTEXT_WINDOW_UNSUPPORTED`，不做模糊匹配、不回退。`validateBotInput` 接受可选 `modelId`（1–256 个良构字符、无控制字符与首尾空白），原始 `model`/`context_window` 等上游字段仍被拒绝。`bot-service.mjs` 的 `listModels` 只读直通并投影目录（不写 SQLite、无 stale 回退、无 `cache` 字段），`createBot` 用实时目录解析模型；`createGroupBot` 保持只走 `validateDefaultModel`。
 - 生产提示词入口为 [web/src/bot-prompt.js](../web/src/bot-prompt.js)。核心只校验提交的 system，不二次拼模板；下方断言使用显式合成 system，不是生产模板。
 
 ### 3.3 创建幂等与缓存
@@ -301,6 +302,7 @@ assert.equal(cancelCalls.length, 0);
 | B6 归档 | [delete-bot.test.mjs](../server/test/delete-bot.test.mjs)：完整活动分页与重复检查、共享守卫/预占、fresh client 核对、内存与磁盘归档标记、目标流关闭、缓存故障与晚到页；消息保留及 Session 归档/cancel 计数为 0。 |
 | B7 集成与隔离 | [integration.test.mjs](../server/test/integration.test.mjs)、[revision-isolation.test.mjs](../server/test/revision-isolation.test.mjs)、[inflight-reconfiguration.test.mjs](../server/test/inflight-reconfiguration.test.mjs)、[headers.test.mjs](../server/test/headers.test.mjs)：模拟 HTTP 闭环、跨 PAT/Session 上下文、迟到配置回调、缓存警告与脱敏响应头；镜像/卷不由这些测试证明。 |
 | 既有 Bot 改模（Issue #114） | [bot-model-migration.test.mjs](../server/test/bot-model-migration.test.mjs)、[bot-format.test.mjs](../server/test/bot-format.test.mjs)、[bots.test.mjs](../server/test/bots.test.mjs)、[group-bots.test.mjs](../server/test/group-bots.test.mjs)、[qca-client.test.mjs](../server/test/qca-client.test.mjs)、[transport-errors.test.mjs](../server/test/transport-errors.test.mjs)：默认目标按目录 id 或 display_name 解析（含真实目录复刻）、创建路径发送字面量目录 id、仅模型部分更新与字段保留核对、幂等跳过、冲突不重试、未知结果单次只读核对、跨页批量迁移与错误隔离。 |
+| 新建 Bot 的模型选择（Issue #120） | [models.test.mjs](../server/test/models.test.mjs)、[security.test.mjs](../server/test/security.test.mjs)：目录投影白名单/顺序/去重/过滤、默认模型缺失时 `defaultModelId` 为 null、所选模型的 1M 或最大档位、未知/禁用/无档位的 409 与零 Agent 写入、`modelId` 形状校验与原始上游字段拒绝、`GET /api/models` 的 PAT/revision 保护与查询参数拒绝、目录故障无 stale 回退、群聊创建不接受 `modelId`。 |
 | 共享核心边界 | [core-boundary.test.mjs](../server/test/core-boundary.test.mjs)：显式纯文件清单守护纯核心不依赖 Node/Express/Buffer；新增 `server` 根级纯模块须同步清单。 |
 
 验收证据须注明实际日期、命令、环境与结果；本文保留的 2026-11-28 模型字段核查（§3.3）仅为历史，未提供本次的真实云、Docker 或平台通过证据。未运行项目按[开发指引](../AGENTS.md#开发规范)明确标为未验证。

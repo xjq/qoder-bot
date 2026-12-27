@@ -186,6 +186,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
   };
   const operations = {
     listBots: (ctx, input) => { validateObject(input, ['page']); return botService.listBots(ctx, validatePage(input.page)); },
+    listModels: ctx => botService.listModels(ctx),
     createBot: async (ctx, input) => {
       const { bot } = await botService.createBot(ctx, input);
       let initialization;
@@ -240,7 +241,7 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     checkBotVaults: (ctx, { botId, ...body }) => botService.checkBotVaults(ctx, botId, body),
   };
   const fields = {
-    listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId'],
+    listBots: ['page'], createBot: ['name', 'system', 'avatar', 'operationId', 'modelId'], listModels: [],
     getBot: ['botId'], renameBot: ['botId', 'name'], checkBotName: ['botId', 'name'],
     createGroupBot: ['name', 'avatar', 'operationId', 'members'],
     getGroupMembers: ['botId'], updateGroupMembers: ['botId', 'members'], checkGroupMembers: ['botId', 'members'],

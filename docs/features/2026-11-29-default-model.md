@@ -1,6 +1,6 @@
 # 2026-11-29 Bot 默认模型与上下文档位
 
-日期：2026-11-29（初版）。2026-12-27 按 Issue #114 更新：默认模型由 `auto` 切换为目录中的 `Qwen4-Max`。本文记录功能需求与验收要求；真实云核实与线上迁移状态见文末「验证状态」，不代表已全部验证。
+日期：2026-11-29（初版）。2026-12-27 按 Issue #114 更新：默认模型由 `auto` 切换为目录中的 `Qwen4-Max`；同日按 Issue #120（契约 v20）增加新建普通 Bot 时的模型选择。本文记录功能需求与验收要求；真实云核实与线上迁移状态见文末「验证状态」，不代表已全部验证。
 
 ## 目标
 
@@ -8,11 +8,19 @@
 
 ## 行为与边界
 
-- 默认目标仅在后端固定为 `{id:'qwen4max',name:'Qwen4-Max',context_window:1000000}`，发往上游的是目录解析出的真实 id（见「默认模型的解析方式」）。1M 是 1000000 tokens，不是 1048576；UI 不展示、选择或提交模型/上下文，也不调用模型目录。`normalizeAgent` 投影不含 `model` 字段，HTTP/SSE 契约不因模型切换变化。
+- 默认目标仅在后端固定为 `{id:'qwen4max',name:'Qwen4-Max',context_window:1000000}`，发往上游的是目录解析出的真实 id（见「默认模型的解析方式」）。1M 是 1000000 tokens，不是 1048576；省略 `modelId` 时即使用该默认模型。Issue #120 起 Web 新建弹窗经 `GET /api/models` 读取目录白名单投影并可提交可选 `modelId` 选择其它启用模型（见「创建时的模型选择」）；上下文窗口始终不展示、不提交。`normalizeAgent` 投影不含 `model` 字段。
 - 创建前由后端查询当前 PAT 的模型目录。目录不分页、不带查询参数；按 id 或 `display_name` 找到 `Qwen4-Max` 且处于启用状态，并以 `available_context_windows` 是否包含 1000000 判断档位支持。
 - `max_input_tokens` 不是可提交上下文档位依据；即使其小于 1000000，只要可选档位包含 1000000，也不能据此误拒绝。CLI 或其它 Qoder 产品的模型能力不能证明 Managed 账号支持。
-- 目录中找不到启用的 `Qwen4-Max`（缺失、禁用或匹配到多个不同条目）报 `MODEL_UNAVAILABLE`，目录不支持 1000000 报 `CONTEXT_WINDOW_UNSUPPORTED`；不静默换模型（包括不回退到 `auto`）、不降低上下文、不新增 UI 选择器。模型目录故障与 PAT 401 分开处理，不把模型不可用误报为凭据失效；未确认目录能力不创建 Agent。
+- 目录中找不到启用的 `Qwen4-Max`（缺失、禁用或匹配到多个不同条目）报 `MODEL_UNAVAILABLE`，目录不支持 1000000 报 `CONTEXT_WINDOW_UNSUPPORTED`；不静默换模型（包括不回退到 `auto`）、不降低上下文。模型目录故障与 PAT 401 分开处理，不把模型不可用误报为凭据失效；未确认目录能力不创建 Agent。
 - 合成目录与注明日期的历史核查仅证明相应适配或历史情况，不证明当前账号可用，不扩展为面向用户的模型管理功能。
+
+## 创建时的模型选择（Issue #120，2026-12-27）
+
+- 仅新建普通 Bot 可选模型；群聊 Bot 创建继续使用默认模型解析（群聊委派未在默认模型之外取证），已有 Bot 的改模仍只经迁移工具。
+- `GET /api/models` 返回当前 PAT 目录的白名单投影 `{items:[{id,displayName,contextWindow}],defaultModelId}`：保持上游顺序、按 id 去重，过滤已禁用、缺少 id 或无合法档位的条目，不返回其余上游字段，不落缓存、不做 stale 回退。
+- 所选模型的档位由后端确定性选取：条目支持 1000000 时取 1000000（与默认模型一致），否则取其 `available_context_windows` 中的最大正安全整数（如仅提供 200000/204000 的条目取 204000）；不参考 `max_input_tokens`，不向客户端开放档位选择。
+- `modelId` 按原值精确匹配启用条目，不做模糊匹配，未命中报 `MODEL_UNAVAILABLE`、无合法档位报 `CONTEXT_WINDOW_UNSUPPORTED`，均不回退到默认模型或其它模型。默认模型不在可选列表中时 `defaultModelId` 为 null，其余模型照常可选。
+- 实现定位：[目录投影与所选模型解析](../../server/bot-format.mjs)（`projectModelCatalog`、`resolveBotModel`、`validateModelId`）、[Bot 服务](../../server/bot-service.mjs)（`listModels`、`createBot`）、[models 路由](../../server/routes/models.mjs)、[创建弹窗](../../web/src/components/CreateBotDialog.jsx)。回归入口：[models.test.mjs](../../server/test/models.test.mjs)、[create-bot-models.test.jsx](../../web/src/test/create-bot-models.test.jsx)。
 
 ## 已有 Bot 更新（Issue #114，2026-12-27）
 
@@ -30,7 +38,8 @@
 ## 验收要求
 
 - 用合成目录、模拟上游及专用临时目录覆盖 `Qwen4-Max` 条目存在/缺失/禁用、支持/缺失 1000000、仅有 1048576、`max_input_tokens` 较低但档位支持，以及目录临时故障；证明正确错误、不降级、失败时 Agent 创建为零。
-- 检查云创建模型准确为目录中 `Qwen4-Max` 条目的 id/1000000（普通 Bot 与群聊 Bot），断言使用字面量而非被测常量；UI 无模型与上下文入口、不提交覆盖字段、不查询模型目录。
+- 检查云创建模型准确为目录中 `Qwen4-Max` 条目的 id/1000000（普通 Bot 与群聊 Bot），断言使用字面量而非被测常量；省略 `modelId` 时 Web 默认提交目录的默认模型，不提交上下文档位或其它覆盖字段，群聊创建不查询模型菜单。
+- 模型选择（Issue #120）：用合成目录覆盖投影白名单与去重/过滤、默认模型缺失时 `defaultModelId` 为 null、所选模型的 1M 或最大档位、未知/禁用/无档位的明确 409 与零 Agent 写入、查询参数拒绝、目录故障无 stale 回退；Web 覆盖菜单各状态与桌面未桥接时的兼容。
 - 改模回归覆盖：仅发送 `model` 与 `version`、其余字段逐项保留（含名录含已归档成员的群聊）、已达标跳过、409 不重试、结果未知仅单次只读核对、运行中会话不被取消、非托管与已归档 Agent 零写入、账号级错误中止整批、汇总不含上游正文与凭据。
 - 自动验收不读取用户缓存或创建真实资源；真实目录访问、临时探针 Agent 与线上既有 Bot 迁移须在获授权的真实 PAT 环境执行，不用合成测试宣称当前账号可用。
 
