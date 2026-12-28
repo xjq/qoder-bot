@@ -30,28 +30,39 @@ export function AppearanceSection() {
   );
 
   return (
-    <View style={[styles.section, { borderColor: p.line }]}>
-      <Text style={[type.title, { color: p.ink }]}>外观</Text>
-      <Text style={[type.small, { color: p.ink2 }]}>外观模式</Text>
-      {segment(APPEARANCES, APPEARANCE_LABELS, preferences.appearance,
-        value => setPreference({ appearance: value }), '外观模式')}
-      <Text style={[type.small, { color: p.ink2 }]}>动态效果</Text>
-      {segment(MOTIONS, MOTION_LABELS, preferences.motion,
-        value => setPreference({ motion: value }), '动态效果')}
-      {systemReducedMotion ? (
-        <Text style={[type.caption, { color: p.ink2 }]}>系统已开启「减少动态效果」，当前以静态模式显示。</Text>
-      ) : null}
-      {!saved ? (
-        <Text accessibilityRole="alert" style={[type.caption, { color: status.warning.text }]}>
-          外观偏好未能写入本地存储，本次选择仅在当前会话有效。
-        </Text>
-      ) : null}
+    <View style={styles.section}>
+      <Text style={[type.group, styles.sectionLabel, { color: p.ink2 }]}>外观</Text>
+      <View style={[styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
+        <View style={styles.block}>
+          <Text style={[type.small, { color: p.ink, fontWeight: '500' }]}>外观模式</Text>
+          {segment(APPEARANCES, APPEARANCE_LABELS, preferences.appearance,
+            value => setPreference({ appearance: value }), '外观模式')}
+        </View>
+        <View style={[styles.divider, { backgroundColor: p.line }]} />
+        <View style={styles.block}>
+          <Text style={[type.small, { color: p.ink, fontWeight: '500' }]}>动态效果</Text>
+          {segment(MOTIONS, MOTION_LABELS, preferences.motion,
+            value => setPreference({ motion: value }), '动态效果')}
+        </View>
+        {systemReducedMotion ? (
+          <Text style={[type.caption, { color: p.ink2 }]}>系统已开启「减少动态效果」，当前以静态模式显示。</Text>
+        ) : null}
+        {!saved ? (
+          <Text accessibilityRole="alert" style={[type.caption, { color: status.warning.text }]}>
+            外观偏好未能写入本地存储，本次选择仅在当前会话有效。
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { gap: 10, borderTopWidth: 1, paddingTop: 16 },
-  track: { flexDirection: 'row', borderRadius: radius.control, padding: 2, gap: 2 },
+  section: { gap: 8 },
+  sectionLabel: { paddingHorizontal: 4 },
+  card: { borderWidth: 1, borderRadius: radius.card, padding: 14, gap: 14 },
+  block: { gap: 8 },
+  divider: { height: 1 },
+  track: { flexDirection: 'row', borderRadius: radius.control, padding: 3, gap: 3 },
   option: { flex: 1, minHeight: layout.touchTarget, borderRadius: radius.compact, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
 });

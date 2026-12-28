@@ -134,7 +134,7 @@ function Shell({ owner }: { owner: BusinessOwner }) {
 
   if (!config.configured) {
     return (
-      <View style={{ flex: 1, backgroundColor: p.main, paddingTop: insets.top }}>
+      <View style={{ flex: 1, backgroundColor: p.sidebar, paddingTop: insets.top }}>
         <ConfigScreen configured={false} busy={busy} error={configError}
           onConnect={connect} onDisconnect={disconnect} updateSection={updateSection} />
       </View>
@@ -143,11 +143,10 @@ function Shell({ owner }: { owner: BusinessOwner }) {
 
   if (route.name === 'config') {
     return (
-      <View style={{ flex: 1, backgroundColor: p.main }}>
-        <View style={[styles.configHeader, { paddingTop: insets.top, minHeight: layout.headerMinHeight + insets.top, borderColor: p.line }]}>
+      <View style={{ flex: 1, backgroundColor: p.sidebar }}>
+        <View style={[styles.configHeader, { paddingTop: insets.top, minHeight: layout.headerMinHeight + insets.top }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="返回 Bot 列表" onPress={() => setRoute({ name: 'home' })} style={styles.back}>
             <ChevronLeftIcon size={20} color={p.ink2} />
-            <Text style={[type.button, { color: p.ink2 }]}>返回</Text>
           </Pressable>
           <Text style={[type.headerTitle, { color: p.ink }]}>设置</Text>
           <View style={styles.back} />
@@ -184,6 +183,6 @@ export default function App() {
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 24 },
   retry: { minHeight: layout.touchTarget, minWidth: 96, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  configHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 8, borderBottomWidth: 1 },
-  back: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, flexDirection: 'row', gap: 2, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 },
+  configHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, paddingBottom: 4 },
+  back: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, justifyContent: 'center', alignItems: 'center' },
 });

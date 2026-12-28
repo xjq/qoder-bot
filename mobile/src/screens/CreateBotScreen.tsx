@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { toUiError, unknownOutcome } from '../business/errors';
 import type { ModelCatalog, ModelCatalogItem } from '../business/types';
 import type { Avatar } from '../types';
-import { CheckIcon } from '../ui/icons';
-import { DEFAULT_AVATAR } from '../ui/marks';
-import { elevation, layout, radius, type, useTheme } from '../ui/tokens';
+import { CheckIcon, ChevronDownIcon, CloseIcon } from '../ui/icons';
+import { DEFAULT_AVATAR, Mark } from '../ui/marks';
+import { layout, radius, type, useTheme } from '../ui/tokens';
 
 export interface CreateBotInput {
   name: string;
@@ -24,7 +24,7 @@ export interface CreateBotScreenProps {
   error: string | null;
   /** Code of `error`, when the owner reported one; drives the model-retry and outcome-unknown states. */
   errorCode?: string | null;
-  /** A configuration change reloads the catalog and closes the model picker. */
+  /** A configuration change reloads the catalog and closes the model dropdown. */
   revision?: string;
   /** Without it the screen sends no catalog request and submits only name and avatar. */
   loadModels?: (signal: AbortSignal) => Promise<ModelCatalog>;
@@ -34,10 +34,10 @@ export interface CreateBotScreenProps {
   onCheckBots?: () => void | Promise<void>;
 }
 
-// What the picker shows for one model. The context tier stays out of the screen by design.
+// What the dropdown shows for one model. The context tier stays out of the screen by design.
 interface PickableModel { id: string; displayName: string }
 
-// Only well-formed entries reach the picker; a blank display name falls back to the id.
+// Only well-formed entries reach the dropdown; a blank display name falls back to the id.
 const selectable = (items: ModelCatalogItem[]): PickableModel[] => items
   .filter(model => model && typeof model.id === 'string' && model.id)
   .map(model => ({ id: model.id, displayName: typeof model.displayName === 'string' && model.displayName.trim() ? model.displayName : model.id }));
@@ -156,9 +156,10 @@ export function CreateBotScreen({
     if (busy || locked || resultUnknown) return;
     onClearErrorRef.current?.(); setReloadPending(true); void loadCatalog();
   };
-  const openPicker = () => {
+  const togglePicker = () => {
     if (modelFrozen || modelsLoading || models.length === 0) return;
-    Keyboard.dismiss(); setPickerOpen(true);
+    if (!pickerOpen) Keyboard.dismiss();
+    setPickerOpen(open => !open);
   };
   const closePicker = () => setPickerOpen(false);
   const checkBots = () => { if (!busy) void onCheckBots?.(); };
@@ -197,78 +198,112 @@ export function CreateBotScreen({
   } else modelStatus = models.find(model => model.id === modelId)?.displayName ?? '';
   const showReload = Boolean(selectModel && !resultUnknown && (catalogBlocked || modelRejected || reloadPending));
 
-  return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.main }}>
-    <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ paddingTop: Math.max(insets.top, 16) }}>
-      <View testID="create-safe-area" style={[styles.screen, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-        <View style={styles.header}><Text style={[type.headerTitle, { color: p.ink }]}>创建 Bot</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={onClose} style={styles.close}><Text style={[type.rowName, { color: p.ink2 }]}>关闭</Text></Pressable></View>
-        <TextInput accessibilityLabel="Bot 名字" value={name} onChangeText={editName} editable={!busy && !resultUnknown}
-          placeholder="Bot 名字" placeholderTextColor={p.ink3}
-          style={[styles.input, { color: p.ink, backgroundColor: p.card, borderColor: p.line2 }]} />
-        {selectModel ? <View style={styles.modelField}>
-          <Text accessible={false} style={[type.small, { color: p.ink2 }]}>模型</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="模型" disabled={triggerDisabled} accessibilityState={{ disabled: triggerDisabled, busy: modelsLoading }}
-            onPress={openPicker} style={[styles.input, styles.trigger, { backgroundColor: p.card, borderColor: p.line2, opacity: triggerDisabled ? 0.45 : 1 }]}>
-            <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flex: 1 }]}>{modelStatus}</Text>
-            <Text accessible={false} style={[type.rowName, { color: p.ink2 }]}>▾</Text>
-          </Pressable>
-          {modelHint ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{modelHint}</Text> : null}
-          {showReload ? <Pressable accessibilityRole="button" accessibilityLabel="重新加载模型" disabled={busy || locked || modelsLoading}
-            accessibilityState={{ disabled: busy || locked || modelsLoading, busy: modelsLoading }} onPress={reloadModels}
-            style={[styles.reload, { borderColor: p.line2, opacity: busy || locked || modelsLoading ? 0.45 : 1 }]}>
-            <Text style={[type.button, { color: p.ink }]}>重新加载模型</Text>
-          </Pressable> : null}
-        </View> : null}
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.sidebar }}>
+      <View style={[styles.header, { paddingTop: insets.top, minHeight: layout.headerMinHeight + insets.top }]}>
+        <Text style={[type.headerTitle, { color: p.ink }]}>创建 Bot</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭" onPress={onClose} style={styles.close}>
+          <CloseIcon size={18} color={p.ink2} />
+        </Pressable>
+      </View>
+
+      <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={styles.screen}>
+        {/* Preview + Name Card */}
+        <View style={[styles.card, styles.identityCard, { backgroundColor: p.card, borderColor: p.line }]}>
+          <Mark look={avatar} dark={dark} size={46} />
+          <TextInput accessibilityLabel="Bot 名字" value={name} onChangeText={editName} editable={!busy && !resultUnknown}
+            placeholder="Bot 名字" placeholderTextColor={p.ink3}
+            style={[styles.input, { color: p.ink, backgroundColor: p.sidebar, borderColor: p.line2 }]} />
+        </View>
+
+        {/* Inline Model Dropdown Card (no stacked modal) */}
+        {selectModel ? (
+          <View style={styles.modelField}>
+            <Text accessible={false} style={[type.group, styles.sectionLabel, { color: p.ink2 }]}>模型</Text>
+            <View style={[styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
+              <Pressable accessibilityRole="button" accessibilityLabel="模型" disabled={triggerDisabled}
+                accessibilityState={{ disabled: triggerDisabled, busy: modelsLoading, expanded: pickerOpen }}
+                onPress={togglePicker}
+                style={[styles.trigger, { backgroundColor: p.card, opacity: triggerDisabled ? 0.45 : 1 }]}>
+                <Text style={[type.rowName, { color: p.ink }]}>默认模型</Text>
+                <View style={styles.triggerValue}>
+                  <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flexShrink: 1 }]}>{modelStatus}</Text>
+                  <View style={{ transform: [{ rotate: pickerOpen ? '180deg' : '0deg' }] }}>
+                    <ChevronDownIcon size={16} color={p.ink3} />
+                  </View>
+                </View>
+              </Pressable>
+              {pickerOpen ? (
+                <View testID="model-picker" style={[styles.dropdown, { backgroundColor: p.card, borderColor: p.line }]}>
+                  <ScrollView style={styles.list} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                    {models.map(model => {
+                      const selected = model.id === modelId;
+                      return (
+                        <Pressable key={model.id} accessibilityRole="button" accessibilityLabel={`选择模型 ${model.displayName}`}
+                          accessibilityState={{ selected }} onPress={() => { editModel(model.id); closePicker(); }}
+                          style={[styles.option, { backgroundColor: selected ? p.accentSoft : p.card }]}>
+                          <Text numberOfLines={1} style={[type.rowName, { color: selected ? p.accent : p.ink, flex: 1 }]}>{model.displayName}</Text>
+                          {selected ? <CheckIcon /> : null}
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              ) : null}
+            </View>
+            {modelHint ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger, paddingHorizontal: 2 }]}>{modelHint}</Text> : null}
+            {showReload ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="重新加载模型" disabled={busy || locked || modelsLoading}
+                accessibilityState={{ disabled: busy || locked || modelsLoading, busy: modelsLoading }} onPress={reloadModels}
+                style={[styles.reload, { backgroundColor: p.card, borderColor: p.line2, opacity: busy || locked || modelsLoading ? 0.45 : 1 }]}>
+                <Text style={[type.button, { color: p.ink }]}>重新加载模型</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
         {/* An unknown outcome freezes the avatar with the rest of the submitted draft. */}
         <View pointerEvents={avatarFrozen ? 'none' : 'auto'} accessibilityElementsHidden={avatarFrozen} importantForAccessibility={avatarFrozen ? 'no-hide-descendants' : 'auto'}>
-          <AvatarPicker value={avatar} onChange={value => { if (!avatarFrozen) editAvatar(value); }} /></View>
+          <AvatarPicker value={avatar} onChange={value => { if (!avatarFrozen) editAvatar(value); }} />
+        </View>
+      </ScrollView>
+
+      {/* Sticky Footer Action Bar */}
+      <View testID="create-safe-area" style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }, { borderColor: p.line, backgroundColor: p.sidebar }]}>
         {oversized ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>Bot 名字须为 1–100 个字符</Text> : null}
         {!canCreate ? <Text accessibilityRole="alert" style={[type.small, { color: p.ink2 }]}>固定提示词尚未配置</Text> : null}
         {error || unknown ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{error || '创建结果未知，请核对记录后重试'}</Text> : null}
-        {resultUnknown && onCheckBots ? <Pressable accessibilityRole="button" accessibilityLabel="核对 Bot 列表" disabled={busy} accessibilityState={{ disabled: busy, busy }}
-          onPress={checkBots} style={[styles.secondary, { borderColor: p.line2, opacity: busy ? 0.45 : 1 }]}>
-          <Text style={[type.button, { color: p.ink }]}>{busy ? '正在核对 Bot 列表' : '核对 Bot 列表'}</Text>
-        </Pressable> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel="创建" disabled={!enabled} accessibilityState={{ disabled: !enabled }} onPress={create}
-          style={[styles.create, { backgroundColor: enabled ? p.primaryBg : p.primaryDisabledBg }]}><Text style={[type.button, { color: enabled ? p.primaryInk : p.primaryDisabledInk }]}>{busy ? '创建中…' : '创建'}</Text></Pressable>
-      </View>
-    </ScrollView>
-    <Modal visible={pickerOpen && selectModel} transparent animationType="fade" statusBarTranslucent onRequestClose={closePicker}>
-      <View style={[styles.backdrop, { backgroundColor: p.scrim }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭弹窗" style={StyleSheet.absoluteFill} onPress={closePicker} />
-        <View testID="model-picker" style={[styles.sheet, { backgroundColor: p.card, borderColor: p.line, ...elevation('modal', dark) }]}>
-          <Text style={[type.title, { color: p.ink }]}>选择模型</Text>
-          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-            {models.map(model => {
-              const selected = model.id === modelId;
-              return <Pressable key={model.id} accessibilityRole="button" accessibilityLabel={`选择模型 ${model.displayName}`}
-                accessibilityState={{ selected }} onPress={() => { editModel(model.id); closePicker(); }}
-                style={[styles.option, { backgroundColor: selected ? p.active : p.card }]}>
-                <Text numberOfLines={1} style={[type.rowName, { color: selected ? p.accent : p.ink, flex: 1 }]}>{model.displayName}</Text>
-                {selected ? <CheckIcon /> : null}
-              </Pressable>;
-            })}
-          </ScrollView>
-          <Pressable accessibilityRole="button" accessibilityLabel="取消" onPress={closePicker} style={[styles.secondary, { borderColor: p.line2 }]}>
-            <Text style={[type.button, { color: p.ink }]}>取消</Text>
+        {resultUnknown && onCheckBots ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="核对 Bot 列表" disabled={busy} accessibilityState={{ disabled: busy, busy }}
+            onPress={checkBots} style={[styles.secondary, { backgroundColor: p.card, borderColor: p.line2, opacity: busy ? 0.45 : 1 }]}>
+            <Text style={[type.button, { color: p.ink }]}>{busy ? '正在核对 Bot 列表' : '核对 Bot 列表'}</Text>
           </Pressable>
-        </View>
+        ) : null}
+        <Pressable accessibilityRole="button" accessibilityLabel="创建" disabled={!enabled} accessibilityState={{ disabled: !enabled }} onPress={create}
+          style={[styles.create, { backgroundColor: enabled ? p.primaryBg : p.primaryDisabledBg }]}>
+          <Text style={[type.button, { color: enabled ? p.primaryInk : p.primaryDisabledInk }]}>{busy ? '创建中…' : '创建'}</Text>
+        </Pressable>
       </View>
-    </Modal>
-  </KeyboardAvoidingView>;
+    </KeyboardAvoidingView>
+  );
 }
+
 const styles = StyleSheet.create({
-  screen: { paddingHorizontal: 20, gap: 16 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 18, paddingRight: 8, paddingBottom: 4 },
   close: { minHeight: layout.touchTarget, minWidth: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
-  input: { ...type.rowName, minHeight: 48, borderWidth: 1, borderRadius: radius.input, paddingHorizontal: 14, paddingVertical: 10 },
-  trigger: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  screen: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, gap: 16 },
+  sectionLabel: { paddingHorizontal: 4 },
+  card: { borderWidth: 1, borderRadius: radius.card, overflow: 'hidden' },
+  identityCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  input: { ...type.rowName, flex: 1, minHeight: 48, borderWidth: 1, borderRadius: radius.input, paddingHorizontal: 12, paddingVertical: 10 },
   modelField: { gap: 8 },
+  trigger: { minHeight: layout.touchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 14 },
+  triggerValue: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6 },
+  dropdown: { borderTopWidth: 1, padding: 6 },
+  list: { maxHeight: 240 },
+  option: { minHeight: layout.touchTarget, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, borderRadius: radius.control },
   reload: { minHeight: layout.touchTarget, borderWidth: 1, borderRadius: radius.control, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
-  secondary: { minHeight: layout.touchTarget, borderWidth: 1, borderRadius: radius.control, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
-  create: { minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
-  backdrop: { flex: 1, justifyContent: 'center', paddingHorizontal: layout.dialogPadding },
-  sheet: { maxHeight: '72%', borderRadius: radius.dialog, borderWidth: 1, padding: layout.dialogPadding, gap: 14 },
-  list: { flexGrow: 0, flexShrink: 1 },
-  option: { minHeight: layout.touchTarget, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderRadius: radius.control },
+  footer: { borderTopWidth: 1, paddingHorizontal: 16, paddingTop: 12, gap: 10 },
+  secondary: { minHeight: layout.touchTarget, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  create: { minHeight: 48, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center' },
 });

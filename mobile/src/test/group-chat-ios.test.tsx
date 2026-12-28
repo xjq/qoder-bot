@@ -137,7 +137,7 @@ describe('C165 iOS 群聊平台适配', () => {
     } finally { keyboard.spy.mockRestore(); }
   });
 
-  test('AC-5 iOS 键盘弹起时打开成员管理浮层会收起键盘', async () => {
+  test('AC-5 iOS 键盘弹起时经顶部胶囊打开属性与成员管理浮层会收起键盘', async () => {
     setPlatform('ios');
     const keyboard = mockKeyboardEvents();
     const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
@@ -146,8 +146,9 @@ describe('C165 iOS 群聊平台适配', () => {
       const kav = screen.UNSAFE_getByType(KeyboardAvoidingView);
       fireEvent(kav.children[0] as never, 'layout', { persist: () => {}, nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } });
       await keyboard.show(500, 300);
-      fireEvent.press(screen.getByLabelText('群成员管理'));
+      fireEvent.press(screen.getByLabelText('研发群 属性'));
       expect(dismiss).toHaveBeenCalled();
+      fireEvent.press(await screen.findByLabelText('管理成员'));
       await waitFor(() => expect(screen.getByLabelText('关闭成员管理')).toBeTruthy());
     } finally { dismiss.mockRestore(); keyboard.spy.mockRestore(); }
   });

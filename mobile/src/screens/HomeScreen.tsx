@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import { toUiError, unknownOutcome } from '../business/errors';
 import { buildSystemPrompt } from '../business/prompt';
 import type { Bot, BotGroup, CacheInfo, ErrorPayload } from '../business/types';
 import { BotMark } from '../ui/marks';
-import { DotsIcon, GearIcon, RefreshIcon } from '../ui/icons';
+import { ArchiveIcon, CheckIcon, ChevronDownIcon, CloseIcon, DotsIcon, EditIcon, FolderIcon, GearIcon, PeopleIcon, PlusIcon } from '../ui/icons';
 import { layout, radius, type, useTheme } from '../ui/tokens';
 import { CreateBotScreen, type CreateBotInput } from './CreateBotScreen';
 import { CreateGroupScreen, type CreateGroupInput } from './CreateGroupScreen';
+import { GroupMembersScreen } from './GroupMembersScreen';
+import { BottomSheet } from '../components/BottomSheet';
 import { Dialog } from '../components/Dialog';
 import { PromptDialog } from '../components/PromptDialog';
 import { WorkspaceMascot } from '../components/WorkspaceMascot';
@@ -52,6 +54,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [groupPrompt, setGroupPrompt] = useState(false);
+  const [membersTarget, setMembersTarget] = useState<Bot | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Bot | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
@@ -66,8 +69,6 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   const epoch = useRef(0);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
-
-  const blockedIds = useMemo(() => Object.keys(pending), [pending]);
 
   const load = useCallback(async (page?: string, append = false) => {
     const generation = ++epoch.current;
@@ -106,7 +107,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   useEffect(() => {
     setPending({});
     setCollapsedKeys(new Set());
-    setMenuBot(null); setRenameTarget(null); setMoveTarget(null); setArchiveTarget(null);
+    setMenuBot(null); setRenameTarget(null); setMoveTarget(null); setMembersTarget(null); setArchiveTarget(null);
     setShowCreate(false); setCreateError(null); setCreateErrorCode(null); setNotice(null);
     setShowCreateGroup(false); setCreateGroupError(null);
   }, [revision]);
@@ -338,44 +339,49 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
 
   const entry = menuBot ? pending[menuBot.id] : undefined;
   const menuBlocked = Boolean(entry);
+
+  // Borderless console top bar: Settings on the top-left next to brand, create actions on the top-right.
   const header = (
-    <View style={{ paddingTop: Math.max(insets.top, 12), paddingHorizontal: layout.screenPadding, paddingBottom: 8, gap: 8 }}>
+    <View style={{ paddingTop: Math.max(insets.top, 8), paddingHorizontal: 8, paddingBottom: 4, gap: 8 }}>
       <View style={styles.headerRow}>
-        <Text style={[type.pageTitle, { color: p.ink }]}>QoderBot</Text>
-        <View style={styles.headerActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="刷新 Bot 列表" onPress={() => refresh()} style={styles.headerButton}>
-            <RefreshIcon size={20} color={p.ink2} />
-          </Pressable>
+        <View style={styles.headerLeft}>
           <Pressable accessibilityRole="button" accessibilityLabel="设置" onPress={onOpenConfig} style={styles.headerButton}>
             <GearIcon size={20} color={p.ink2} />
+          </Pressable>
+          <Text style={[type.pageTitle, { color: p.ink }]}>QoderBot</Text>
+        </View>
+        <View style={styles.headerActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel="新建群聊"
+            onPress={() => { setCreateGroupError(null); setShowCreateGroup(true); }} style={styles.headerButton}>
+            <PeopleIcon size={20} color={p.ink2} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="创建 Bot"
+            onPress={() => { setCreateError(null); setShowCreate(true); }} style={styles.headerButton}>
+            <PlusIcon size={20} color={p.ink2} />
           </Pressable>
         </View>
       </View>
       {cache?.stale ? (
-        <Text style={[type.caption, styles.banner, { color: status.warning.text, backgroundColor: status.warning.background, borderColor: status.warning.border }]}>离线缓存 · 只读</Text>
+        <View style={styles.bannerWrap}>
+          <Text style={[type.caption, styles.banner, { color: status.warning.text, backgroundColor: status.warning.background, borderColor: status.warning.border }]}>离线缓存 · 只读</Text>
+        </View>
       ) : null}
       {notice ? (
-        <Pressable accessibilityRole="alert" accessibilityLabel="关闭提示" onPress={() => setNotice(null)}
-          style={[styles.banner, { backgroundColor: status.warning.background, borderColor: status.warning.border }]}>
-          <Text style={[type.small, { color: status.warning.text }]}>{notice}（点按关闭）</Text>
-        </Pressable>
+        <View style={styles.bannerWrap}>
+          <Pressable accessibilityRole="alert" accessibilityLabel="关闭提示" onPress={() => setNotice(null)}
+            style={[styles.banner, { backgroundColor: status.warning.background, borderColor: status.warning.border }]}>
+            <Text style={[type.small, { color: status.warning.text }]}>{notice}（点按关闭）</Text>
+          </Pressable>
+        </View>
       ) : null}
       {listError ? (
-        <Pressable accessibilityRole="alert" accessibilityLabel="重新加载 Bot 列表" onPress={() => refresh()}
-          style={[styles.banner, { backgroundColor: status.danger.background, borderColor: status.danger.border }]}>
-          <Text style={[type.small, { color: status.danger.text }]}>{listError.message}（点按重试）</Text>
-        </Pressable>
+        <View style={styles.bannerWrap}>
+          <Pressable accessibilityRole="alert" accessibilityLabel="重新加载 Bot 列表" onPress={() => refresh()}
+            style={[styles.banner, { backgroundColor: status.danger.background, borderColor: status.danger.border }]}>
+            <Text style={[type.small, { color: status.danger.text }]}>{listError.message}（点按重试）</Text>
+          </Pressable>
+        </View>
       ) : null}
-      <View style={styles.createRow}>
-        <Pressable accessibilityRole="button" accessibilityLabel="创建 Bot" onPress={() => { setCreateError(null); setShowCreate(true); }}
-          style={[styles.create, { backgroundColor: p.card, borderColor: p.line2 }]}>
-          <Text style={[type.button, { color: p.ink }]}>＋ 创建 Bot</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="新建群聊" onPress={() => { setCreateGroupError(null); setShowCreateGroup(true); }}
-          style={[styles.create, { backgroundColor: p.card, borderColor: p.line2 }]}>
-          <Text style={[type.button, { color: p.ink }]}>＋ 新建群聊</Text>
-        </Pressable>
-      </View>
     </View>
   );
 
@@ -389,12 +395,16 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
         <CreateGroupScreen busy={createGroupBusy} error={createGroupError} onClose={() => setShowCreateGroup(false)} onCreate={createGroup}
           candidates={bots.filter(bot => bot.kind !== 'group')} hasMore={nextPage !== null} loadingMore={loading}
           onLoadMore={() => { if (nextPage) void load(nextPage, true); }} />
+      ) : membersTarget ? (
+        <GroupMembersScreen owner={owner} bot={membersTarget} revision={revision}
+          onClose={() => setMembersTarget(null)} onUpdated={updated => { updateBot(updated); setMembersTarget(updated); }} />
       ) : (
         <SectionList
           sections={sections}
           keyExtractor={item => item.id}
           stickySectionHeadersEnabled={false}
           ListHeaderComponent={header}
+          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) }}
           refreshControl={<RefreshControl refreshing={loading && bots.length === 0} onRefresh={() => refresh()} tintColor={p.ink2} />}
           ListEmptyComponent={loading ? <ActivityIndicator style={{ marginTop: 32 }} color={p.ink2} />
             : (
@@ -408,7 +418,11 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
             return (
               <Pressable accessibilityRole="button" accessibilityLabel={`展开或收起分组 ${section.title}`}
                 accessibilityState={{ expanded }} onPress={() => toggleGroup(section.key)} style={styles.sectionHeader}>
-                <Text style={[type.group, { color: p.ink2 }]}>{expanded ? '▾' : '▸'} {section.title} · {section.count}</Text>
+                <View style={{ transform: [{ rotate: expanded ? '0deg' : '-90deg' }] }}>
+                  <ChevronDownIcon size={14} color={p.ink2} />
+                </View>
+                <Text numberOfLines={1} style={[type.group, { color: p.ink2, flex: 1 }]}>{section.title}</Text>
+                <Text style={[type.caption, styles.groupCount, { color: p.ink3 }]}>{section.count}</Text>
               </Pressable>
             );
           }}
@@ -433,7 +447,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
                   </View>
                 </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={`管理 ${item.name}`} onPress={() => setMenuBot(item)} style={styles.more}>
-                  <DotsIcon size={20} color={p.ink2} />
+                  <DotsIcon size={20} color={p.ink3} />
                 </Pressable>
               </View>
             );
@@ -444,62 +458,131 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
         />
       )}
 
-      <Dialog visible={Boolean(menuBot)} title={menuBot?.name ?? ''} message={menuBlocked ? '该 Bot 有结果待确认，请先核对云端状态' : undefined}
-        onClose={() => setMenuBot(null)}
-        actions={menuBot ? [
-          ...(menuBlocked ? [{
-            label: '核对云端状态',
-            primary: true,
-            onPress: () => {
-              const bot = menuBot!;
-              const kind = entry?.kind;
-              setMenuBot(null);
-              if (kind === 'rename') void checkRename(bot);
-              else if (kind === 'group') void checkGroup(bot);
-              else void checkArchive(bot);
-            },
-          }] : [
-            { label: '重命名', onPress: () => { setRenameError(null); setRenameTarget(menuBot); setMenuBot(null); } },
-            { label: '移动分组', onPress: () => { setMoveError(null); setMoveTarget(menuBot); setMenuBot(null); } },
-            { label: '归档', danger: true, onPress: () => { setArchiveError(null); setArchiveTarget(menuBot); setMenuBot(null); } },
-          ]),
-          { label: '取消', onPress: () => setMenuBot(null) },
-        ] : []} />
+      {/* Bottom ActionSheet for Bot row actions */}
+      <BottomSheet visible={Boolean(menuBot)} onClose={() => setMenuBot(null)} closeLabel="取消" testID="bot-action-sheet">
+        {menuBot ? (
+          <View style={styles.sheetBody}>
+            <View style={styles.sheetHead}>
+              <View style={styles.sheetTitleRow}>
+                <BotMark bot={menuBot} dark={dark} size={28} />
+                <Text numberOfLines={1} style={[type.title, { color: p.ink, flexShrink: 1 }]}>{menuBot.name}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="关闭操作菜单" onPress={() => setMenuBot(null)} style={styles.sheetClose}>
+                <CloseIcon size={18} color={p.ink2} />
+              </Pressable>
+            </View>
+            {menuBlocked ? (
+              <View style={styles.sheetSection}>
+                <Text style={[type.small, { color: p.ink2, paddingHorizontal: 2 }]}>该 Bot 有结果待确认，请先核对云端状态</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="核对云端状态"
+                  onPress={() => {
+                    const bot = menuBot;
+                    const kind = entry?.kind;
+                    setMenuBot(null);
+                    if (kind === 'rename') void checkRename(bot);
+                    else if (kind === 'group') void checkGroup(bot);
+                    else void checkArchive(bot);
+                  }}
+                  style={[styles.primaryBtn, { backgroundColor: p.primaryBg }]}>
+                  <Text style={[type.button, { color: p.primaryInk }]}>核对云端状态</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <>
+                <View style={[styles.sheetCard, { backgroundColor: p.card, borderColor: p.line }]}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="重命名"
+                    onPress={() => { setRenameError(null); setRenameTarget(menuBot); setMenuBot(null); }}
+                    style={styles.sheetRow}>
+                    <EditIcon size={18} color={p.ink2} />
+                    <Text style={[type.rowName, { color: p.ink }]}>重命名</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="移动分组"
+                    onPress={() => { setMoveError(null); setMoveTarget(menuBot); setMenuBot(null); }}
+                    style={[styles.sheetRow, styles.sheetDivider, { borderColor: p.line }]}>
+                    <FolderIcon size={18} color={p.ink2} />
+                    <Text style={[type.rowName, { color: p.ink }]}>移动分组</Text>
+                  </Pressable>
+                  {menuBot.kind === 'group' ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel="群成员"
+                      onPress={() => { setMembersTarget(menuBot); setMenuBot(null); }}
+                      style={[styles.sheetRow, styles.sheetDivider, { borderColor: p.line }]}>
+                      <PeopleIcon size={18} color={p.ink2} />
+                      <Text style={[type.rowName, { color: p.ink }]}>群成员…</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <View style={[styles.sheetCard, { backgroundColor: p.card, borderColor: p.line }]}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="归档"
+                    onPress={() => { setArchiveError(null); setArchiveTarget(menuBot); setMenuBot(null); }}
+                    style={styles.sheetRow}>
+                    <ArchiveIcon size={18} color={p.danger} />
+                    <Text style={[type.rowName, { color: p.danger }]}>归档</Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
+          </View>
+        ) : null}
+      </BottomSheet>
 
       <PromptDialog visible={Boolean(renameTarget)} title={`重命名 ${renameTarget?.name ?? ''}`} placeholder="新的 Bot 名字"
         initialValue={renameTarget?.name ?? ''} confirmLabel="保存" busy={renameBusy} error={renameError}
         onCancel={() => { if (!renameBusy) setRenameTarget(null); }} onConfirm={value => void saveRename(value)} />
 
-      <Dialog visible={Boolean(moveTarget)} title={`移动 ${moveTarget?.name ?? ''} 分组`} error={moveError}
-        onClose={() => { if (!moveBusy) { setMoveTarget(null); setGroupPrompt(false); } }}
-        actions={[{ label: '关闭', onPress: () => { if (!moveBusy) { setMoveTarget(null); setGroupPrompt(false); } }, disabled: moveBusy }]}>
-        <View style={{ gap: 8 }}>
-          {moveTarget ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="移至未分组" disabled={moveBusy || !moveTarget.group}
-              onPress={() => void move(moveTarget, null)} style={[styles.choice, { borderColor: p.line2, opacity: moveBusy || !moveTarget.group ? 0.4 : 1 }]}>
-              <Text style={[type.rowName, { color: p.ink }]}>移至未分组{moveTarget.group ? '' : '（当前）'}</Text>
-            </Pressable>
-          ) : null}
-          {groups.map(group => (
-            <Pressable key={group.id} accessibilityRole="button" accessibilityLabel={`移至 ${group.name}`} disabled={moveBusy || moveTarget?.group?.id === group.id}
-              onPress={() => { if (moveTarget) void move(moveTarget, group); }}
-              style={[styles.choice, { borderColor: p.line2, opacity: moveBusy || moveTarget?.group?.id === group.id ? 0.4 : 1 }]}>
-              <Text style={[type.rowName, { color: p.ink }]}>移至 {group.name}{moveTarget?.group?.id === group.id ? '（当前）' : ''}</Text>
-            </Pressable>
-          ))}
-          <Pressable accessibilityRole="button" accessibilityLabel="创建新分组" disabled={moveBusy} onPress={() => setGroupPrompt(true)}
-            style={[styles.choice, { borderColor: p.line2, opacity: moveBusy ? 0.4 : 1 }]}>
-            <Text style={[type.rowName, { color: p.accent }]}>创建新分组…</Text>
-          </Pressable>
-          {nextPage ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="加载更多分组" disabled={moveBusy || loading}
-              onPress={() => { if (nextPage) void load(nextPage, true); }}
-              style={[styles.choice, { borderColor: p.line2, opacity: moveBusy || loading ? 0.4 : 1 }]}>
-              <Text style={[type.small, { color: p.ink2 }]}>{loading ? '正在加载…' : '加载更多分组…'}</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      </Dialog>
+      {/* Bottom Sheet for Move Group */}
+      <BottomSheet visible={Boolean(moveTarget)} onClose={() => { if (!moveBusy) { setMoveTarget(null); setGroupPrompt(false); } }}
+        closeLabel="关闭移动分组" testID="move-group-sheet">
+        {moveTarget ? (
+          <View style={styles.sheetBody}>
+            <View style={styles.sheetHead}>
+              <Text numberOfLines={1} style={[type.title, { color: p.ink, flex: 1 }]}>移动 {moveTarget.name} 分组</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="关闭" disabled={moveBusy}
+                onPress={() => { if (!moveBusy) { setMoveTarget(null); setGroupPrompt(false); } }} style={styles.sheetClose}>
+                <CloseIcon size={18} color={p.ink2} />
+              </Pressable>
+            </View>
+            {moveError ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger, paddingHorizontal: 2 }]}>{moveError}</Text> : null}
+            <ScrollView style={styles.sheetScroll} keyboardShouldPersistTaps="handled">
+              <View style={styles.sheetSection}>
+                <View style={[styles.sheetCard, { backgroundColor: p.card, borderColor: p.line }]}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="移至未分组" disabled={moveBusy || !moveTarget.group}
+                    onPress={() => void move(moveTarget, null)}
+                    style={[styles.sheetRow, styles.choiceRow, { opacity: moveBusy ? 0.5 : 1 }]}>
+                    <Text style={[type.rowName, { color: !moveTarget.group ? p.accent : p.ink, flex: 1 }]}>未分组</Text>
+                    {!moveTarget.group ? <CheckIcon /> : null}
+                  </Pressable>
+                  {groups.map(group => {
+                    const isCurrent = moveTarget.group?.id === group.id;
+                    return (
+                      <Pressable key={group.id} accessibilityRole="button" accessibilityLabel={`移至 ${group.name}`}
+                        disabled={moveBusy || isCurrent}
+                        onPress={() => void move(moveTarget, group)}
+                        style={[styles.sheetRow, styles.choiceRow, styles.sheetDivider, { borderColor: p.line, opacity: moveBusy ? 0.5 : 1 }]}>
+                        <Text numberOfLines={1} style={[type.rowName, { color: isCurrent ? p.accent : p.ink, flex: 1 }]}>{group.name}</Text>
+                        {isCurrent ? <CheckIcon /> : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={[styles.sheetCard, { backgroundColor: p.card, borderColor: p.line }]}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="创建新分组" disabled={moveBusy} onPress={() => setGroupPrompt(true)}
+                    style={[styles.sheetRow, { opacity: moveBusy ? 0.5 : 1 }]}>
+                    <PlusIcon size={18} color={p.accent} />
+                    <Text style={[type.rowName, { color: p.accent }]}>创建新分组…</Text>
+                  </Pressable>
+                  {nextPage ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel="加载更多分组" disabled={moveBusy || loading}
+                      onPress={() => { if (nextPage) void load(nextPage, true); }}
+                      style={[styles.sheetRow, styles.sheetDivider, { borderColor: p.line, opacity: moveBusy || loading ? 0.45 : 1 }]}>
+                      <Text style={[type.small, { color: p.ink2 }]}>{loading ? '正在加载…' : '加载更多分组…'}</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            </ScrollView>
+          </View>
+        ) : null}
+      </BottomSheet>
 
       <PromptDialog visible={groupPrompt} title="新分组名称" placeholder="例如：工作" confirmLabel="创建并移动" busy={moveBusy} error={moveError}
         onCancel={() => { if (!moveBusy) setGroupPrompt(false); }}
@@ -521,23 +604,39 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           { label: '取消', onPress: () => setArchiveTarget(null), disabled: archiveBusy },
           { label: archiveBusy ? '归档中…' : '确认归档', danger: true, disabled: archiveBusy, onPress: () => { if (archiveTarget) void archive(archiveTarget); } },
         ]} />
-
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerActions: { flexDirection: 'row', gap: 4 },
-  headerButton: { minHeight: layout.touchTarget, minWidth: layout.touchTarget, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
-  banner: { borderWidth: 1, borderRadius: radius.control, paddingHorizontal: 10, paddingVertical: 6 },
-  create: { flex: 1, minHeight: layout.touchTarget, borderRadius: radius.control, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  createRow: { flexDirection: 'row', gap: 8 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: layout.headerMinHeight },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  headerButton: { minHeight: layout.touchTarget, minWidth: layout.touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control },
+  bannerWrap: { paddingHorizontal: 8 },
+  banner: { borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 12, paddingVertical: 8 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sectionHeader: { minHeight: layout.groupHeaderMinHeight, justifyContent: 'center', paddingHorizontal: 20, paddingTop: layout.groupGap, paddingBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.row, marginHorizontal: 8, marginVertical: 2 },
-  select: { flex: 1, minHeight: layout.rowMinHeight, flexDirection: 'row', alignItems: 'center', gap: layout.avatarTextGap, paddingHorizontal: layout.rowHorizontalPadding, paddingVertical: layout.rowVerticalPadding },
+  sectionHeader: {
+    minHeight: layout.groupHeaderMinHeight, flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 18, paddingTop: layout.groupGap, paddingBottom: 4,
+  },
+  groupCount: { fontVariant: ['tabular-nums'] },
+  row: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.card, marginHorizontal: 8, marginVertical: 2 },
+  select: {
+    flex: 1, minHeight: layout.rowMinHeight, flexDirection: 'row', alignItems: 'center',
+    gap: layout.avatarTextGap, paddingHorizontal: layout.rowHorizontalPadding, paddingVertical: layout.rowVerticalPadding,
+  },
   more: { width: layout.touchTarget, minHeight: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
-  empty: { alignItems: 'center', gap: 12, marginTop: 48 },
-  choice: { minHeight: layout.touchTarget, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 14, justifyContent: 'center' },
+  empty: { alignItems: 'center', gap: 12, marginTop: 64 },
+  sheetBody: { paddingHorizontal: 16, paddingTop: 4, gap: 12 },
+  sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 4 },
+  sheetTitleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  sheetClose: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
+  sheetScroll: { maxHeight: 380 },
+  sheetSection: { gap: 12 },
+  sheetCard: { borderWidth: 1, borderRadius: radius.card, overflow: 'hidden' },
+  sheetRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14 },
+  choiceRow: { justifyContent: 'space-between' },
+  sheetDivider: { borderTopWidth: 1 },
+  primaryBtn: { minHeight: layout.touchTarget, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
 });

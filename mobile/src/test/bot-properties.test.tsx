@@ -300,14 +300,12 @@ describe('单聊属性面板：定时任务', () => {
 });
 
 describe('群聊属性面板与隐私边界', () => {
-  test('展示权威成员列表与已归档标记，不请求模型或定时任务，管理成员沿用既有入口', async () => {
+  test('移除顶栏重复成员入口，统一经胶囊属性面板展示权威成员与管理入口，不请求模型或定时任务', async () => {
     const fake = fakeOwner(groupSession);
     render(wrap(screenFor(fake.owner, groupBot)));
     await waitFor(() => expect(fake.owner.subscribeSession).toHaveBeenCalledTimes(1));
-    // The original quick "成员" entry of the top bar is unchanged.
-    fireEvent.press(screen.getByLabelText('群成员管理'));
-    await screen.findByLabelText('关闭成员管理');
-    fireEvent.press(screen.getByLabelText('关闭成员管理'));
+    // Duplicate top-bar "成员" entry is removed to match Web/Desktop; entry goes through the Bot pill.
+    expect(screen.queryByLabelText('群成员管理')).toBeNull();
 
     fireEvent.press(screen.getByLabelText('研发群 属性'));
     const panel = await screen.findByTestId('bot-properties');
@@ -323,7 +321,7 @@ describe('群聊属性面板与隐私边界', () => {
 
     fireEvent.press(screen.getByLabelText('管理成员'));
     await screen.findByLabelText('关闭成员管理');
-    // Closing the member manager returns to the properties panel, not straight to the chat.
+    // Closing the member manager returns to the properties sheet, not straight to the chat.
     fireEvent.press(screen.getByLabelText('关闭成员管理'));
     expect(screen.queryByLabelText('关闭成员管理')).toBeNull();
     expect(screen.getByLabelText('关闭属性面板')).toBeTruthy();
@@ -375,8 +373,8 @@ describe('群聊属性面板与隐私边界', () => {
   });
 });
 
-describe('属性面板触控与主题规范', () => {
-  test('模型触发、弹窗选项、操作按钮与启停开关的触控高度均不小于 48', async () => {
+describe('属性面板触控与内联下拉规范', () => {
+  test('模型触发、内联下拉选项、操作按钮与启停开关的触控高度均不小于 48', async () => {
     await openPanel();
     const trigger = await screen.findByLabelText('选择模型');
     expect(StyleSheet.flatten(trigger.props.style).minHeight).toBeGreaterThanOrEqual(48);
@@ -390,20 +388,28 @@ describe('属性面板触控与主题规范', () => {
     fireEvent.press(trigger);
     await screen.findByTestId('bot-model-picker');
     expect(StyleSheet.flatten(screen.getByLabelText('切换模型 Qwen4-Max').props.style).minHeight).toBeGreaterThanOrEqual(48);
-    expect(StyleSheet.flatten(screen.getByLabelText('取消').props.style).minHeight).toBeGreaterThanOrEqual(48);
   });
 
-  test('顶部弹窗覆盖安全区且模型弹窗可用返回键请求关闭', async () => {
+  test('模型采用卡片内联下拉（不叠加 Modal），可切换收起，点击遮罩关闭底部属性面板', async () => {
     await openPanel();
-    fireEvent.press(await screen.findByLabelText('选择模型'));
-    const modal = screen.UNSAFE_getByType(Modal);
-    expect(modal.props.visible).toBe(true);
-    expect(modal.props.statusBarTranslucent).toBe(true);
-    // Choosing the model that is already current is a no-op write on the cloud side and closes the sheet.
+    await screen.findByText('Qwen4-Max');
+    const trigger = screen.getByLabelText('选择模型');
+    expect(trigger.props.accessibilityState.expanded).toBe(false);
+    fireEvent.press(trigger);
+    await screen.findByTestId('bot-model-picker');
+    expect(screen.UNSAFE_queryAllByType(Modal)).toHaveLength(0);
+    expect(screen.getByLabelText('选择模型').props.accessibilityState.expanded).toBe(true);
+    // Picking a model collapses the dropdown immediately and awaits the async save.
     fireEvent.press(screen.getByLabelText('切换模型 Qwen4-Max'));
-    await waitFor(() => expect(screen.UNSAFE_getByType(Modal).props.visible).toBe(false));
-    fireEvent.press(await screen.findByLabelText('选择模型'));
-    act(() => { screen.UNSAFE_getByType(Modal).props.onRequestClose(); });
-    expect(screen.UNSAFE_getByType(Modal).props.visible).toBe(false);
+    expect(screen.queryByTestId('bot-model-picker')).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('选择模型').props.accessibilityState.disabled).toBe(false));
+    // Re-open and collapse by tapping the trigger again.
+    fireEvent.press(screen.getByLabelText('选择模型'));
+    await screen.findByTestId('bot-model-picker');
+    fireEvent.press(screen.getByLabelText('选择模型'));
+    expect(screen.queryByTestId('bot-model-picker')).toBeNull();
+    // Tapping the bottom sheet backdrop dismisses the properties sheet cleanly.
+    fireEvent.press(screen.getByLabelText('关闭属性面板遮罩'));
+    expect(screen.queryByLabelText('关闭属性面板')).toBeNull();
   });
 });

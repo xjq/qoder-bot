@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import { toUiError, unknownOutcome } from '../business/errors';
 import type { Bot, GroupMember } from '../business/types';
+import { CheckIcon, ChevronLeftIcon } from '../ui/icons';
 import { Mark } from '../ui/marks';
 import { layout, radius, type, useTheme } from '../ui/tokens';
 
@@ -125,64 +126,111 @@ export function GroupMembersScreen({ owner, bot, revision, onClose, onUpdated }:
   };
 
   const addable = candidates.filter(candidate => !rosterIds.includes(candidate.id));
-  const memberRow = (botId: string, name: string | null, avatar: Bot['avatar'] | null, archived: boolean, kind: 'current' | 'add') => {
+  const rowDisabled = busy || checking || Boolean(unknownTarget);
+  const memberRow = (botId: string, name: string | null, avatar: Bot['avatar'] | null, archived: boolean, kind: 'current' | 'add', index: number) => {
     const selected = target.includes(botId);
     const label = kind === 'current' ? `${selected ? '移除成员' : '保留成员'} ${name ?? botId}` : `${selected ? '取消添加' : '添加成员'} ${name ?? botId}`;
-    const trailing = kind === 'current' ? (selected ? '保留' : '移除') : (selected ? '已选' : '添加');
-    return <Pressable key={`${kind}-${botId}`} accessibilityRole="button" accessibilityLabel={label}
-      accessibilityState={{ selected, disabled: busy || checking || Boolean(unknownTarget) }}
-      disabled={busy || checking || Boolean(unknownTarget)} onPress={() => toggle(botId, archived)}
-      style={[styles.member, { borderColor: selected ? p.accent : p.line2, backgroundColor: selected ? p.active : p.card, opacity: busy || checking || unknownTarget ? 0.5 : 1 }]}>
-      <Mark look={avatar} dark={dark} size={28} />
-      <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flex: 1 }]}>{name ?? botId}</Text>
-      {archived ? <Text style={[type.caption, { color: p.ink3 }]}>已归档</Text> : null}
-      <Text style={[type.small, { color: selected ? p.accent : p.ink3 }]}>{trailing}</Text>
-    </Pressable>;
+    return (
+      <Pressable key={`${kind}-${botId}`} accessibilityRole="button" accessibilityLabel={label}
+        accessibilityState={{ selected, disabled: rowDisabled }}
+        disabled={rowDisabled} onPress={() => toggle(botId, archived)}
+        style={[styles.member, index > 0 ? [styles.divider, { borderColor: p.line }] : null, { opacity: rowDisabled ? 0.5 : 1 }]}>
+        <Mark look={avatar} dark={dark} size={30} />
+        <Text numberOfLines={1} style={[type.rowName, { color: archived ? p.ink3 : p.ink, flex: 1 }]}>{name ?? botId}</Text>
+        {archived ? (
+          <View style={[styles.badge, { backgroundColor: p.hover }]}>
+            <Text style={[type.caption, { color: p.ink3 }]}>已归档</Text>
+          </View>
+        ) : null}
+        <View style={[styles.checkCircle, {
+          borderColor: selected ? p.accent : p.line2,
+          backgroundColor: selected ? p.accent : 'transparent',
+        }]}>
+          {selected ? <CheckIcon size={14} color={p.primaryInk} /> : null}
+        </View>
+      </Pressable>
+    );
   };
 
-  return <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: p.main }}
-    contentContainerStyle={{ paddingTop: Math.max(insets.top, 16) }}>
-    <View style={[styles.screen, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-      <View style={styles.header}>
-        <Text style={[type.headerTitle, { color: p.ink }]}>群成员 · {bot.name}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭成员管理" disabled={busy} onPress={onClose} style={styles.close}>
-          <Text style={[type.rowName, { color: p.ink2 }]}>关闭</Text>
+  return (
+    <View style={{ flex: 1, backgroundColor: p.sidebar }}>
+      <View style={[styles.header, { paddingTop: insets.top, minHeight: layout.headerMinHeight + insets.top }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭成员管理" disabled={busy} onPress={onClose} style={styles.back}>
+          <ChevronLeftIcon size={20} color={p.ink2} />
+        </Pressable>
+        <View style={styles.titleBox}>
+          <Text numberOfLines={1} style={[type.headerTitle, { color: p.ink }]}>群成员 · {bot.name}</Text>
+          <Text style={[type.caption, { color: p.ink3 }]}>已选 {target.length}/{GROUP_MEMBERS_MAX}</Text>
+        </View>
+        <View style={styles.back} />
+      </View>
+
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={styles.screen}>
+        <View style={[styles.card, styles.noticeCard, { backgroundColor: p.card, borderColor: p.line }]}>
+          <Text style={[type.caption, { color: p.ink2 }]}>{SNAPSHOT_NOTICE}</Text>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[type.group, styles.sectionLabel, { color: p.ink2 }]}>当前成员</Text>
+          <View style={[styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
+            {loading && roster.length === 0 ? (
+              <Text style={[type.small, styles.emptyCard, { color: p.ink3 }]}>正在读取成员…</Text>
+            ) : roster.length === 0 ? (
+              <Text style={[type.small, styles.emptyCard, { color: p.ink3 }]}>暂无成员</Text>
+            ) : roster.map((member, index) => memberRow(member.botId, member.name, member.avatar, member.archived, 'current', index))}
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={[type.group, styles.sectionLabel, { color: p.ink2 }]}>添加成员</Text>
+          <View style={[styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
+            {addable.length === 0 ? (
+              <Text style={[type.small, styles.emptyCard, { color: p.ink3 }]}>暂无已加载的可添加普通 Bot</Text>
+            ) : addable.map((candidate, index) => memberRow(candidate.id, candidate.name, candidate.avatar, false, 'add', index))}
+            {nextPage ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="加载更多候选成员" disabled={busy || loading}
+                onPress={() => { if (nextPage) void load(nextPage, true); }}
+                style={[styles.member, styles.divider, { borderColor: p.line, opacity: busy || loading ? 0.45 : 1 }]}>
+                <Text style={[type.small, { color: p.accent }]}>{loading ? '正在加载…' : '加载更多候选成员…'}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      </ScrollView>
+
+      <View style={[styles.footer, { borderColor: p.line, backgroundColor: p.sidebar, paddingBottom: Math.max(insets.bottom, 12) }]}>
+        {tooMany ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>群成员最多 {GROUP_MEMBERS_MAX} 个</Text> : null}
+        {error ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{error}</Text> : null}
+        {notice ? <Text style={[type.small, { color: p.accent }]}>{notice}</Text> : null}
+        {unknownTarget ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="核对成员" disabled={checking} onPress={() => void check()}
+            style={[styles.save, { backgroundColor: p.card, borderWidth: 1, borderColor: p.line2, opacity: checking ? 0.45 : 1 }]}>
+            <Text style={[type.rowName, { color: p.accent }]}>{checking ? '核对中…' : '核对成员（只读）'}</Text>
+          </Pressable>
+        ) : null}
+        <Pressable accessibilityRole="button" accessibilityLabel="保存成员" disabled={!canSave} accessibilityState={{ disabled: !canSave }} onPress={() => void save()}
+          style={[styles.save, { backgroundColor: canSave ? p.primaryBg : p.primaryDisabledBg }]}>
+          <Text style={[type.button, { color: canSave ? p.primaryInk : p.primaryDisabledInk }]}>{busy ? '保存中…' : '保存成员'}</Text>
         </Pressable>
       </View>
-      <Text style={[type.caption, { color: p.ink2 }]}>{SNAPSHOT_NOTICE}</Text>
-      {loading && roster.length === 0 ? <Text style={[type.small, { color: p.ink3 }]}>正在读取成员…</Text> : null}
-      <Text style={[type.small, { color: p.ink2 }]}>当前成员（已选 {target.length}/{GROUP_MEMBERS_MAX}）</Text>
-      {roster.map(member => memberRow(member.botId, member.name, member.avatar, member.archived, 'current'))}
-      <Text style={[type.small, { color: p.ink2 }]}>添加成员</Text>
-      {addable.length === 0 ? <Text style={[type.small, { color: p.ink3 }]}>暂无已加载的可添加普通 Bot</Text> : null}
-      {addable.map(candidate => memberRow(candidate.id, candidate.name, candidate.avatar, false, 'add'))}
-      {nextPage ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="加载更多候选成员" disabled={busy || loading}
-          onPress={() => { if (nextPage) void load(nextPage, true); }}
-          style={[styles.member, { borderColor: p.line2, opacity: busy || loading ? 0.4 : 1 }]}>
-          <Text style={[type.small, { color: p.ink2 }]}>{loading ? '正在加载…' : '加载更多候选成员…'}</Text>
-        </Pressable>
-      ) : null}
-      {tooMany ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>群成员最多 {GROUP_MEMBERS_MAX} 个</Text> : null}
-      {error ? <Text accessibilityRole="alert" style={[type.small, { color: p.danger }]}>{error}</Text> : null}
-      {notice ? <Text style={[type.small, { color: p.ink2 }]}>{notice}</Text> : null}
-      {unknownTarget ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="核对成员" disabled={checking} onPress={() => void check()}
-          style={[styles.save, { backgroundColor: 'transparent', borderWidth: 1, borderColor: p.line2, opacity: checking ? 0.35 : 1 }]}>
-          <Text style={[type.rowName, { color: p.accent }]}>{checking ? '核对中…' : '核对成员（只读）'}</Text>
-        </Pressable>
-      ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="保存成员" disabled={!canSave} accessibilityState={{ disabled: !canSave }} onPress={() => void save()}
-        style={[styles.save, { backgroundColor: canSave ? p.primaryBg : p.primaryDisabledBg }]}>
-        <Text style={[type.button, { color: canSave ? p.primaryInk : p.primaryDisabledInk }]}>{busy ? '保存中…' : '保存成员'}</Text>
-      </Pressable>
     </View>
-  </ScrollView>;
+  );
 }
+
 const styles = StyleSheet.create({
-  screen: { paddingHorizontal: 20, gap: 12 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  close: { minHeight: layout.touchTarget, minWidth: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
-  member: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 12 },
-  save: { minHeight: 48, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, paddingBottom: 4 },
+  back: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
+  titleBox: { flex: 1, alignItems: 'center', gap: 1 },
+  screen: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, gap: 16 },
+  section: { gap: 8 },
+  sectionLabel: { paddingHorizontal: 4 },
+  card: { borderWidth: 1, borderRadius: radius.card, overflow: 'hidden' },
+  noticeCard: { paddingHorizontal: 14, paddingVertical: 10 },
+  emptyCard: { textAlign: 'center', paddingVertical: 18, paddingHorizontal: 14 },
+  divider: { borderTopWidth: 1 },
+  member: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 14, paddingVertical: 8 },
+  badge: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden' },
+  checkCircle: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  footer: { borderTopWidth: 1, paddingHorizontal: 16, paddingTop: 12, gap: 8 },
+  save: { minHeight: 48, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center' },
 });
