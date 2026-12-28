@@ -2,6 +2,39 @@
 
 本文件记录 QoderBot 每个正式版本的用户向变更。每次发版（推送 `v*` tag 发布 GitHub Release）时同步更新本文件，条目与对应 Release 正文保持一致。
 
+## [0.1.8] - 2026-12-28
+
+本版本把上一版仅在 Web 端提供的「新建 Bot 时选择模型」和「顶部 Bot 属性面板」带到 Windows、macOS、Android 与 iOS，并调整了 Android 的返回手势和群聊的后台命名。
+
+**✨ 新功能**
+
+- **顶部 Bot 属性面板扩展到全部客户端**
+Windows、macOS、Android 与 iOS 现在也可以点击顶部的 Bot 名称打开属性面板：单聊 Bot 可切换模型，并查看、开启或关闭定时任务；群聊 Bot 的面板显示群成员列表，可进入成员管理。上一版本的 Web 端面板保持不变（#127）。
+- **新建 Bot 时可选择模型（全部客户端）**
+桌面端与移动端新建 Bot 时，可以在模型列表中选择要使用的模型；账号没有 Qwen4-Max 时默认选中列表中的第一个可用模型（#122）。
+- **Android 右滑与返回键按层级返回**
+在 Android 上从屏幕边缘右滑或按返回键不再直接退出应用，而是按「群成员管理 → Bot 属性面板 → 聊天页 → Bot 列表」逐级返回；只有在主界面且没有打开任何页面或浮层时才会退出应用。群成员保存过程中返回不会关闭页面（#129）。
+- **群聊后台命名与普通 Bot 区分**
+新建群聊在云端使用以 `qoder-group_` 开头的名称，与普通 Bot 的 `qoderbot_` 区分。界面上显示的仍是群名本身，不带前缀；已有的群聊在界面上重命名后改用新前缀，列表与聊天不受影响（#130）。
+
+**📦 发布与更新**
+
+- Android 安装包 versionCode 递增至 9，`android-update.json` 更新清单同步更新。
+- Android 关闭了系统的预测性返回手势，以保证右滑按上述层级返回。
+
+**⚠️ 已知限制**
+
+- 四端的新建 Bot 模型选择与属性面板已通过桌面真实窗口和 Android 模拟器连接真实云端的测试；Mac、iPhone 与 Android 真机上的人工验证尚未执行，包括深色主题下的显示、键盘弹出时的遮挡，以及在手机上切换模型、启停定时任务后重启应用是否保持。
+- 属性面板中有一个待确认的现象：某测试账号的对话里提到过每天 20:00 的提醒任务，但桌面端属性面板读到的定时任务为 0 条，尚未确认是任务已归档、属于其他 Bot，还是列表遗漏。
+- Android 的返回层级通过了自动化测试与模拟器实测，真机上从屏幕边缘右滑的验收尚未执行；Android 16 机型上的返回动画未确认。
+- 群聊新命名的真实云端验证在 Web 端完成，Android、iOS 与桌面端上新建群聊和改名后的表现尚未实测。
+- 已有 Bot 不会自动切换到 Qwen4-Max，需要单独执行一次迁移；迁移工具已具备，尚未执行。
+- Windows 安装包未代码签名，首次运行或更新安装可能触发 SmartScreen 安全提示；macOS 包未签名未公证，首次打开需右键 → 打开，升级请手动下载新 zip。
+- Android 应用内更新的真机全链路验收尚未完成；此前安装测试签名包的设备需卸载后重装（卸载会清除本地数据）。本版本仍不提供 iOS 安装包。
+- 新外观（上一版本引入）的 Android 与 iPhone 真机验收仍未执行。桌面端图片消息仍以占位卡片展示；Firefox 下侧栏滚动条静止时仍显示。
+
+**资产清单**：Windows NSIS 安装包（`.exe`）、`.exe.blockmap`、`latest.yml`；Android 正式签名 APK（`QoderBot-Android-0.1.8.apk`）、`android-update.json`；macOS universal zip（`QoderBot-0.1.8-mac.zip`）、`latest-mac.yml`。
+
 ## [0.1.7] - 2026-12-28
 
 本版本把设计系统 v0.2.0 的新外观带到全部客户端，包括此前未改版的 Android 与 iOS；Web 端新增 Bot 模型选择、顶部 Bot 属性面板与原地设置菜单，Android 端支持随消息发送图片与文件。
@@ -301,3 +334,4 @@ SSE 增量输出、断线自动补齐、随时打断当前轮并在同会话继�
 [0.1.0]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.0
 [0.1.6]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.6
 [0.1.7]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.7
+[0.1.8]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.8
