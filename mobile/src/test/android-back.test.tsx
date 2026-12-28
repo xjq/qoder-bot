@@ -2,7 +2,7 @@
 // any time (each screen owns its own), so a back press unwinds the screen's layers from the top and
 // only the Bot list itself lets the system leave the app.
 import React from 'react';
-import { BackHandler, Modal, Platform } from 'react-native';
+import { BackHandler, Platform } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import App from '../../App';
@@ -244,17 +244,7 @@ describe('聊天页 Composer 内联浮层', () => {
 });
 
 describe('聊天页群成员管理浮层', () => {
-  test('从顶栏打开：返回关闭成员管理并回到聊天页', async () => {
-    const onBack = renderChat(chatOwner(), groupBot);
-    fireEvent.press(await screen.findByLabelText('群成员管理'));
-    await screen.findByLabelText('关闭成员管理');
-    expect(back.press()).toBe(true);
-    expect(screen.queryByLabelText('关闭成员管理')).toBeNull();
-    expect(onBack).not.toHaveBeenCalled();
-    expect(back.press()).toBe(true);
-    expect(onBack).toHaveBeenCalledTimes(1);
-  });
-
+  // The member manager opens only from the properties sheet, so back always unwinds through the sheet.
   test('从属性面板打开：返回先关成员管理回到属性面板，再关面板，最后回到 Bot 列表', async () => {
     const onBack = renderChat(chatOwner(), groupBot);
     fireEvent.press(await screen.findByLabelText('研发群 属性'));
@@ -278,7 +268,8 @@ describe('聊天页群成员管理浮层', () => {
     const onBack = renderChat(owner, groupBot);
     // 阿月 is an addable candidate Bot, so adding it makes the target differ from the cloud roster.
     owner.listBots.mockResolvedValue({ data: { items: [{ ...chatBot, id: 'bot-9', name: '阿月' }], nextPage: null, cache, previews: {} }, revision: 'r1' });
-    fireEvent.press(await screen.findByLabelText('群成员管理'));
+    fireEvent.press(await screen.findByLabelText('研发群 属性'));
+    fireEvent.press(await screen.findByLabelText('管理成员'));
     fireEvent.press(await screen.findByLabelText('添加成员 阿月'));
     fireEvent.press(screen.getByLabelText('保存成员'));
     await waitFor(() => expect(owner.updateGroupMembers).toHaveBeenCalledWith('agent_group', ['bot-1', 'bot-9']));
@@ -293,6 +284,10 @@ describe('聊天页群成员管理浮层', () => {
     await screen.findByText('成员已更新');
     expect(back.press()).toBe(true);
     expect(screen.queryByLabelText('关闭成员管理')).toBeNull();
+    expect(screen.getByLabelText('关闭属性面板')).toBeTruthy();
+    expect(onBack).not.toHaveBeenCalled();
+    expect(back.press()).toBe(true);
+    expect(screen.queryByLabelText('关闭属性面板')).toBeNull();
     expect(onBack).not.toHaveBeenCalled();
     expect(back.press()).toBe(true);
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -314,17 +309,16 @@ describe('主界面子页', () => {
     expect(back.press()).toBe(false);
   });
 
-  test('创建 Bot 页的模型弹窗先由原生 Modal 消费返回，子页保持打开', async () => {
+  test('创建 Bot 页的模型下拉先于子页关闭，子页保持打开', async () => {
     const owner = chatOwner(null);
     render(wrap(<HomeScreen owner={owner} revision="r1" onOpenChat={jest.fn()} onOpenConfig={jest.fn()} />));
     fireEvent.press(await screen.findByLabelText('创建 Bot'));
     fireEvent.press(await screen.findByLabelText('模型'));
-    // HomeScreen renders its dialogs as Modal too; only the model picker is visible.
-    const picker = () => screen.UNSAFE_getAllByType(Modal).find(node => node.props.visible);
-    await waitFor(() => expect(picker()).toBeTruthy());
-    // A native Modal takes Android back itself through onRequestClose; the BackHandler below is not reached.
-    act(() => { picker()!.props.onRequestClose(); });
-    expect(picker()).toBeUndefined();
+    await screen.findByTestId('model-picker');
+    // The dropdown is an inline layer, so the single HomeScreen listener closes it first.
+    expect(back.active()).toBe(1);
+    expect(back.press()).toBe(true);
+    expect(screen.queryByTestId('model-picker')).toBeNull();
     expect(screen.getByLabelText('Bot 名字')).toBeTruthy();
     expect(back.press()).toBe(true);
     expect(screen.queryByLabelText('Bot 名字')).toBeNull();

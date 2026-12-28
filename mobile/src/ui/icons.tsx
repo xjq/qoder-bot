@@ -27,8 +27,9 @@ export function StopIcon({ size = 14, color }: IconProps) {
 }
 
 export function CloseIcon({ size = 18, color }: IconProps) {
+  const { p } = useTheme()
   return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke={color} strokeWidth={STROKE} strokeLinecap="round">
+    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke={use(color, p.ink2)} strokeWidth={STROKE} strokeLinecap="round">
       <Path d="M5 5l10 10M15 5L5 15" />
     </Svg>
   )
@@ -64,6 +65,12 @@ export function ChevronRightIcon({ size = 16, color }: IconProps) {
   const { p } = useTheme()
   return h(Svg, { width: size, height: size, viewBox: '0 0 20 20', fill: 'none', stroke: use(color, p.ink2), strokeWidth: STROKE, strokeLinecap: 'round', strokeLinejoin: 'round' },
     h(Path, { d: 'M7.5 4.5L13 10l-5.5 5.5' }))
+}
+
+export function ChevronDownIcon({ size = 16, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 20 20', fill: 'none', stroke: use(color, p.ink2), strokeWidth: STROKE, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Path, { d: 'M4.5 7.5L10 13l5.5-5.5' }))
 }
 
 export function ClockIcon({ size = 16, color }: IconProps) {
@@ -102,4 +109,31 @@ export function DotsIcon({ size = 20, color }: IconProps) {
     h(Circle, { cx: 4.5, cy: 10, r: 1.6 }),
     h(Circle, { cx: 10, cy: 10, r: 1.6 }),
     h(Circle, { cx: 15.5, cy: 10, r: 1.6 }))
+}
+
+export function EditIcon({ size = 18, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: use(color, p.ink2), strokeWidth: STROKE, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Path, { d: 'M12 20h9' }),
+    h(Path, { d: 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z' }))
+}
+
+export function FolderIcon({ size = 18, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: use(color, p.ink2), strokeWidth: STROKE, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Path, { d: 'M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z' }))
+}
+
+export function ArchiveIcon({ size = 18, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: use(color, p.ink2), strokeWidth: STROKE, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Rect, { x: 2, y: 3, width: 20, height: 5, rx: 1 }),
+    h(Path, { d: 'M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4' }))
+}
+
+export function KeyIcon({ size = 18, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: use(color, p.ink2), strokeWidth: STROKE, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Circle, { cx: 7.5, cy: 15.5, r: 5.5 }),
+    h(Path, { d: 'm21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3' }))
 }

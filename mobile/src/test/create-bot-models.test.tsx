@@ -216,13 +216,13 @@ describe('创建页模型目录生命周期', () => {
   });
 });
 
-describe('创建页模型选择弹层', () => {
+describe('创建页模型内联下拉', () => {
   const open = async () => {
     fireEvent.press(screen.getByRole('button', { name: '模型' }));
-    await screen.findByText('选择模型');
+    await screen.findByTestId('model-picker');
   };
 
-  test('打开前收起软键盘；选择另一模型会关闭弹层、轮换 operationId 并清空上次错误', async () => {
+  test('打开前收起软键盘；选择另一模型会收起下拉、轮换 operationId 并清空上次错误', async () => {
     const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
     try {
       const { onCreate, onClearError, rerender } = mount({ loadModels: async () => catalog([['mode-a', 'Mode A'], ['mode-b', 'Mode B']], 'mode-a') });
@@ -231,11 +231,11 @@ describe('创建页模型选择弹层', () => {
       onClearError.mockClear();
       fireEvent.press(screen.getByRole('button', { name: '模型' }));
       expect(dismiss).toHaveBeenCalledTimes(1);
-      await screen.findByText('选择模型');
+      await screen.findByTestId('model-picker');
       fireEvent.changeText(screen.getByLabelText('Bot 名字'), '助手');
       onClearError.mockClear();
       fireEvent.press(screen.getByLabelText('选择模型 Mode B'));
-      await waitFor(() => expect(screen.queryByText('选择模型')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('model-picker')).toBeNull());
       expect(screen.getByText('Mode B')).toBeOnTheScreen();
       expect(onClearError).toHaveBeenCalledTimes(1);
       fireEvent.press(screen.getByRole('button', { name: '创建' }));
@@ -244,14 +244,14 @@ describe('创建页模型选择弹层', () => {
     } finally { dismiss.mockRestore(); }
   });
 
-  test('重复点选当前模型只关闭弹层，不轮换 operationId', async () => {
+  test('重复点选当前模型只收起下拉，不轮换 operationId', async () => {
     const { onCreate, onClearError, ids } = mount({ loadModels: async () => catalog([['mode-a', 'Mode A']], 'mode-a') });
     await screen.findByText('Mode A');
     await open();
     const current = screen.getByLabelText('选择模型 Mode A');
     expect(current.props.accessibilityState).toEqual({ selected: true });
     fireEvent.press(current);
-    await waitFor(() => expect(screen.queryByText('选择模型')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('model-picker')).toBeNull());
     expect(onClearError).not.toHaveBeenCalled();
     // op-1: the draft at mount. op-2: the catalog's default selection. Re-picking it added none.
     expect(ids).toHaveLength(2);
@@ -261,38 +261,35 @@ describe('创建页模型选择弹层', () => {
     expect(nameOf(onCreate.mock.calls[0][0])).toBe('op-3');
   });
 
-  test('真实账号规模（24 个模型）全部可滚动选择，选中项高亮；遮罩与取消均可关闭', async () => {
+  test('真实账号规模（24 个模型）全部可滚动选择，选中项高亮；再次点击触发器可收起', async () => {
     const entries: [string, string][] = Array.from({ length: 24 }, (_, index) => [`mode-${index}`, `Model ${index}`] as [string, string]);
     const { onCreate } = mount({ loadModels: async () => catalog(entries, 'mode-17') });
     await screen.findByText('Model 17');
     await open();
     expect(screen.getAllByLabelText(/^选择模型 /)).toHaveLength(24);
     fireEvent.press(screen.getByLabelText('选择模型 Model 23'));
-    await waitFor(() => expect(screen.queryByText('选择模型')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('model-picker')).toBeNull());
     await open();
-    fireEvent.press(screen.getByLabelText('关闭弹窗'));
-    await waitFor(() => expect(screen.queryByText('选择模型')).toBeNull());
-    await open();
-    fireEvent.press(screen.getByLabelText('取消'));
-    await waitFor(() => expect(screen.queryByText('选择模型')).toBeNull());
+    fireEvent.press(screen.getByRole('button', { name: '模型' }));
+    await waitFor(() => expect(screen.queryByTestId('model-picker')).toBeNull());
     fireEvent.changeText(screen.getByLabelText('Bot 名字'), '助手');
     fireEvent.press(screen.getByRole('button', { name: '创建' }));
     expect(onCreate.mock.calls[0][0]).toMatchObject({ modelId: 'mode-23' });
   });
 
-  test('目录加载中或为空时触发器禁用，不打开弹层', async () => {
+  test('目录加载中或为空时触发器禁用，不展开下拉', async () => {
     const pending = deferred<ModelCatalog>();
     const { rerender } = mount({ loadModels: () => pending.promise });
     const trigger = screen.getByRole('button', { name: '模型' });
     expect(trigger).toBeDisabled();
-    expect(trigger.props.accessibilityState).toEqual({ disabled: true, busy: true });
+    expect(trigger.props.accessibilityState).toEqual({ disabled: true, busy: true, expanded: false });
     fireEvent.press(trigger);
-    expect(screen.queryByText('选择模型')).toBeNull();
+    expect(screen.queryByTestId('model-picker')).toBeNull();
     pending.resolve(catalog([]));
     await screen.findByText('暂无可用模型');
     expect(trigger).toBeDisabled();
     fireEvent.press(trigger);
-    expect(screen.queryByText('选择模型')).toBeNull();
+    expect(screen.queryByTestId('model-picker')).toBeNull();
     rerender({});
   });
 });
@@ -508,31 +505,24 @@ describe('创建页模型区浅色/深色主题', () => {
     return found;
   };
 
-  test.each([false, true])('模型弹层在深色=%s 下使用该主题的文字、卡片、选中态与遮罩', async isDark => {
+  test.each([false, true])('模型内联下拉在深色=%s 下使用该主题的文字、卡片与选中态', async isDark => {
     const p = isDark ? dark : light;
     const { rerender } = mount({ loadModels: async () => catalog([['mode-a', 'Mode A'], ['mode-b', 'Mode B']], 'mode-a') }, isDark);
     await screen.findByText('Mode A');
     fireEvent.press(screen.getByRole('button', { name: '模型' }));
-    await screen.findByText('选择模型');
+    await screen.findByTestId('model-picker');
     expect(screen.getByTestId('model-picker')).toHaveStyle({ backgroundColor: p.card, borderColor: p.line });
-    // The backdrop carries the theme scrim, and the modal shadow takes the appearance's opacity.
-    expect(StyleSheet.flatten(hostParentOf('model-picker').props.style ?? undefined)?.backgroundColor).toBe(p.scrim);
-    const sheetStyle = StyleSheet.flatten(screen.getByTestId('model-picker').props.style) ?? {};
-    expect(sheetStyle.shadowOpacity).toBe(isDark ? 0.52 : 0.16);
-    expect(screen.getByText('选择模型')).toHaveStyle({ color: p.ink });
     const selected = screen.getByLabelText('选择模型 Mode A');
     const other = screen.getByLabelText('选择模型 Mode B');
-    expect(selected).toHaveStyle({ backgroundColor: p.active });
+    expect(selected).toHaveStyle({ backgroundColor: p.accentSoft });
     // The selected row reads in the accent ink; the unselected row in the theme's primary ink.
     expect(within(selected).getByText('Mode A')).toHaveStyle({ color: p.accent });
     expect(other).toHaveStyle({ backgroundColor: p.card });
     expect(screen.getByText('Mode B')).toHaveStyle({ color: p.ink });
-    expect(screen.getByLabelText('取消')).toHaveStyle({ borderColor: p.line2 });
-    expect(screen.getByText('取消')).toHaveStyle({ color: p.ink });
     fireEvent.press(other);
-    await waitFor(() => expect(screen.queryByText('选择模型')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('model-picker')).toBeNull());
     // Closed: the trigger shows the selection with the same theme's ink on the card surface.
-    expect(screen.getByRole('button', { name: '模型' })).toHaveStyle({ backgroundColor: p.card, borderColor: p.line2 });
+    expect(screen.getByRole('button', { name: '模型' })).toHaveStyle({ backgroundColor: p.card });
     expect(screen.getByText('Mode B')).toHaveStyle({ color: p.ink });
     expect(screen.getByText('模型')).toHaveStyle({ color: p.ink2 });
     rerender({});
@@ -547,7 +537,7 @@ describe('创建页模型区浅色/深色主题', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('无法加载可用模型：服务暂时不可用');
     expect(screen.getByRole('button', { name: '创建' })).toHaveStyle({ backgroundColor: p.primaryDisabledBg });
     expect(screen.getByText('创建')).toHaveStyle({ color: p.primaryDisabledInk });
-    expect(screen.getByLabelText('Bot 名字')).toHaveStyle({ color: p.ink, backgroundColor: p.card });
+    expect(screen.getByLabelText('Bot 名字')).toHaveStyle({ color: p.ink, backgroundColor: p.sidebar });
     expect(screen.getByLabelText('重新加载模型')).toHaveStyle({ borderColor: p.line2 });
   });
 

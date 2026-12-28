@@ -287,11 +287,14 @@ describe('HomeScreen 分组折叠与展开 (Issue #78)', () => {
   test('flips the arrow and accessibilityState with the collapse state', async () => {
     renderHome(groupedOwner());
     await screen.findByText('周报助手');
-    expect(screen.getByLabelText('展开或收起分组 工作').props.accessibilityState).toEqual({ expanded: true });
-    expect(screen.getByText(/▾ 工作 · 2/)).toBeTruthy();
-    fireEvent.press(screen.getByLabelText('展开或收起分组 工作'));
+    const heading = screen.getByLabelText('展开或收起分组 工作');
+    expect(heading.props.accessibilityState).toEqual({ expanded: true });
+    expect(screen.getByText('工作')).toBeTruthy();
+    expect(screen.getByText('2')).toBeTruthy();
+    fireEvent.press(heading);
     expect(screen.getByLabelText('展开或收起分组 工作').props.accessibilityState).toEqual({ expanded: false });
-    expect(screen.getByText(/▸ 工作 · 2/)).toBeTruthy();
+    expect(screen.getByText('工作')).toBeTruthy();
+    expect(screen.getByText('2')).toBeTruthy();
   });
 
   test('restores persisted collapse state on mount and keeps the header visible', async () => {

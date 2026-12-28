@@ -396,9 +396,11 @@ describe('ConfigScreen 的瞬态 PAT 候选', () => {
     await waitFor(() => expect(screen.getByText('连接结果未知，请核对后重试')).toBeOnTheScreen());
     expect(screen.getByLabelText('PAT')).toHaveProp('value', '');
   });
-  test('configured 可验证新 PAT，拒绝保留候选且旧连接仍由 owner 保持', async () => {
+  test('configured 默认折叠 PAT 输入，展开后可验证新 PAT，拒绝保留候选且旧连接仍由 owner 保持', async () => {
     const pending = deferred<boolean>(); const connect = jest.fn(() => pending.promise); const disconnect = jest.fn();
     render(boundary(<ConfigScreen {...base} configured onConnect={connect} onDisconnect={disconnect} />));
+    expect(screen.queryByLabelText('PAT')).toBeNull();
+    fireEvent.press(screen.getByRole('button', { name: '更新 PAT' }));
     expect(screen.getByLabelText('PAT')).toHaveProp('value', '');
     expect(screen.getByLabelText('PAT')).toHaveProp('secureTextEntry', true);
     fireEvent.changeText(screen.getByLabelText('PAT'), 'new-candidate');
@@ -417,6 +419,7 @@ describe('ConfigScreen 的瞬态 PAT 候选', () => {
   test.each(['verified', 'unknown', 'rejected'] as const)('configured 更新 %s 清明文，不擅自断开旧连接', async outcome => {
     const pending = deferred<boolean>(); const connect = jest.fn(() => pending.promise); const disconnect = jest.fn();
     render(boundary(<ConfigScreen {...base} configured onConnect={connect} onDisconnect={disconnect} />));
+    fireEvent.press(screen.getByRole('button', { name: '更新 PAT' }));
     fireEvent.changeText(screen.getByLabelText('PAT'), 'new-candidate');
     fireEvent.press(screen.getByRole('button', { name: '更新连接' }));
     await act(async () => {
@@ -455,6 +458,7 @@ describe('ConfigScreen 的瞬态 PAT 候选', () => {
     view.rerender(boundary(<ConfigScreen {...base} busy onConnect={connect} />));
     expect(screen.getByLabelText('PAT')).toHaveProp('editable', false);
     view.rerender(boundary(<ConfigScreen {...base} configured onConnect={connect} onDisconnect={disconnect} />));
+    fireEvent.press(screen.getByRole('button', { name: '更新 PAT' }));
     expect(screen.getByLabelText('PAT')).toHaveProp('value', '');
     expect(screen.getByLabelText('PAT')).toHaveProp('secureTextEntry', true);
     expect(screen.getByRole('button', { name: '更新连接' })).toBeDisabled();

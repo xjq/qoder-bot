@@ -10,7 +10,7 @@ import { Composer, type MentionCandidate } from '../components/Composer';
 import { MessageList } from '../components/MessageList';
 import { ChevronLeftIcon, ChevronRightIcon } from '../ui/icons';
 import { BotMark } from '../ui/marks';
-import { layout, radius, type, useTheme } from '../ui/tokens';
+import { elevation, layout, radius, type, useTheme } from '../ui/tokens';
 import { GroupMembersScreen } from './GroupMembersScreen';
 import { BotPropertiesScreen } from './BotPropertiesScreen';
 import type { ChatConnectionState } from './useBotProperties';
@@ -25,13 +25,13 @@ export interface ChatScreenProps {
 }
 
 export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }: ChatScreenProps) {
-  const { dark, p, status } = useTheme();
+  const { dark, p } = useTheme();
   const insets = useSafeAreaInsets();
   const [currentBot, setCurrentBot] = useState(bot);
   const [showMembers, setShowMembers] = useState(false);
-  // Issue #127: the top-bar Bot pill opens the properties panel over the chat. The panel is an
-  // overlay, so opening or closing it keeps the ChatView mounted: no Session rebuild, no stream
-  // reconnect, and the draft, attachments and scroll position stay where they are.
+  // The top-bar Bot pill opens the 85%-height bottom properties sheet over the chat. Because the
+  // sheet is an in-tree overlay, opening or closing it keeps ChatView mounted: no Session rebuild,
+  // no stream reconnect, and the draft, attachments and scroll position stay intact.
   const [showProperties, setShowProperties] = useState(false);
   // True while the member manager is saving; Android back must not close it then.
   const [membersBusy, setMembersBusy] = useState(false);
@@ -41,7 +41,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   const [chatConnection, setChatConnection] = useState<ChatConnectionState | null>(null);
   const [activeBusy, setActiveBusy] = useState(false);
   const isGroup = currentBot.kind === 'group';
-  // The authoritative group roster is shared by the @ picker and the properties panel, so both
+  // The authoritative group roster is shared by the @ picker and the properties sheet, so both
   // always show the same list. Read-only, generation guarded, refreshed after a member write.
   const [groupRoster, setGroupRoster] = useState<GroupMember[] | null>(null);
   const [groupRosterLoading, setGroupRosterLoading] = useState(false);
@@ -172,23 +172,36 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   return (
     // Android edge-to-edge ignores adjustResize; keyboard-event padding lifts composer + @ picker (iOS unchanged).
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: p.main }}>
-      <View style={[styles.header, { paddingTop: insets.top, minHeight: layout.headerMinHeight + insets.top, borderColor: p.line }]}>
+      {/* Borderless floating header: Back on the left, dead-center Bot pill, symmetric spacer on the right. */}
+      <View style={[styles.header, { paddingTop: insets.top, minHeight: layout.headerMinHeight + insets.top }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回 Bot 列表" onPress={onBack} style={styles.back}>
           <ChevronLeftIcon size={20} color={p.ink2} />
-          <Text style={[type.button, { color: p.ink2 }]}>返回</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${currentBot.name} 属性`} accessibilityState={{ expanded: showProperties }}
-          onPress={() => { Keyboard.dismiss(); setShowMembers(false); setShowProperties(true); }} style={styles.title}>
-          <BotMark bot={currentBot} dark={dark} size={24} />
-          <Text numberOfLines={1} style={[type.headerTitle, { color: p.ink, flexShrink: 1 }]}>{currentBot.name}</Text>
-          {isGroup ? <View style={[styles.kindBadge, { backgroundColor: p.tagBg }]}><Text style={[type.caption, { color: p.tagInk }]}>群聊</Text></View> : null}
-          <ChevronRightIcon size={14} color={p.ink3} />
-        </Pressable>
-        {currentBot.kind === 'group' ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="群成员管理" onPress={() => { Keyboard.dismiss(); setShowMembers(true); }} style={styles.back}>
-            <Text style={[type.button, { color: p.accent }]}>成员</Text>
+        <View style={styles.pillSlot}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${currentBot.name} 属性`}
+            accessibilityState={{ expanded: showProperties }}
+            onPress={() => { Keyboard.dismiss(); setShowMembers(false); setShowProperties(true); }}
+            style={styles.pillHit}
+          >
+            <View style={[styles.pill, {
+              backgroundColor: p.card,
+              borderColor: showProperties ? p.composerBorderFocus : p.line,
+              ...elevation('raised', dark),
+            }]}>
+              <BotMark bot={currentBot} dark={dark} size={24} />
+              <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flexShrink: 1 }]}>{currentBot.name}</Text>
+              {isGroup ? (
+                <View style={[styles.kindBadge, { backgroundColor: p.accentSoft }]}>
+                  <Text style={[type.caption, { color: p.accent }]}>群聊</Text>
+                </View>
+              ) : null}
+              <ChevronRightIcon size={14} color={p.ink3} />
+            </View>
           </Pressable>
-        ) : <View style={styles.back} />}
+        </View>
+        <View style={styles.back} />
       </View>
 
       {session ? (
@@ -222,19 +235,17 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
         </View>
       )}
 
-      {/* The properties panel sits under the member manager, so "管理成员" opens it on top and closing
-          the manager returns to the panel. Both cover the header; hardware back closes them first. */}
+      {/* Properties bottom sheet sits under the member manager so "管理成员" opens on top and closing
+          returns to the sheet. Both render as overlays so ChatView stays mounted beneath. */}
       {showProperties ? (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: p.main }]}>
-          <BotPropertiesScreen owner={owner} bot={currentBot} revision={revision} routineVersion={routineVersion}
-            connection={effectiveConnection} blocked={blocked || cache?.stale === true} chatStale={effectiveConnection.stale}
-            activeBusy={activeBusy} members={groupRoster} membersLoading={groupRosterLoading}
-            onOpenMembers={isGroup ? () => { Keyboard.dismiss(); setShowMembers(true); } : undefined}
-            onArchived={onArchived} onClose={() => setShowProperties(false)} />
-        </View>
+        <BotPropertiesScreen owner={owner} bot={currentBot} revision={revision} routineVersion={routineVersion}
+          connection={effectiveConnection} blocked={blocked || cache?.stale === true} chatStale={effectiveConnection.stale}
+          activeBusy={activeBusy} members={groupRoster} membersLoading={groupRosterLoading}
+          onOpenMembers={isGroup ? () => { Keyboard.dismiss(); setShowMembers(true); } : undefined}
+          onArchived={onArchived} onClose={() => setShowProperties(false)} />
       ) : null}
       {showMembers && currentBot.kind === 'group' ? (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: p.main }]}>
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: p.sidebar }]}>
           <GroupMembersScreen owner={owner} bot={currentBot} revision={revision}
             onClose={() => setShowMembers(false)} onUpdated={updated => setCurrentBot(updated)}
             onBusyChange={setMembersBusy} />
@@ -309,18 +320,38 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
     if (session.welcome?.status === 'sent') chat.confirmWelcome(session.welcome);
   }, [welcomeStatus, welcomeMessageId]);
 
+  // Aligned with Web/Desktop: never show a permanent "云端已连接" strip in normal connected state.
+  // Surface a concise banner only when offline/reconnecting/loading/error or during group generation.
+  const stale = state.readOnly || cache?.stale === true;
+  const showBanner = state.connection !== 'ready' || stale || (isGroup && busy);
+  const bannerLabel = stale && state.connection === 'ready'
+    ? '离线缓存 · 只读'
+    : state.connection === 'ready' && isGroup && busy
+      ? '成员回复中…'
+      : `${connection}${isGroup && busy ? ' · 成员回复中…' : ''}${stale ? ' · 离线缓存只读' : ''}`;
+
   return (
     <View style={{ flex: 1 }}>
-      <View style={[styles.status, { borderColor: p.line }]}>
-        <Text style={[type.caption, { color: p.ink2 }]}>
-          {connection}{isGroup && busy ? ' · 成员回复中…' : ''}{state.readOnly || cache?.stale ? ' · 离线缓存只读' : ''}
-        </Text>
-        {state.error && state.connection !== 'ready' ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="同步历史与状态" onPress={chat.resync}>
-            <Text style={[type.caption, { color: p.accent }]}>同步历史与状态</Text>
-          </Pressable>
-        ) : null}
-      </View>
+      {showBanner ? (
+        <View style={[styles.status, {
+          backgroundColor: state.connection === 'error' ? status.danger.background
+            : stale || state.connection === 'reconnecting' ? status.warning.background : p.hover,
+          borderColor: state.connection === 'error' ? status.danger.border
+            : stale || state.connection === 'reconnecting' ? status.warning.border : p.line,
+        }]}>
+          <Text style={[type.caption, {
+            color: state.connection === 'error' ? status.danger.text
+              : stale || state.connection === 'reconnecting' ? status.warning.text : p.ink2,
+          }]}>
+            {bannerLabel}
+          </Text>
+          {state.error && state.connection !== 'ready' ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="同步历史与状态" onPress={chat.resync}>
+              <Text style={[type.caption, { color: p.accent }]}>同步历史与状态</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
 
       {state.error ? (
         <Text accessibilityRole="alert" style={[type.small, { color: p.danger, paddingHorizontal: 16, paddingBottom: 4 }]}>
@@ -366,14 +397,23 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 8, borderBottomWidth: 1 },
-  back: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, flexDirection: 'row', gap: 2, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 },
-  // The top-bar Bot pill: at least the 48dp touch target, centred, a single truncated name line.
-  title: { flex: 1, minHeight: layout.touchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 4 },
-  kindBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.control, overflow: 'hidden' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 4 },
+  back: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, justifyContent: 'center', alignItems: 'center' },
+  pillSlot: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  // Touch area keeps ≥48dp while the visible capsule stays compact (40dp) and dead-center.
+  pillHit: { minHeight: layout.touchTarget, maxWidth: '100%', justifyContent: 'center', alignItems: 'center' },
+  pill: {
+    height: 40, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingLeft: 8, paddingRight: 12, borderRadius: radius.pill, borderWidth: 1,
+  },
+  kindBadge: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden' },
   start: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 28 },
-  primary: { minHeight: 48, minWidth: 160, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
-  status: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 6, borderBottomWidth: 1 },
+  primary: { minHeight: 48, minWidth: 160, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
+  status: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginHorizontal: 16, marginBottom: 6, paddingHorizontal: 12, paddingVertical: 6,
+    borderRadius: radius.control, borderWidth: 1,
+  },
   recovery: { marginHorizontal: 12, marginBottom: 6, padding: 12, gap: 10, borderRadius: radius.card, borderWidth: 1 },
   smallButton: { minHeight: layout.touchTarget, paddingHorizontal: 12, borderRadius: radius.control, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 });

@@ -301,16 +301,19 @@ describe('GroupMembersScreen 成员管理', () => {
 });
 
 describe('ChatScreen 群聊接线', () => {
-  test('群聊页提供成员入口、运行态文案与 @ 名录', async () => {
+  test('群聊页经顶部胶囊属性面板提供成员入口，正常连接态不常驻状态灰条，运行态展示成员回复提示与 @ 名录', async () => {
     const fake = fakeOwner();
     render(wrap(<ChatScreen owner={fake.owner} bot={groupBot} revision="r1" blocked={false} onBack={jest.fn()} onArchived={jest.fn()} />));
     await waitFor(() => expect(fake.owner.subscribeSession).toHaveBeenCalled());
     await act(async () => { fake.emit?.({ event: { type: 'ready', sessionId: 'sess_g' }, frameId: null }); });
-    await screen.findByText(/云端已连接/);
+    expect(screen.queryByText(/云端已连接/)).toBeNull();
+    expect(screen.queryByLabelText('群成员管理')).toBeNull();
     expect(fake.owner.getGroupMembers).toHaveBeenCalledWith('agent_group');
-    fireEvent.press(screen.getByLabelText('群成员管理'));
+    fireEvent.press(screen.getByLabelText('研发群 属性'));
+    fireEvent.press(await screen.findByLabelText('管理成员'));
     await screen.findByText('成员变更仅对之后新建的会话生效，既有会话沿用旧名录。');
     fireEvent.press(screen.getByLabelText('关闭成员管理'));
+    fireEvent.press(screen.getByLabelText('关闭属性面板'));
     await act(async () => {
       fake.emit?.({ event: { type: 'session.status', sessionId: 'sess_g', status: 'running' }, frameId: 'e1' });
     });
@@ -325,7 +328,7 @@ describe('ChatScreen 群聊接线', () => {
     render(wrap(<ChatScreen owner={fake.owner} bot={chatBot1} revision="r1" blocked={false} onBack={jest.fn()} onArchived={jest.fn()} />));
     await waitFor(() => expect(fake.owner.subscribeSession).toHaveBeenCalled());
     await act(async () => { fake.emit?.({ event: { type: 'ready', sessionId: 'sess_g' }, frameId: null }); });
-    await screen.findByText(/云端已连接/);
+    expect(screen.queryByText(/云端已连接/)).toBeNull();
     expect(screen.queryByLabelText('群成员管理')).toBeNull();
     expect(screen.queryByLabelText('选择群成员')).toBeNull();
     fireEvent.changeText(screen.getByLabelText('消息'), '@');
