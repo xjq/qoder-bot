@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import { toUiError, unknownOutcome } from '../business/errors';
@@ -69,6 +69,24 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   const epoch = useRef(0);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+  // Issue #129: the create page's inline model dropdown closes before the page itself (same contract as
+  // Composer.dismissPopoverRef); CreateBotScreen registers no BackHandler of its own.
+  const dismissCreatePickerRef = useRef<(() => boolean) | null>(null);
+
+  // Issue #129: Android back / edge swipe leaves the open creation page and returns to the Bot list,
+  // same as its header button. On the list itself nothing is intercepted, so the system default
+  // (leaving the app) applies. Dialogs on this screen are native modals and take back themselves.
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showCreate) {
+        if (!dismissCreatePickerRef.current?.()) setShowCreate(false);
+        return true;
+      }
+      if (showCreateGroup) { setShowCreateGroup(false); return true; }
+      return false;
+    });
+    return () => subscription.remove();
+  }, [showCreate, showCreateGroup]);
 
   const load = useCallback(async (page?: string, append = false) => {
     const generation = ++epoch.current;
@@ -390,7 +408,8 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
       {showCreate ? (
         <CreateBotScreen canCreate busy={createBusy} error={createError} errorCode={createErrorCode} revision={revision}
           onClose={() => setShowCreate(false)} onCreate={create} loadModels={loadModels} newOperationId={newOperationId}
-          onClearError={() => { setCreateError(null); setCreateErrorCode(null); }} onCheckBots={checkCreatedBots} />
+          onClearError={() => { setCreateError(null); setCreateErrorCode(null); }} onCheckBots={checkCreatedBots}
+          dismissPickerRef={dismissCreatePickerRef} />
       ) : showCreateGroup ? (
         <CreateGroupScreen busy={createGroupBusy} error={createGroupError} onClose={() => setShowCreateGroup(false)} onCreate={createGroup}
           candidates={bots.filter(bot => bot.kind !== 'group')} hasMore={nextPage !== null} loadingMore={loading}

@@ -85,3 +85,41 @@ test('malformed cloud agent still fails closed instead of being silently hidden'
     assert.equal((await api(origin, '/api/bots', { revision })).status, 502);
   });
 });
+// Issue #130: group Bots are `qoder-group_` in the cloud (historical ones `qoderbot_`); the
+// prefix alone never makes a non-group `qoder-group_` Agent managed.
+test('list shows qoder-group_ and historical qoderbot_ groups and hides foreign qoder-group_ agents', async () => {
+  const cloud = mockCloud();
+  const coordinator = () => ({ multiagent: { type: 'coordinator', agents: [] }, metadata: { qoderbot_group_v1: 'enabled' } });
+  cloud.agents.splice(0, cloud.agents.length,
+    cloudAgent('agent_chat', { name: 'qoderbot_助手' }),
+    cloudAgent('agent_group_new', { name: 'qoder-group_研发群', ...coordinator() }),
+    cloudAgent('agent_group_legacy', { name: 'qoderbot_旧群', ...coordinator() }),
+    cloudAgent('agent_group_via_multiagent', { name: 'qoder-group_仅多智能体', multiagent: { type: 'coordinator', agents: [] } }),
+    cloudAgent('agent_group_double', { name: 'qoder-group_qoder-group_嵌套', ...coordinator() }),
+    cloudAgent('agent_group_mixed', { name: 'qoder-group_qoderbot_混合', ...coordinator() }),
+    cloudAgent('agent_group_legacy_mixed', { name: 'qoderbot_qoder-group_历史混合', ...coordinator() }),
+    cloudAgent('agent_group_archived', { name: 'qoder-group_已归档群', archived_at: '2026-02-01T00:00:00Z', ...coordinator() }),
+    cloudAgent('agent_foreign_group', { name: 'qoder-group_外来' }),
+    cloudAgent('agent_foreign_infix', { name: 'abc_qoder-group_def' }),
+    cloudAgent('agent_chat_group_name', { name: 'qoderbot_qoder-group_abc' }));
+  await withApp(cloud, async origin => {
+    const revision = await connect(origin);
+    const list = await api(origin, '/api/bots', { revision });
+    assert.equal(list.status, 200);
+    const items = Object.fromEntries(list.data.items.map(bot => [bot.id, [bot.name, bot.kind]]));
+    assert.deepEqual(items, {
+      agent_chat: ['助手', 'chat'],
+      agent_group_new: ['研发群', 'group'],
+      agent_group_legacy: ['旧群', 'group'],
+      agent_group_via_multiagent: ['仅多智能体', 'group'],
+      // Exactly one leading prefix is removed; the rest of the name is never rewritten.
+      agent_group_double: ['qoder-group_嵌套', 'group'],
+      agent_group_mixed: ['qoderbot_混合', 'group'],
+      agent_group_legacy_mixed: ['qoder-group_历史混合', 'group'],
+      agent_chat_group_name: ['qoder-group_abc', 'chat'],
+    });
+    // Listing is read-only: the historical cloud name is left as it is.
+    assert.equal(cloud.agents.find(agent => agent.id === 'agent_group_legacy').name, 'qoderbot_旧群');
+    assert.equal(cloud.calls.some(call => call.method === 'POST' && /^\/agents\/[^/]+$/.test(call.path)), false);
+  });
+});

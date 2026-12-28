@@ -8,7 +8,13 @@ export const SHAPES = Object.freeze(['whale', 'star', 'moon', 'wave', 'squircle'
   'pebbles', 'cushion', 'ring', 'gem']);
 export const COLORS = Object.freeze(['black', 'brown', 'red', 'orange', 'yellow', 'green',
   'cyan', 'blue', 'violet', 'magenta', 'gray', 'aurora']);
-const PREFIX = 'qoderbot_';
+// Cloud-side names of managed Agents. A chat Bot is `qoderbot_<display name>`; a group
+// (coordinator) Bot created since Issue #130 is `qoder-group_<display name>`. The display
+// name is the only user-visible part: it is stored once, after a single leading prefix.
+// Group Bots created before Issue #130 keep their historical `qoderbot_` cloud name until
+// they are renamed; recovery and sync never rewrite it (read-only boundary).
+export const CHAT_NAME_PREFIX = 'qoderbot_';
+export const GROUP_NAME_PREFIX = 'qoder-group_';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const ROUTINE_TOOL_NAME = 'create_deployment';
 // Managed agents cannot reason about schedules with a built-in tool: the client
@@ -158,9 +164,12 @@ export function validateBotNameInput(input) {
   return name;
 }
 
+// A group write body is exactly `[name]`: a group's system prompt embeds the member
+// roster and must never be derived from, or rewritten by, a rename (C022).
 export function buildAgentNameUpdate(agent, name) {
+  if (isGroupAgent(agent)) return { name: GROUP_NAME_PREFIX + name };
   const defaultSystem = value => `你是${value}，可以完成各种各样的任务。`;
-  return { name: PREFIX + name,
+  return { name: CHAT_NAME_PREFIX + name,
     ...(agent.system === defaultSystem(normalizeAgent(agent).name) ? { system: defaultSystem(name) } : {}) };
 }
 
@@ -185,7 +194,7 @@ export function normalizeAgent(agent) {
   }
   const kind = isGroupAgent(agent) ? 'group' : 'chat';
   const vaultIds = parseVaultIds(agent.metadata);
-  return { id: agent.id, name: agent.name.startsWith(PREFIX) ? agent.name.slice(PREFIX.length) : agent.name,
+  return { id: agent.id, name: stripAgentPrefix(agent.name, kind === 'group'),
     avatar: parseAvatarDescription(agent.description), group: parseGroupDescription(agent.description), kind,
     ...(kind === 'group' ? { members: groupRosterIds(agent).map(botId => ({ botId, name: null, avatar: null, state: 'unknown' })) } : {}),
     // C028: only non-empty bindings emit the key; legacy cache rows read as unbound.
@@ -193,8 +202,24 @@ export function normalizeAgent(agent) {
     ...(agent.metadata?.qoderbot_welcome_v1 === 'enabled' ? { welcomeEnabled: true } : {}) };
 }
 
+// Removes exactly one leading prefix from a cloud name, by the structured kind:
+// a chat Bot only loses `qoderbot_`; a group Bot loses `qoder-group_`, or the historical
+// `qoderbot_` it was created with. The prefixes are never stripped in cascade and a name
+// without a leading prefix is kept as is (Agents read by ID need no prefix).
+function stripAgentPrefix(name, group) {
+  if (group) {
+    if (name.startsWith(GROUP_NAME_PREFIX)) return name.slice(GROUP_NAME_PREFIX.length);
+  } else if (!name.startsWith(CHAT_NAME_PREFIX)) return name;
+  return name.startsWith(CHAT_NAME_PREFIX) ? name.slice(CHAT_NAME_PREFIX.length) : name;
+}
+
+// A managed Agent is a `qoderbot_` Agent, or a `qoder-group_` Agent that is a group by
+// its structured signals (metadata / multiagent), never by its name. A foreign
+// `qoder-group_` Agent without those signals is not managed.
 export function isManagedAgent(agent) {
-  return object(agent) && typeof agent.name === 'string' && agent.name.startsWith(PREFIX);
+  return object(agent) && typeof agent.name === 'string'
+    && (agent.name.startsWith(CHAT_NAME_PREFIX)
+      || (isGroupAgent(agent) && agent.name.startsWith(GROUP_NAME_PREFIX)));
 }
 
 export const GROUP_MEMBERS_MAX = 10;
@@ -261,7 +286,7 @@ export function buildGroupAgentBody(input, modelConfig, roster) {
   if (!Array.isArray(roster) || roster.length !== input.members.length
     || roster.some((entry, index) => !object(entry) || entry.botId !== input.members[index]
       || typeof entry.name !== 'string' || !entry.name)) throw new AppError('INVALID_INPUT');
-  return { name: PREFIX + input.name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
+  return { name: GROUP_NAME_PREFIX + input.name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
     system: buildGroupSystemPrompt(roster),
     description: JSON.stringify({ ...input.avatar, group: null }),
     tools: [{ type: 'agent_toolset_20260401' }],
@@ -308,7 +333,7 @@ export function buildAgentBody(input, modelConfig = DEFAULT_AGENT_MODEL) {
     || !Number.isSafeInteger(modelConfig.context_window) || modelConfig.context_window <= 0) {
     throw new AppError('MODEL_UNAVAILABLE');
   }
-  return { name: PREFIX + name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
+  return { name: CHAT_NAME_PREFIX + name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
     system, description: JSON.stringify({ ...avatar, group: null }),
     tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL] };
 }

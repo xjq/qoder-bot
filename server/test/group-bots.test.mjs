@@ -20,6 +20,7 @@ const membersCloud = (extra = []) => {
   cloud.agents.push(cloudAgent('agent_alice', { name: 'qoderbot_alice' }), cloudAgent('agent_bob', { name: 'qoderbot_bob' }), ...extra);
   return cloud;
 };
+const coordinator = () => ({ multiagent: { type: 'coordinator', agents: [] }, metadata: { qoderbot_group_v1: 'enabled' } });
 const updatesOf = (cloud, groupId) => cloud.calls.filter(call => call.method === 'POST' && call.path === `/agents/${groupId}`);
 
 test('group prompt and input validation are pure and enforce the roster contract', () => {
@@ -88,7 +89,7 @@ test('group creation sends the exact coordinator body without beta header and ne
     assert.deepEqual(call.body.tools, [{ type: 'agent_toolset_20260401' }]);
     assert.deepEqual(call.body.multiagent, { type: 'coordinator', agents: [{ type: 'agent', id: 'agent_alice' }, { type: 'agent', id: 'agent_bob' }] });
     assert.deepEqual(call.body.metadata, { qoderbot_group_v1: 'enabled' });
-    assert.equal(call.body.name, 'qoderbot_研发群');
+    assert.equal(call.body.name, 'qoder-group_研发群');
     assert.deepEqual(JSON.parse(call.body.description), { shape: 'star', color: 'blue', group: null });
     assert.match(call.body.system, /send_to_agent/);
     assert.match(call.body.system, /严禁以群聊 Bot 自身身份直接回答用户问题/);
@@ -265,9 +266,146 @@ test('member updates share the metadata mutex with rename/archive but never bloc
     const sent = await api(origin, `/api/sessions/${sessionId}/messages`, { method: 'POST', ...textBody('群聊元数据写不阻断聊天'), revision });
     assert.equal(sent.status, 202);
     const agent = cloud.agents.find(item => item.id === groupId);
-    agent.name = 'qoderbot_新群名'; agent.version += 1;
+    agent.name = 'qoder-group_新群名'; agent.version += 1;
     release(cloud.json({ ...agent }));
     assert.equal((await rename).status, 200);
+  });
+});
+
+// Issue #130: a group Bot is named `qoder-group_<display name>` in the cloud, a chat Bot stays
+// `qoderbot_<display name>`. The BFF still exposes the display name only.
+test('a group Bot is created, read and listed under the qoder-group_ prefix while chats keep qoderbot_', async () => {
+  const cloud = membersCloud();
+  await withApp(cloud, async (origin, app) => {
+    const revision = await connect(origin);
+    const created = await api(origin, '/api/bots/group', { method: 'POST', body: groupInput(), revision });
+    const groupId = created.data.bot.id;
+    const agent = cloud.agents.find(item => item.id === groupId);
+    assert.equal(agent.name, 'qoder-group_研发群');
+    assert.equal(created.data.bot.name, '研发群');
+    assert.equal(created.data.bot.kind, 'group');
+    assert.equal(app.locals.configStore.snapshot().cache.readBot(groupId).name, '研发群');
+    const list = await api(origin, '/api/bots', { revision });
+    const listed = list.data.items.find(bot => bot.id === groupId);
+    assert.deepEqual([listed.name, listed.kind], ['研发群', 'group']);
+    assert.deepEqual(list.data.items.filter(bot => bot.kind === 'group').map(bot => bot.name), ['研发群']);
+    assert.deepEqual(list.data.items.filter(bot => bot.kind === 'chat').map(bot => bot.name).sort(), ['alice', 'bob', 'demo']);
+    const chat = await api(origin, '/api/bots', { method: 'POST', body: { name: '普通机器人', system: 'TEST ONLY', operationId: randomUUID() }, revision });
+    assert.equal(chat.status, 201);
+    assert.equal(cloud.agents.find(item => item.id === chat.data.bot.id).name, 'qoderbot_普通机器人');
+    assert.equal(chat.data.bot.name, '普通机器人');
+  });
+});
+
+test('group rename writes exactly [name, version] with the qoder-group_ prefix and never touches system', async () => {
+  const cloud = membersCloud();
+  await withApp(cloud, async (origin, app) => {
+    const revision = await connect(origin);
+    const created = await api(origin, '/api/bots/group', { method: 'POST', body: groupInput(), revision });
+    const groupId = created.data.bot.id;
+    // A group system prompt that happens to equal a chat default prompt must still survive.
+    cloud.agents.find(item => item.id === groupId).system = '你是研发群，可以完成各种各样的任务。';
+    const before = structuredClone(cloud.agents.find(item => item.id === groupId));
+    const result = await api(origin, `/api/bots/${groupId}/name`, { method: 'POST', body: { name: ' 新群名 ' }, revision });
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.data, { bot: { ...created.data.bot, name: '新群名' } });
+    assert.deepEqual(updatesOf(cloud, groupId).at(-1).body, { name: 'qoder-group_新群名', version: before.version });
+    assert.deepEqual(cloud.agents.find(item => item.id === groupId), { ...before, name: 'qoder-group_新群名', version: before.version + 1 });
+    assert.equal(app.locals.configStore.snapshot().cache.readBot(groupId).name, '新群名');
+    // Renaming a group to its current display name is confirmed without any cloud write.
+    const writes = updatesOf(cloud, groupId).length;
+    const same = await api(origin, `/api/bots/${groupId}/name`, { method: 'POST', body: { name: '新群名' }, revision });
+    assert.equal(same.status, 200);
+    assert.equal(same.data.bot.name, '新群名');
+    assert.equal(updatesOf(cloud, groupId).length, writes);
+    // The read-only check confirms against the exact prefixed cloud name.
+    const confirmed = await api(origin, `/api/bots/${groupId}/name/check`, { method: 'POST', body: { name: '新群名' }, revision });
+    assert.equal(confirmed.data.confirmed, true);
+    assert.equal(confirmed.data.bot.name, '新群名');
+    const mismatch = await api(origin, `/api/bots/${groupId}/name/check`, { method: 'POST', body: { name: '研发群' }, revision });
+    assert.equal(mismatch.data.confirmed, false);
+    assert.equal(updatesOf(cloud, groupId).length, writes);
+  });
+});
+
+test('renaming a group created before Issue #130 moves its historical qoderbot_ name to qoder-group_', async () => {
+  const cloud = membersCloud();
+  const historical = (id, name) => cloudAgent(id, { name: `qoderbot_${name}`, system: 'TEST ONLY coordinator prompt',
+    tools: [{ type: 'agent_toolset_20260401' }],
+    multiagent: { type: 'coordinator', agents: [{ type: 'agent', id: 'agent_alice' }] },
+    metadata: { qoderbot_group_v1: 'enabled' } });
+  cloud.agents.push(historical('agent_legacy_group', '旧群'), historical('agent_via_multiagent_only', '仅多智能体'));
+  cloud.agents.find(item => item.id === 'agent_via_multiagent_only').metadata = {};
+  await withApp(cloud, async origin => {
+    const revision = await connect(origin);
+    // Recovery and listing stay read-only: historical names are shown as is, none is rewritten.
+    const list = await api(origin, '/api/bots', { revision });
+    const shown = Object.fromEntries(list.data.items.map(bot => [bot.id, [bot.name, bot.kind]]));
+    assert.deepEqual(shown.agent_legacy_group, ['旧群', 'group']);
+    assert.deepEqual(shown.agent_via_multiagent_only, ['仅多智能体', 'group']);
+    assert.equal(cloud.agents.find(item => item.id === 'agent_legacy_group').name, 'qoderbot_旧群');
+    assert.equal(cloud.calls.some(call => call.method === 'POST' && /^\/agents\/[^/]+$/.test(call.path)), false);
+    const result = await api(origin, '/api/bots/agent_legacy_group/name', { method: 'POST', body: { name: '新群名' }, revision });
+    assert.equal(result.status, 200);
+    assert.deepEqual([result.data.bot.name, result.data.bot.kind], ['新群名', 'group']);
+    assert.deepEqual(updatesOf(cloud, 'agent_legacy_group').at(-1).body, { name: 'qoder-group_新群名', version: 1 });
+    assert.equal(cloud.agents.find(item => item.id === 'agent_legacy_group').name, 'qoder-group_新群名');
+    // The same display name as the historical one is not a no-op for a different cloud name.
+    const sameDisplay = await api(origin, '/api/bots/agent_via_multiagent_only/name', { method: 'POST', body: { name: '仅多智能体' }, revision });
+    assert.equal(sameDisplay.status, 200);
+    assert.equal(sameDisplay.data.bot.name, '仅多智能体');
+    assert.deepEqual(updatesOf(cloud, 'agent_via_multiagent_only').at(-1).body, { name: 'qoder-group_仅多智能体', version: 1 });
+    const check = await api(origin, '/api/bots/agent_legacy_group/name/check', { method: 'POST', body: { name: '新群名' }, revision });
+    assert.equal(check.data.confirmed, true);
+    assert.equal(cloud.calls.some(call => call.method === 'POST' && call.path === '/sessions'), false);
+  });
+});
+
+test('an unknown group rename is confirmed only by a cloud name that matches the exact qoder-group_ prefix', async () => {
+  const cloud = membersCloud();
+  await withApp(cloud, async (origin, app) => {
+    const revision = await connect(origin);
+    const cache = app.locals.configStore.snapshot().cache;
+    const created = await api(origin, '/api/bots/group', { method: 'POST', body: groupInput(), revision });
+    const groupId = created.data.bot.id;
+    // The write never reached the cloud: the precise re-read still shows the old name.
+    cloud.hooks.set(`POST /agents/${groupId}`, () => { throw new TypeError('TEST ONLY unknown'); });
+    expectError(await api(origin, `/api/bots/${groupId}/name`, { method: 'POST', body: { name: '新群名' }, revision }), 502, 'UPDATE_OUTCOME_UNKNOWN');
+    assert.equal(cache.readBot(groupId).name, '研发群');
+    assert.equal(updatesOf(cloud, groupId).length, 1);
+    // A same-display-name cloud value under the historical chat prefix is not the write that was sent.
+    cloud.hooks.set(`GET /agents/${groupId}`, () => cloud.json({ ...cloud.agents.find(item => item.id === groupId),
+      name: 'qoderbot_新群名', version: 2 }));
+    const chatPrefixed = await api(origin, `/api/bots/${groupId}/name/check`, { method: 'POST', body: { name: '新群名' }, revision });
+    assert.equal(chatPrefixed.status, 200);
+    assert.equal(chatPrefixed.data.confirmed, false);
+    // Neither is a bare or doubly prefixed name.
+    cloud.hooks.set(`GET /agents/${groupId}`, () => cloud.json({ ...cloud.agents.find(item => item.id === groupId),
+      name: 'qoder-group_qoder-group_新群名', version: 2 }));
+    assert.equal((await api(origin, `/api/bots/${groupId}/name/check`, { method: 'POST', body: { name: '新群名' }, revision })).data.confirmed, false);
+    cloud.hooks.set(`GET /agents/${groupId}`, () => cloud.json({ ...cloud.agents.find(item => item.id === groupId), name: '新群名', version: 2 }));
+    assert.equal((await api(origin, `/api/bots/${groupId}/name/check`, { method: 'POST', body: { name: '新群名' }, revision })).data.confirmed, false);
+    assert.equal(cache.readBot(groupId).name, '研发群');
+    // Only the exact sent name confirms; the check itself never writes.
+    cloud.agents.find(item => item.id === groupId).name = 'qoder-group_新群名';
+    cloud.agents.find(item => item.id === groupId).version = 2;
+    cloud.hooks.delete(`GET /agents/${groupId}`);
+    const confirmed = await api(origin, `/api/bots/${groupId}/name/check`, { method: 'POST', body: { name: '新群名' }, revision });
+    assert.equal(confirmed.data.confirmed, true);
+    assert.equal(confirmed.data.bot.name, '新群名');
+    assert.equal(cache.readBot(groupId).name, '新群名');
+    assert.equal(updatesOf(cloud, groupId).length, 1);
+    // A lost acknowledgement whose write did land is confirmed by one fresh read, with no second write.
+    const agent = cloud.agents.find(item => item.id === groupId);
+    cloud.hooks.set(`POST /agents/${groupId}`, call => {
+      agent.name = call.body.name; agent.system = call.body.system ?? agent.system; agent.version++;
+      throw new TypeError('TEST ONLY lost response');
+    });
+    const lost = await api(origin, `/api/bots/${groupId}/name`, { method: 'POST', body: { name: '最终群名' }, revision });
+    assert.equal(lost.status, 200);
+    assert.equal(lost.data.bot.name, '最终群名');
+    assert.equal(agent.name, 'qoder-group_最终群名');
+    assert.equal(updatesOf(cloud, groupId).length, 2);
   });
 });
 
@@ -289,16 +427,30 @@ test('archiving a group archives only the coordinator and keeps every member bot
 
 test('group creation and member updates reject invalid rosters, names and operation IDs', async () => {
   const cloud = membersCloud();
-  cloud.agents.push(cloudAgent('agent_foreign', { name: 'foreign-bot' }));
+  cloud.agents.push(cloudAgent('agent_foreign', { name: 'foreign-bot' }),
+    // Issue #130: a qoder-group_ Agent that is not a group by its structured signals.
+    cloudAgent('agent_foreign_group_name', { name: 'qoder-group_外来' }),
+    cloudAgent('agent_infix_group_name', { name: 'abc_qoder-group_def' }),
+    cloudAgent('agent_unflagged_group_name', { name: 'qoderbot_非群聊' }),
+    cloudAgent('agent_new_group', { name: 'qoder-group_新群', ...coordinator() }),
+    cloudAgent('agent_legacy_group', { name: 'qoderbot_旧群', ...coordinator() }));
   await withApp(cloud, async origin => {
     const revision = await connect(origin);
     const created = await api(origin, '/api/bots/group', { method: 'POST', body: groupInput(), revision });
     const groupId = created.data.bot.id;
     const invalidRosters = [[], ['agent_alice', 'agent_alice'], Array.from({ length: 11 }, (_, index) => `agent_m${index}`),
-      [42], ['agent_missing'], ['agent_foreign'], ['agent_alice', groupId]];
+      [42], ['agent_missing'], ['agent_foreign'], ['agent_alice', groupId],
+      ['agent_new_group'], ['agent_legacy_group'], ['agent_foreign_group_name'], ['agent_infix_group_name'],
+      ['agent_alice', 'agent_foreign_group_name']];
+    const agentWrites = () => cloud.calls.filter(call => call.method === 'POST' && /^\/agents\/[^/]+$/.test(call.path)).length;
+    const beforeInvalid = agentWrites();
     for (const members of invalidRosters) {
       expectError(await api(origin, '/api/bots/group', { method: 'POST', body: groupInput(members), revision }), 400, 'GROUP_MEMBER_INVALID');
     }
+    // A rejected roster never reaches a cloud write, and no name is rewritten to "fix" a prefix.
+    assert.equal(agentWrites(), beforeInvalid);
+    assert.equal(cloud.agents.find(item => item.id === 'agent_legacy_group').name, 'qoderbot_旧群');
+    assert.equal(cloud.agents.find(item => item.id === 'agent_foreign_group_name').name, 'qoder-group_外来');
     cloud.agents.find(item => item.id === 'agent_bob').archived_at = '2026-02-01T00:00:00Z';
     expectError(await api(origin, '/api/bots/group', { method: 'POST', body: groupInput(['agent_alice', 'agent_bob']), revision }), 400, 'GROUP_MEMBER_INVALID');
     for (const override of [{ name: '' }, { name: 'x'.repeat(101) }, { name: 'bad\u0000name' }, { operationId: 'not-uuid' }, { avatar: { shape: 'evil', color: 'blue' } }]) {

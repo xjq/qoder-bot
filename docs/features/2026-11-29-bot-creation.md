@@ -8,7 +8,7 @@
 
 ## 行为与边界
 
-- 名字是唯一必填可编辑文本，trim 后 1–100 字符；云名增加一次 `qoderbot_` 前缀，UI 展示原名字。头像可选并预览，默认 star/blue；无上下文档位或提示词输入、无提示词预览。2026-12-27 按 Issue #120（契约 v20）增加模型菜单：弹窗打开后读取 `GET /api/models`，在名字与头像选择器之间展示「模型」下拉，目录含默认模型时默认选中它，否则选中首个可用模型；不提供上下文窗口选择。提示词、模型和头像分别见独立文档。
+- 名字是唯一必填可编辑文本，trim 后 1–100 字符；云名增加一次前缀（普通单聊 `qoderbot_`；群聊 Bot 自 2026-12-28 Issue #130 起为 `qoder-group_`，历史 `qoderbot_` 群聊经重命名切换，普通单聊保持不变），UI 展示原名字。头像可选并预览，默认 star/blue；无上下文档位或提示词输入、无提示词预览。2026-12-27 按 Issue #120（契约 v20）增加模型菜单：弹窗打开后读取 `GET /api/models`，在名字与头像选择器之间展示「模型」下拉，目录含默认模型时默认选中它，否则选中首个可用模型；不提供上下文窗口选择。提示词、模型和头像分别见独立文档。
 - 每次草稿生成 UUID operationId，提交 name/system/avatar/operationId。operationId 经统一 UUID 工具生成，非安全上下文（公网 HTTP）下用 getRandomValues 拼装 UUID v4 回退，见[非安全上下文 UUID 回退](./2026-12-03-nonsecure-context-uuid.md)。创建按钮与 Enter 共用同步在途守卫，双击/双 Enter 最多一次 POST，输入法组合状态不提交。
 - 后端捕获固定 PAT/revision/cache，校验名字、非空且最多 10000 字符的 system、白名单头像、UUID 和可选的 `modelId`；拒绝客户端 model、context_window、tools、description 或 MCP 覆盖，不另拼提示词。创建前按当前 PAT 实时目录解析模型：未提交 `modelId` 时验证默认模型及档位；提交时精确匹配该 id 的启用条目并取 1000000 或其最大可用档位，未命中报 `MODEL_UNAVAILABLE`、无合法档位报 `CONTEXT_WINDOW_UNSUPPORTED`，均不创建 Agent、不回退到默认模型。
 - 模型菜单的状态：目录加载中禁用下拉与「创建」；目录为空或加载失败时展示脱敏提示、禁用「创建」并提供「重新加载模型」；创建结果未知时下拉冻结、不再重载目录。切换模型属于修改草稿，重新生成 operationId 并清除上次提交的错误。桌面壳未桥接模型目录时不请求目录、不显示菜单、提交体不含 `modelId`（Issue #122 起桌面壳已桥接，该兼容分支只对缺少 `listModels` 的旧壳生效）。

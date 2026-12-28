@@ -1,5 +1,5 @@
 import { useMemo, useReducer, useEffect, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from './src/business/owner';
 import { createMobileOwner } from './src/business/mobile-owner';
@@ -81,6 +81,19 @@ function Shell({ owner }: { owner: BusinessOwner }) {
     }
     revisionRef.current = revision;
   }, [config?.revision, config?.configured]);
+
+  // Issue #129: Android back / edge swipe on the settings page returns to the Bot list, same as the
+  // header button. The Shell renders exactly one route, so this is the only listener there; the
+  // startup screen and the unconfigured page register nothing and leave the default exit.
+  const configured = Boolean(config?.configured);
+  useEffect(() => {
+    if (!configured || route.name !== 'config') return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setRoute({ name: 'home' });
+      return true;
+    });
+    return () => subscription.remove();
+  }, [configured, route.name]);
 
   const connect = async (pat: string) => {
     setBusy(true);

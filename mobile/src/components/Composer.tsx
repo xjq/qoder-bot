@@ -1,6 +1,6 @@
 // Native dimensions adapted from DS Bot's mobile composer; no photos or transport.
 // Draft attachments are optional: without the picker callbacks the composer renders exactly as before.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Avatar } from '../types';
@@ -29,12 +29,17 @@ export interface ComposerProps {
   onPickImage?: () => void | Promise<void>;
   onPickFile?: () => void | Promise<void>;
   onRemoveAttachment?: (id: string) => void | Promise<void>;
+  /**
+   * Receives a function that closes the inline attachment menu or @ member picker; returns false when neither is open.
+   * The owner calls it on Android back. Composer registers no BackHandler of its own.
+   */
+  dismissPopoverRef?: MutableRefObject<(() => boolean) | null>;
 }
 interface SendOperation { draft: string; attachmentKey: string; inFlight: boolean; acknowledged: boolean; sawBusy: boolean }
 
 export function Composer({
   draft, onDraft, onSend, onCancel, ready, busy, canceling, mentionCandidates, onMentionOpen,
-  attachments, attachError, picking = false, onPickImage, onPickFile, onRemoveAttachment,
+  attachments, attachError, picking = false, onPickImage, onPickFile, onRemoveAttachment, dismissPopoverRef,
 }: ComposerProps) {
   const { dark, p, status } = useTheme();
   const insets = useSafeAreaInsets();
@@ -84,6 +89,16 @@ export function Composer({
   useEffect(() => {
     if (!canPick) setAttachMenuOpen(false);
   }, [canPick]);
+  // Kept in sync with the open state through effects, so the ref always reads current values.
+  useEffect(() => {
+    if (!dismissPopoverRef) return undefined;
+    dismissPopoverRef.current = () => {
+      if (attachMenuOpen) { setAttachMenuOpen(false); return true; }
+      if (pickerOpen) { trigger.current = null; setPickerOpen(false); return true; }
+      return false;
+    };
+    return () => { dismissPopoverRef.current = null; };
+  }, [dismissPopoverRef, attachMenuOpen, pickerOpen]);
   // Group @ mode: detect a newly inserted ASCII '@' by incremental diff only. The controlled
   // value is never rewritten here, so IME composition (incl. Android Chinese input) stays safe;
   // member text is inserted only when a picker entry is tapped.

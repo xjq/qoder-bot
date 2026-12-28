@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AvatarPicker } from '../components/AvatarPicker';
@@ -32,6 +32,12 @@ export interface CreateBotScreenProps {
   onClearError?: () => void;
   /** Read-only Bot list refresh offered while a creation result is unknown. */
   onCheckBots?: () => void | Promise<void>;
+  /**
+   * Issue #129: the owner (HomeScreen) calls it on Android back. The model dropdown is an inline
+   * layer, not a native Modal, so it cannot take the back press itself. Returns false when the
+   * dropdown is closed. CreateBotScreen registers no BackHandler of its own.
+   */
+  dismissPickerRef?: MutableRefObject<(() => boolean) | null>;
 }
 
 // What the dropdown shows for one model. The context tier stays out of the screen by design.
@@ -43,7 +49,7 @@ const selectable = (items: ModelCatalogItem[]): PickableModel[] => items
   .map(model => ({ id: model.id, displayName: typeof model.displayName === 'string' && model.displayName.trim() ? model.displayName : model.id }));
 
 export function CreateBotScreen({
-  onCreate, onClose, canCreate, busy, error, errorCode, revision, loadModels, newOperationId, onClearError, onCheckBots,
+  onCreate, onClose, canCreate, busy, error, errorCode, revision, loadModels, newOperationId, onClearError, onCheckBots, dismissPickerRef,
 }: CreateBotScreenProps) {
   const { dark, p } = useTheme();
   const insets = useSafeAreaInsets();
@@ -162,6 +168,15 @@ export function CreateBotScreen({
     setPickerOpen(open => !open);
   };
   const closePicker = () => setPickerOpen(false);
+  useEffect(() => {
+    if (!dismissPickerRef) return undefined;
+    dismissPickerRef.current = () => {
+      if (!pickerOpen) return false;
+      setPickerOpen(false);
+      return true;
+    };
+    return () => { dismissPickerRef.current = null; };
+  }, [dismissPickerRef, pickerOpen]);
   const checkBots = () => { if (!busy) void onCheckBots?.(); };
 
   const trimmedName = name.trim();

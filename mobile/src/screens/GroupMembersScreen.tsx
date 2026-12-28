@@ -18,12 +18,14 @@ export interface GroupMembersScreenProps {
   revision: string;
   onClose: () => void;
   onUpdated: (bot: Bot) => void;
+  /** Reports the save-in-progress state so a host that intercepts Android back can keep the overlay open. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 const sameIdSet = (left: string[], right: string[]) =>
   left.length === right.length && left.every(id => right.includes(id));
 
-export function GroupMembersScreen({ owner, bot, revision, onClose, onUpdated }: GroupMembersScreenProps) {
+export function GroupMembersScreen({ owner, bot, revision, onClose, onUpdated, onBusyChange }: GroupMembersScreenProps) {
   const { dark, p } = useTheme();
   const insets = useSafeAreaInsets();
   const [roster, setRoster] = useState<GroupMember[]>([]);
@@ -65,6 +67,12 @@ export function GroupMembersScreen({ owner, bot, revision, onClose, onUpdated }:
     void load();
     return () => { epoch.current++; };
   }, [load, revision]);
+
+  // The busy guard is advisory: the overlay's own BackHandler owner reads it, so it must never stay stale.
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
 
   const rosterIds = roster.map(member => member.botId);
   const archivedIds = roster.filter(member => member.archived).map(member => member.botId);
