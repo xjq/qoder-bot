@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import { toUiError, unknownOutcome } from '../business/errors';
@@ -68,6 +68,18 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   pendingRef.current = pending;
 
   const blockedIds = useMemo(() => Object.keys(pending), [pending]);
+
+  // Issue #129: Android back / edge swipe leaves the open creation page and returns to the Bot list,
+  // same as its header button. On the list itself nothing is intercepted, so the system default
+  // (leaving the app) applies. Dialogs on this screen are native modals and take back themselves.
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showCreate) { setShowCreate(false); return true; }
+      if (showCreateGroup) { setShowCreateGroup(false); return true; }
+      return false;
+    });
+    return () => subscription.remove();
+  }, [showCreate, showCreateGroup]);
 
   const load = useCallback(async (page?: string, append = false) => {
     const generation = ++epoch.current;
