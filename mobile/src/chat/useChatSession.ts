@@ -332,6 +332,8 @@ export function useChatSession(
   onWelcome: (welcome: Welcome) => void,
   onRotated?: (newSessionId: string) => void,
   picker?: AttachmentPicker | null,
+  /** Issue #127: a routine changed in the cloud during this stream; the caller refreshes its list. */
+  onRoutineChanged?: () => void,
 ): ChatController {
   const [state, dispatch] = useReducer(chatReducer, initial);
   const stateRef = useRef(state);
@@ -342,6 +344,8 @@ export function useChatSession(
   welcomeListener.current = onWelcome;
   const rotatedListener = useRef(onRotated);
   rotatedListener.current = onRotated;
+  const routineListener = useRef(onRoutineChanged);
+  routineListener.current = onRoutineChanged;
   // C025: the draft and its attachments survive the seamless session rotation.
   const rotatedDraft = useRef<string | null>(null);
   const rotatedAttachments = useRef<DraftAttachment[] | null>(null);
@@ -463,6 +467,7 @@ export function useChatSession(
                 return;
               }
               commit({ type: 'stream.event', frame });
+              if (event.type === 'routine.result') routineListener.current?.();
               if (event.type === 'session.status' && event.archived) {
                 throw Object.assign(new Error('archived'), { code: 'BOT_ARCHIVED' });
               }

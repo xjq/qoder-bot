@@ -463,9 +463,15 @@ export default function App() {
   const previewChanged = useCallback((botId, text) => { setSelectedPreview(text ? { botId, text } : null); }, []);
   const connectionChanged = useCallback(info => { setChatConnection(info); }, []);
   const routineChanged = useCallback(() => { setRoutineVersion(value => value + 1); }, []);
-  const isDesktop = globalThis.qoderbot !== undefined;
+  // Issue #127: the desktop shell shows the same pill and panel as the browser once its restricted
+  // bridge carries every operation the panel needs. A bridge without them keeps the pill hidden,
+  // exactly as before; nothing ever falls back to the HTTP BFF.
+  const propertiesSupported = globalThis.qoderbot === undefined || [
+    'listModels', 'getBotModel', 'updateBotModel', 'checkBotModel',
+    'listRoutines', 'pauseRoutine', 'resumeRoutine', 'checkRoutine',
+  ].every(name => typeof globalThis.qoderbot[name] === 'function');
   const botProperties = useBotProperties({
-    open: !isDesktop && propsOpen && Boolean(selected),
+    open: propertiesSupported && propsOpen && Boolean(selected),
     bot: selected,
     revision: config?.configured ? config.revision : null,
     routineVersion,
@@ -483,7 +489,7 @@ export default function App() {
         : sessionLoading
           ? { tone: 'neutral', text: '正在检查会话', stale: false }
           : { tone: 'neutral', text: '尚未建立会话', stale: false };
-  const propertiesVisible = Boolean(!isDesktop && config?.configured && selected && propsOpen);
+  const propertiesVisible = Boolean(propertiesSupported && config?.configured && selected && propsOpen);
 
   // 窄屏抽屉：离开窄屏或选中 Bot 后自动收起；打开时把焦点移入侧栏，Escape 或点击遮罩关闭并归还焦点。
   useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
@@ -496,10 +502,10 @@ export default function App() {
     else if (event.key === 'Escape' && propertiesVisible) { closeProps(); }
   }}>
     {config.configured && <BotSidebar key={config.revision} bots={bots} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} inert={narrow && !drawer ? true : undefined} onUpdatePat={() => { setConfigError(null); setShowConfig(true); }} onCheckUpdate={() => setShowUpdate(true)} onDisconnect={() => void disconnect()} configBusy={configBusy} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
-    <section className="dsb-main" aria-label="聊天区域" data-bot-pill={!isDesktop && selected ? true : undefined}>
+    <section className="dsb-main" aria-label="聊天区域" data-bot-pill={propertiesSupported && selected ? true : undefined}>
       {narrow && !drawer && <button type="button" className="dsb-mobile-menu" aria-label="打开侧栏" ref={sidebarOpener} onClick={() => setDrawer(true)}><SidebarIcon /></button>}
       {narrow && drawer && <button type="button" className="dsb-drawer-scrim" aria-label="关闭侧栏" tabIndex={-1} onClick={() => { setDrawer(false); sidebarOpener.current?.focus(); }} />}
-      {!isDesktop && selected && <div className="qb-chat-head">
+      {propertiesSupported && selected && <div className="qb-chat-head">
         <button type="button" ref={propsOpener} className="qb-bot-pill" aria-expanded={propertiesVisible} aria-controls="qb-bot-properties" aria-label={`${selected.name} 属性`} onClick={() => setPropsOpen(value => !value)}>
           <BotAvatar avatar={selected.avatar} size={22} label="" />
           <span className="qb-bot-pill-name">{selected.name}</span>

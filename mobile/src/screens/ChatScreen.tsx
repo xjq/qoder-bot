@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import { createAndroidAttachmentPicker } from '../business/attachment-picker';
@@ -8,10 +8,12 @@ import type { Bot, CacheInfo, ErrorPayload, GroupMember, Session, Welcome } from
 import { useChatSession } from '../chat/useChatSession';
 import { Composer, type MentionCandidate } from '../components/Composer';
 import { MessageList } from '../components/MessageList';
-import { ChevronLeftIcon } from '../ui/icons';
+import { ChevronLeftIcon, ChevronRightIcon } from '../ui/icons';
 import { BotMark } from '../ui/marks';
 import { layout, radius, type, useTheme } from '../ui/tokens';
 import { GroupMembersScreen } from './GroupMembersScreen';
+import { BotPropertiesScreen } from './BotPropertiesScreen';
+import type { ChatConnectionState } from './useBotProperties';
 
 export interface ChatScreenProps {
   owner: BusinessOwner;
@@ -27,6 +29,20 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   const insets = useSafeAreaInsets();
   const [currentBot, setCurrentBot] = useState(bot);
   const [showMembers, setShowMembers] = useState(false);
+  // Issue #127: the top-bar Bot pill opens the properties panel over the chat. The panel is an
+  // overlay, so opening or closing it keeps the ChatView mounted: no Session rebuild, no stream
+  // reconnect, and the draft, attachments and scroll position stay where they are.
+  const [showProperties, setShowProperties] = useState(false);
+  const [routineVersion, setRoutineVersion] = useState(0);
+  const [chatConnection, setChatConnection] = useState<ChatConnectionState | null>(null);
+  const [activeBusy, setActiveBusy] = useState(false);
+  const isGroup = currentBot.kind === 'group';
+  // The authoritative group roster is shared by the @ picker and the properties panel, so both
+  // always show the same list. Read-only, generation guarded, refreshed after a member write.
+  const [groupRoster, setGroupRoster] = useState<GroupMember[] | null>(null);
+  const [groupRosterLoading, setGroupRosterLoading] = useState(false);
+  const [rosterRefresh, setRosterRefresh] = useState(0);
+  const rosterEpoch = useRef(0);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -35,8 +51,44 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   const [cache, setCache] = useState<CacheInfo | null>(null);
   const epoch = useRef(0);
 
-  useEffect(() => { setCurrentBot(bot); setShowMembers(false); }, [bot]);
-  useEffect(() => { setShowMembers(false); }, [revision]);
+  useEffect(() => { setCurrentBot(bot); setShowMembers(false); setShowProperties(false); }, [bot]);
+  useEffect(() => { setShowMembers(false); setShowProperties(false); }, [revision]);
+  useEffect(() => { setChatConnection(null); setActiveBusy(false); }, [currentBot.id, revision]);
+
+  useEffect(() => {
+    const generation = ++rosterEpoch.current;
+    setGroupRoster(null);
+    if (!isGroup) { setGroupRosterLoading(false); return undefined; }
+    setGroupRosterLoading(true);
+    owner.getGroupMembers(currentBot.id).then(result => {
+      if (generation !== rosterEpoch.current) return;
+      setGroupRoster(Array.isArray(result.data?.members) ? result.data.members : null);
+    }).catch(() => undefined).finally(() => {
+      if (generation === rosterEpoch.current) setGroupRosterLoading(false);
+    });
+    return () => { rosterEpoch.current++; };
+  }, [owner, currentBot.id, isGroup, revision, currentBot.members, rosterRefresh]);
+
+  // Android hardware back leaves the topmost overlay first; the chat itself keeps its existing behaviour.
+  useEffect(() => {
+    const handler = () => {
+      if (showMembers) { setShowMembers(false); return true; }
+      if (showProperties) { setShowProperties(false); return true; }
+      return false;
+    };
+    const subscription = BackHandler.addEventListener('hardwareBackPress', handler);
+    return () => subscription.remove();
+  }, [showMembers, showProperties]);
+
+  const routineChanged = useCallback(() => { setRoutineVersion(value => value + 1); }, []);
+  const connectionChanged = useCallback((value: ChatConnectionState) => { setChatConnection(value); }, []);
+  const busyChanged = useCallback((value: boolean) => { setActiveBusy(value); }, []);
+  const refreshRoster = useCallback(() => { setRosterRefresh(value => value + 1); }, []);
+  const effectiveConnection: ChatConnectionState = session && chatConnection ? chatConnection
+    : cache?.stale ? { tone: 'warning', text: '离线缓存', stale: true }
+      : sessionError ? { tone: 'danger', text: '连接不可用', stale: false }
+        : loading ? { tone: 'neutral', text: '正在检查会话', stale: false }
+          : { tone: 'neutral', text: '尚未建立会话', stale: false };
 
   const applySession = useCallback((next: Session | null, confirmation?: Welcome) => {
     setSession(previous => next ? {
@@ -111,10 +163,13 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
           <ChevronLeftIcon size={20} color={p.ink2} />
           <Text style={[type.button, { color: p.ink2 }]}>返回</Text>
         </Pressable>
-        <View style={styles.title}>
-          <BotMark bot={currentBot} dark={dark} size={28} />
-          <Text numberOfLines={1} style={[type.headerTitle, { color: p.ink }]}>{currentBot.name}</Text>
-        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${currentBot.name} 属性`} accessibilityState={{ expanded: showProperties }}
+          onPress={() => { Keyboard.dismiss(); setShowMembers(false); setShowProperties(true); }} style={styles.title}>
+          <BotMark bot={currentBot} dark={dark} size={24} />
+          <Text numberOfLines={1} style={[type.headerTitle, { color: p.ink, flexShrink: 1 }]}>{currentBot.name}</Text>
+          {isGroup ? <View style={[styles.kindBadge, { backgroundColor: p.tagBg }]}><Text style={[type.caption, { color: p.tagInk }]}>群聊</Text></View> : null}
+          <ChevronRightIcon size={14} color={p.ink3} />
+        </Pressable>
         {currentBot.kind === 'group' ? (
           <Pressable accessibilityRole="button" accessibilityLabel="群成员管理" onPress={() => { Keyboard.dismiss(); setShowMembers(true); }} style={styles.back}>
             <Text style={[type.button, { color: p.accent }]}>成员</Text>
@@ -127,7 +182,9 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
           cache={cache} welcomeError={welcomeError} recovering={starting}
           onWelcome={welcome => applySession(session, welcome)}
           onRotated={() => void load()}
-          onRecover={recover} onArchived={onArchived} />
+          onRecover={recover} onArchived={onArchived}
+          roster={groupRoster} refreshRoster={refreshRoster}
+          onRoutineChanged={routineChanged} onConnection={connectionChanged} onBusy={busyChanged} />
       ) : (
         <View style={styles.start}>
           {loading ? <ActivityIndicator color={p.ink2} /> : (
@@ -151,6 +208,17 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
         </View>
       )}
 
+      {/* The properties panel sits under the member manager, so "管理成员" opens it on top and closing
+          the manager returns to the panel. Both cover the header; hardware back closes them first. */}
+      {showProperties ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: p.main }]}>
+          <BotPropertiesScreen owner={owner} bot={currentBot} revision={revision} routineVersion={routineVersion}
+            connection={effectiveConnection} blocked={blocked || cache?.stale === true} chatStale={effectiveConnection.stale}
+            activeBusy={activeBusy} members={groupRoster} membersLoading={groupRosterLoading}
+            onOpenMembers={isGroup ? () => { Keyboard.dismiss(); setShowMembers(true); } : undefined}
+            onArchived={onArchived} onClose={() => setShowProperties(false)} />
+        </View>
+      ) : null}
       {showMembers && currentBot.kind === 'group' ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: p.main }]}>
           <GroupMembersScreen owner={owner} bot={currentBot} revision={revision}
@@ -161,7 +229,8 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   );
 }
 
-function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError, recovering, onWelcome, onRotated, onRecover, onArchived }: {
+function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError, recovering, onWelcome, onRotated, onRecover, onArchived,
+  roster, refreshRoster, onRoutineChanged, onConnection, onBusy }: {
   owner: BusinessOwner;
   bot: Bot;
   session: Session;
@@ -174,6 +243,12 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
   onRotated: (newSessionId: string) => void;
   onRecover: (retry: boolean) => Promise<boolean>;
   onArchived: (botId: string) => void;
+  /** Authoritative group roster owned by ChatScreen; null until it loads. */
+  roster: GroupMember[] | null;
+  refreshRoster: () => void;
+  onRoutineChanged: () => void;
+  onConnection: (state: ChatConnectionState) => void;
+  onBusy: (busy: boolean) => void;
 }) {
   const { p, status } = useTheme();
   // Attachment sending ships on Android only; iOS keeps the text composer and its permission surface.
@@ -181,15 +256,9 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
   useEffect(() => {
     if (picker) void picker.cleanupOrphans();
   }, [picker]);
-  const chat = useChatSession(owner, session, revision, blocked, onWelcome, onRotated, picker);
+  const chat = useChatSession(owner, session, revision, blocked, onWelcome, onRotated, picker, onRoutineChanged);
   const state = chat.state;
   const isGroup = bot.kind === 'group';
-  const [roster, setRoster] = useState<GroupMember[] | null>(null);
-  const refreshRoster = useCallback(() => {
-    if (!isGroup) return;
-    void owner.getGroupMembers(bot.id).then(result => setRoster(result.data.members)).catch(() => undefined);
-  }, [owner, bot.id, isGroup]);
-  useEffect(() => { setRoster(null); refreshRoster(); }, [refreshRoster, revision, bot.members]);
   const candidates: MentionCandidate[] = roster
     ? roster.map(member => ({ botId: member.botId, name: member.name ?? member.botId, avatar: member.avatar, archived: member.archived }))
     : (bot.members ?? []).filter(member => member.state !== 'unknown')
@@ -203,6 +272,13 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
     loading: '正在读取历史', syncing: '正在同步会话状态', ready: '云端已连接',
     reconnecting: '连接中断，正在重新同步', error: '连接不可用',
   }[state.connection];
+  useEffect(() => {
+    const stale = state.cache?.stale === true || cache?.stale === true;
+    const tone: ChatConnectionState['tone'] = state.connection === 'error' ? 'danger'
+      : stale || state.connection === 'reconnecting' ? 'warning' : state.connection === 'ready' ? 'success' : 'neutral';
+    onConnection({ tone, text: stale ? '离线缓存' : connection, stale });
+  }, [state.connection, connection, state.cache?.stale, cache?.stale, onConnection]);
+  useEffect(() => { onBusy(busy || state.canceling); }, [busy, state.canceling, onBusy]);
 
   useEffect(() => {
     if (state.connection !== 'error' || !state.error) return;
@@ -275,7 +351,9 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingBottom: 8, borderBottomWidth: 1 },
   back: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, flexDirection: 'row', gap: 2, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6 },
-  title: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  // The top-bar Bot pill: at least the 48dp touch target, centred, a single truncated name line.
+  title: { flex: 1, minHeight: layout.touchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 4 },
+  kindBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.control, overflow: 'hidden' },
   start: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, paddingHorizontal: 28 },
   primary: { minHeight: 48, minWidth: 160, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
   status: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 6, borderBottomWidth: 1 },

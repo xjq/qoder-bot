@@ -60,6 +60,19 @@ export function ChevronLeftIcon({ size = 20, color }: IconProps) {
     h(Path, { d: 'M12.5 4.5L7 10l5.5 5.5' }))
 }
 
+export function ChevronRightIcon({ size = 16, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 20 20', fill: 'none', stroke: use(color, p.ink2), strokeWidth: STROKE, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Path, { d: 'M7.5 4.5L13 10l-5.5 5.5' }))
+}
+
+export function ClockIcon({ size = 16, color }: IconProps) {
+  const { p } = useTheme()
+  return h(Svg, { width: size, height: size, viewBox: '0 0 20 20', fill: 'none', stroke: use(color, p.ink2), strokeWidth: STROKE, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h(Circle, { cx: 10, cy: 10, r: 7 }),
+    h(Path, { d: 'M10 6v4.2l2.8 1.6' }))
+}
+
 // 齿轮（设置）、成员、刷新与更多操作：24 viewBox 线性图标，随主题语义色。
 export function GearIcon({ size = 20, color }: IconProps) {
   const { p } = useTheme()

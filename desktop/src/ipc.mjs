@@ -5,6 +5,8 @@ import { SHAPES, COLORS, VAULT_IDS_MAX, validateModelId } from '../../server/bot
 const BUSINESS = Object.freeze({
   // listModels (#122): read-only pass-through of the QCA model catalog; takes no input field.
   listModels: [],
+  // Issue #127: single-chat Bot model read, switch and read-only confirmation for the properties panel.
+  getBotModel: ['botId'], updateBotModel: ['botId', 'modelId'], checkBotModel: ['botId', 'modelId'],
   getConfig: [], configure: ['pat'], disconnect: [], listBots: ['page'],
   createBot: ['name', 'system', 'avatar', 'operationId', 'modelId'], getBot: ['botId'],
   createGroupBot: ['name', 'avatar', 'operationId', 'members'],
@@ -66,9 +68,11 @@ function inputFor(method, input) {
     } else if (key === 'operationId') { if (method === 'checkRoutineCreate' || method === 'checkSkillCreate') { if (value !== undefined) text(value); } else uuid(value); }
     else if (key === 'page') cursor(value);
     else if (key === 'modelId') {
-      // #122: optional; when present it must satisfy the shared rule source. Omitted keeps the
-      // default model, and the catalog tier is chosen by the shared core, never by the bridge.
-      if (value !== undefined) validateModelId(value);
+      // #122: optional for createBot; when present it must satisfy the shared rule source. Omitted
+      // keeps the default model, and the catalog tier is chosen by the shared core, never here.
+      if (method === 'createBot') { if (value !== undefined) validateModelId(value); }
+      // #127: updateBotModel / checkBotModel always name the model they write or confirm.
+      else validateModelId(value);
     }
     else if (key === 'avatar') { object(value, ['shape', 'color']); text(value.shape); text(value.color); }
     else if (key === 'members') {
