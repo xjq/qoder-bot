@@ -10,7 +10,8 @@
     "assetBundlePatterns": ["**/*"],
     "android": {
       "package": "com.qoderbot.mobile",
-      "versionCode": 8
+      "versionCode": 8,
+      "predictiveBackGestureEnabled": false
     },
     "ios": {
       "bundleIdentifier": "com.qoderbot.mobile",

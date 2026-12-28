@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { ActivityIndicator, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
@@ -33,6 +33,10 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
   // overlay, so opening or closing it keeps the ChatView mounted: no Session rebuild, no stream
   // reconnect, and the draft, attachments and scroll position stay where they are.
   const [showProperties, setShowProperties] = useState(false);
+  // True while the member manager is saving; Android back must not close it then.
+  const [membersBusy, setMembersBusy] = useState(false);
+  // The composer's inline popovers (attachment menu, @ picker) are dismissed through this ref.
+  const dismissComposerPopoverRef = useRef<(() => boolean) | null>(null);
   const [routineVersion, setRoutineVersion] = useState(0);
   const [chatConnection, setChatConnection] = useState<ChatConnectionState | null>(null);
   const [activeBusy, setActiveBusy] = useState(false);
@@ -69,16 +73,26 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
     return () => { rosterEpoch.current++; };
   }, [owner, currentBot.id, isGroup, revision, currentBot.members, rosterRefresh]);
 
-  // Android hardware back leaves the topmost overlay first; the chat itself keeps its existing behaviour.
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+  // Issue #129: Android back / edge swipe leaves the topmost layer first, in order: member manager
+  // (held while a save is in flight), properties panel, the composer's inline popovers, then the
+  // chat itself, which returns to the Bot list instead of leaving the app. Every overlay above is
+  // state of this screen, so one listener is enough and nothing else registers on this route.
   useEffect(() => {
     const handler = () => {
-      if (showMembers) { setShowMembers(false); return true; }
+      if (showMembers && isGroup) {
+        if (!membersBusy) { setMembersBusy(false); setShowMembers(false); }
+        return true;
+      }
       if (showProperties) { setShowProperties(false); return true; }
-      return false;
+      if (dismissComposerPopoverRef.current?.()) return true;
+      onBackRef.current();
+      return true;
     };
     const subscription = BackHandler.addEventListener('hardwareBackPress', handler);
     return () => subscription.remove();
-  }, [showMembers, showProperties]);
+  }, [showMembers, showProperties, isGroup, membersBusy, dismissComposerPopoverRef]);
 
   const routineChanged = useCallback(() => { setRoutineVersion(value => value + 1); }, []);
   const connectionChanged = useCallback((value: ChatConnectionState) => { setChatConnection(value); }, []);
@@ -183,7 +197,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
           onWelcome={welcome => applySession(session, welcome)}
           onRotated={() => void load()}
           onRecover={recover} onArchived={onArchived}
-          roster={groupRoster} refreshRoster={refreshRoster}
+          roster={groupRoster} refreshRoster={refreshRoster} dismissComposerPopoverRef={dismissComposerPopoverRef}
           onRoutineChanged={routineChanged} onConnection={connectionChanged} onBusy={busyChanged} />
       ) : (
         <View style={styles.start}>
@@ -222,7 +236,8 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
       {showMembers && currentBot.kind === 'group' ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: p.main }]}>
           <GroupMembersScreen owner={owner} bot={currentBot} revision={revision}
-            onClose={() => setShowMembers(false)} onUpdated={updated => setCurrentBot(updated)} />
+            onClose={() => setShowMembers(false)} onUpdated={updated => setCurrentBot(updated)}
+            onBusyChange={setMembersBusy} />
         </View>
       ) : null}
     </KeyboardAvoidingView>
@@ -230,7 +245,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
 }
 
 function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError, recovering, onWelcome, onRotated, onRecover, onArchived,
-  roster, refreshRoster, onRoutineChanged, onConnection, onBusy }: {
+  roster, refreshRoster, dismissComposerPopoverRef, onRoutineChanged, onConnection, onBusy }: {
   owner: BusinessOwner;
   bot: Bot;
   session: Session;
@@ -246,6 +261,7 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
   /** Authoritative group roster owned by ChatScreen; null until it loads. */
   roster: GroupMember[] | null;
   refreshRoster: () => void;
+  dismissComposerPopoverRef: MutableRefObject<(() => boolean) | null>;
   onRoutineChanged: () => void;
   onConnection: (state: ChatConnectionState) => void;
   onBusy: (busy: boolean) => void;
@@ -343,7 +359,8 @@ function ChatView({ owner, bot, session, revision, blocked, cache, welcomeError,
         attachments={picker ? chat.state.attachments : undefined} attachError={picker ? chat.state.attachError : undefined}
         picking={picker ? chat.state.picking : undefined}
         onPickImage={picker ? chat.pickImage : undefined} onPickFile={picker ? chat.pickFile : undefined}
-        onRemoveAttachment={picker ? chat.removeAttachment : undefined} />
+        onRemoveAttachment={picker ? chat.removeAttachment : undefined}
+        dismissPopoverRef={dismissComposerPopoverRef} />
     </View>
   );
 }

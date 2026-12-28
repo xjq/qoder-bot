@@ -138,7 +138,7 @@ describe('顶栏 Bot 属性入口', () => {
     await waitFor(() => expect(fake.owner.getBotModel).toHaveBeenLastCalledWith('bot-9', expect.anything()));
   });
 
-  test('Android 硬件返回键先关闭属性面板，面板关闭后交还默认行为', async () => {
+  test('Android 硬件返回键先关闭属性面板，面板关闭后再返回 Bot 列表', async () => {
     // The registered hardware-back callback, captured from the platform mock.
     const back: { press: (() => boolean) | null } = { press: null };
     const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation(((type: string, callback: () => boolean) => {
@@ -151,14 +151,21 @@ describe('顶栏 Bot 属性入口', () => {
     };
     try {
       const fake = fakeOwner();
-      render(wrap(screenFor(fake.owner, chatBot)));
+      const onBack = jest.fn();
+      render(wrap(
+        <ChatScreen owner={fake.owner} bot={chatBot} revision="r1" blocked={false} onBack={onBack} onArchived={jest.fn()} />,
+      ));
       await screen.findByLabelText('小星 属性');
-      expect(press()).toBe(false);
+      // Issue #129: the chat itself now takes back and returns to the Bot list instead of exiting.
+      await act(async () => { expect(press()).toBe(true); });
+      expect(onBack).toHaveBeenCalledTimes(1);
       fireEvent.press(screen.getByLabelText('小星 属性'));
       await screen.findByLabelText('关闭属性面板');
       await act(async () => { expect(press()).toBe(true); });
       expect(screen.queryByLabelText('关闭属性面板')).toBeNull();
-      expect(press()).toBe(false);
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(press()).toBe(true);
+      expect(onBack).toHaveBeenCalledTimes(2);
       expect(fake.owner.abortSubscription).not.toHaveBeenCalled();
     } finally { spy.mockRestore(); }
   });
