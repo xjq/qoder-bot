@@ -9,7 +9,7 @@ Issue：[#59](https://github.com/xjq/qoder-bot/issues/59)（原生状态 Done，
 
 共享纯核心（`server/` 根）一次实现「群聊作为配置 QCA 原生 `multiagent`（coordinator）委派能力的独立 Coordinator Bot」的生命周期管理，三端（服务器 BFF / 桌面受限 IPC / 移动 App 内业务层）共享生效：
 
-- **群聊 Bot 创建 `createGroupBot`**：群名/头像/`operationId`（透传 `Idempotency-Key`）/初始成员校验（1–10 个当前 PAT 下存在且未归档的普通 Bot，去重、禁嵌套群聊，逐成员云校验）；创建正文含 `multiagent:{type:'coordinator',agents:[…]}`、tools 仅 `agent_toolset_20260401`、auto/1M 目录档位校验、metadata 标记 `qoderbot_group_v1=enabled`；不自动初始化 Session/欢迎语；拒绝客户端 system/model/tools/description 覆盖。
+- **群聊 Bot 创建 `createGroupBot`**：群名/头像/`operationId`（透传 `Idempotency-Key`）/初始成员校验（1–10 个当前 PAT 下存在且未归档的普通 Bot，去重、禁嵌套群聊，逐成员云校验）；创建正文含 `multiagent:{type:'coordinator',agents:[…]}`、tools 仅 `agent_toolset_20260401`、auto/1M 目录档位校验、metadata 标记 `qoderbot_group_v1=enabled`；不自动初始化 Session/欢迎语；云名自 2026-12-28（Issue #130）起为 `qoder-group_<群名>`（此前为 `qoderbot_<群名>`），与普通 Bot 在 QCA 后台区分；展示与接口仍返回纯群名，历史群聊保留旧云名、仅在被重命名时切换为 `qoder-group_`；拒绝客户端 system/model/tools/description 覆盖。
 - **Coordinator 固定提示词 `group-prompt.mjs`**：强制 `send_to_agent` 委派、严禁自身回答/代答、严禁复述/补充/点评/总结成员发言、直接结束回合、`@` 路由与接力上限 8 轮（达上限直接结束）、重复抑制、成员名录 botId 消歧、不内嵌群聊自身名字（重命名不改写 system）。规则吸收 C001 真实云取证（auto 模型泛化提示词不委派）与人工裁定。
 - **列表与缓存投影**：`normalizeAgent` 恒出现 `kind:'chat'|'group'`，群聊附 `members` 三态摘要（active/archived/unknown，从当前 PAT 缓存连接解析，不断言缺失为归档）；单聊恒 `chat` 无 `members`；旧缓存行无 kind 读作单聊，不强制重建缓存；与侧栏 Bot 分组（`description.group`）正交不混淆。
 - **成员查看与更新**：`getGroupMembers` 权威名录（含已归档成员，`archived:true` 保留云名）；`updateGroupMembers` 声明式全量成员集合，复用 `metadataMutation` 互斥 + 新鲜读 OCC `version`，仅发 `{multiagent,system,version}` 部分更新，保留 `description`/`tools`/`skills`/未知 metadata，同步重生成 Coordinator 提示词名录；同集合且提示词同步时真 noWrite 零云写；409→`BOT_UPDATE_CONFLICT` 零自动重试；写请求 404→`GROUP_MEMBER_INVALID`（C001 实测语义）；响应丢失→`UPDATE_OUTCOME_UNKNOWN` 只读核对不重放；`checkGroupMembers` 按基准版本与成员集合精确判定，无法确认保持未知。
@@ -23,7 +23,7 @@ Issue：[#59](https://github.com/xjq/qoder-bot/issues/59)（原生状态 Done，
 - 成员上限 10/下限 1；空/重复/不存在/已归档/嵌套成员拒绝且零云写；变更集合含已归档成员→400（同集合 noWrite 判定在逐成员校验之前，已归档成员留名录不报错，与 C001 快照语义一致）。
 - 成员增删不热生效于既有 Session；产品层不擅自重建或静默销毁既有群聊 Session。
 - 归档成员在投影中标 `archived`（name/avatar=null），权威名录保留云名；「归档 ≠ 群聊内下线」，云端快照内仍可委派（C001 取证）。
-- 非群聊 Bot 调 members 接口→`INVALID_INPUT`；群聊重命名写体仅 `[name,version]`，system 逐字不变。
+- 非群聊 Bot 调 members 接口→`INVALID_INPUT`；群聊重命名写体仅 `[name,version]`（name 为 `qoder-group_<新群名>`，Issue #130），system 逐字不变。
 - 本片不含群聊多成员对话流、子 Thread 归并、发言者气泡归属与 `@` 消息解析（C023/#60），不含五端 UI（C161–C165），不含多人类账号、群聊嵌套、成员批量联动归档；单聊固定提示词政策不变。
 
 ## 实现定位
