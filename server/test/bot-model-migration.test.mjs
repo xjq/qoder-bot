@@ -37,6 +37,8 @@ function legacyGroupBot(id, { model = LEGACY, memberIds = ['agent_alice', 'agent
     metadata: { qoderbot_group_v1: 'enabled', qoderbot_vault_ids_v1: '["vault_keep"]' }, ...rest });
 }
 
+const groupSignals = () => ({ system: 'TEST ONLY coordinator prompt',
+  tools: [{ type: 'agent_toolset_20260401' }], multiagent: { type: 'coordinator', agents: [] } });
 const chatInput = () => ({ name: ' abc ', system: 'TEST ONLY', avatar: { shape: 'star', color: 'blue' }, operationId: randomUUID() });
 
 test('new chat and group Bots are created with the default model after a strict catalog check', async () => {
@@ -338,6 +340,38 @@ test('batch migration covers every unarchived managed Bot across pages and isola
   assert.equal(text.includes('upstream secret'), false);
   assert.equal(text.includes(PAT), false);
   assert.equal(summary.totals.eligible, summary.totals.updated + summary.totals.planned + summary.totals.skipped + summary.totals.failed);
+});
+
+// Issue #130: `qoder-group_` group Bots and historical `qoderbot_` group Bots are migrated like
+// any managed Bot, under their exact cloud name; a non-group `qoder-group_` Agent is foreign.
+test('batch migration covers qoder-group_ and historical groups and leaves foreign qoder-group_ agents untouched', async () => {
+  const cloud = mockCloud();
+  cloud.agents.splice(0, cloud.agents.length,
+    cloudAgent('agent_group_new', { name: 'qoder-group_研发群', model: LEGACY, ...groupSignals(),
+      metadata: { qoderbot_group_v1: 'enabled', keep: 'yes' } }),
+    cloudAgent('agent_group_legacy', { name: 'qoderbot_旧群', model: LEGACY, ...groupSignals() }),
+    cloudAgent('agent_group_via_multiagent', { name: 'qoder-group_仅多智能体', model: LEGACY, multiagent: { type: 'coordinator', agents: [] } }),
+    cloudAgent('agent_foreign_group', { name: 'qoder-group_外来', model: LEGACY }),
+    cloudAgent('agent_foreign_infix', { name: 'abc_qoder-group_def', model: LEGACY }),
+    cloudAgent('agent_foreign_archived_group', { name: 'qoder-group_已归档', model: LEGACY, archived_at: '2026-02-01T00:00:00Z', ...groupSignals() }),
+    cloudAgent('agent_demo', { name: 'qoderbot_demo', model: LEGACY }));
+  const namesBefore = Object.fromEntries(cloud.agents.map(agent => [agent.id, agent.name]));
+  const { service, context } = setup(cloud);
+  const summary = await service.migrateBotModels(context, { modelConfig: TARGET });
+  // The cloud listing omits the archived Agent, so six are scanned and four are managed.
+  assert.deepEqual(summary.totals, { scanned: 6, eligible: 4, updated: 4, planned: 0, skipped: 0, failed: 0 });
+  assert.deepEqual(summary.updated.map(entry => [entry.botId, entry.name, entry.kind]), [
+    ['agent_group_new', '研发群', 'group'], ['agent_group_legacy', '旧群', 'group'],
+    ['agent_group_via_multiagent', '仅多智能体', 'group'], ['agent_demo', 'demo', 'chat']]);
+  assert.deepEqual(agentPosts(cloud).map(call => call.path).sort(),
+    ['/agents/agent_demo', '/agents/agent_group_legacy', '/agents/agent_group_new', '/agents/agent_group_via_multiagent']);
+  for (const call of agentPosts(cloud)) assert.deepEqual(Object.keys(call.body).sort(), ['model', 'version'], call.path);
+  // Every cloud name is preserved verbatim: migration never rewrites a prefix.
+  assert.deepEqual(Object.fromEntries(cloud.agents.map(agent => [agent.id, agent.name])), namesBefore);
+  assert.deepEqual(byId(cloud, 'agent_foreign_group').model, LEGACY);
+  assert.deepEqual([byId(cloud, 'agent_foreign_group').version, byId(cloud, 'agent_foreign_infix').version,
+    byId(cloud, 'agent_foreign_archived_group').version], [1, 1, 1]);
+  assert.deepEqual(byId(cloud, 'agent_group_new').metadata, { qoderbot_group_v1: 'enabled', keep: 'yes' });
 });
 
 test('batch migration defaults to a dry run plan, applies once and re-runs as idempotent skips', async () => {

@@ -567,7 +567,9 @@ export function createBotService() {
     && new Set(left).size === left.length && left.every(id => right.includes(id));
   const promptRosterSynced = (system, ids) => sameIdSet(groupPromptMemberIds(system), ids);
   // Each member is precisely read from the cloud (never inferred from the local list):
-  // it must exist, be unarchived, carry the qoderbot_ prefix and not be a group itself.
+  // it must exist, be unarchived, carry the qoderbot_ prefix and not be a group itself
+  // (a qoder-group_ coordinator, a historical qoderbot_ group or a foreign qoder-group_
+  // Agent are all rejected).
   const readGroupRoster = async (context, ids) => {
     const roster = [];
     for (const botId of ids) {
@@ -869,7 +871,8 @@ export function createBotService() {
     } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
   };
   // Issue #114: batch model migration over every unarchived managed Bot (chat and group).
-  // Agents without the qoderbot_ prefix and archived Bots are never touched. Runs only on an
+  // Agents without the qoderbot_ (chat) / qoder-group_ (group, Issue #130) prefix and archived
+  // Bots are never touched. Runs only on an
   // explicit operator invocation (scripts/migrate-bot-model.mjs); startup recovery and
   // configuration sync stay strictly read-only and never call this.
   const migrateBotModels = async (context, { modelConfig = DEFAULT_AGENT_MODEL, dryRun = false, skipRunning = false } = {}) => {

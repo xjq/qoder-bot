@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { DEFAULT_AGENT_MODEL, DEFAULT_AGENT_MODEL_NAME } from '../bot-defaults.mjs';
 import { realCatalogEntry, QWEN4_MAX_ID } from './helpers.mjs';
 import { normalizeAgent, parseAvatarDescription, buildAgentBody, validateBotInput,
-  validateDefaultModel, matchesAgentModel, SHAPES, COLORS, ROUTINE_TOOL, SKILL_TOOL } from '../bot-format.mjs';
+  validateDefaultModel, matchesAgentModel, SHAPES, COLORS, ROUTINE_TOOL, SKILL_TOOL,
+  isManagedAgent, isGroupAgent, assertGroupMemberEligible, buildAgentNameUpdate, buildGroupAgentBody,
+  validateGroupBotInput, CHAT_NAME_PREFIX, GROUP_NAME_PREFIX } from '../bot-format.mjs';
 
 const operationId = 'b936c5a0-5345-4a55-9d65-775466af1171';
 const draft = { name: ' abc ', system: 'TEST ONLY: name=abc',
@@ -42,6 +44,90 @@ test('normalization removes only one leading prefix and never exposes cloud secr
   assert.equal(normalizeAgent({ ...cloud, name: 'qoderbot_qoderbot_abc' }).name, 'qoderbot_abc');
   assert.equal(normalizeAgent({ ...cloud, name: 'abc_qoderbot_def' }).name, 'abc_qoderbot_def');
   assert.equal(cloud.description, '{"shape":"moon","color":"cyan","url":"javascript:bad"}');
+});
+
+// Issue #130: chat Bots are `qoderbot_<name>`, group Bots `qoder-group_<name>` (historical
+// groups `qoderbot_<name>`). Exactly one leading prefix of the matching kind is removed.
+test('normalization strips one leading prefix by kind and never cascades', () => {
+  const chat = { id: 'agent_chat', description: '{"shape":"star","color":"blue"}' };
+  const group = { ...chat, id: 'agent_group', metadata: { qoderbot_group_v1: 'enabled' } };
+  const viaMultiagent = { ...group, metadata: {}, multiagent: { type: 'coordinator', agents: [] } };
+  const nameOf = (agent, name) => normalizeAgent({ ...agent, name }).name;
+  for (const kind of [group, viaMultiagent]) {
+    assert.equal(nameOf(kind, 'qoder-group_研发群'), '研发群');
+    assert.equal(nameOf(kind, 'qoder-group_qoder-group_研发群'), 'qoder-group_研发群');
+    assert.equal(nameOf(kind, 'qoder-group_qoderbot_研发群'), 'qoderbot_研发群');
+    assert.equal(nameOf(kind, 'qoderbot_旧群'), '旧群');
+    assert.equal(nameOf(kind, 'qoderbot_qoderbot_旧群'), 'qoderbot_旧群');
+    assert.equal(nameOf(kind, 'qoderbot_qoder-group_旧群'), 'qoder-group_旧群');
+    assert.equal(nameOf(kind, '无前缀'), '无前缀');
+    assert.equal(nameOf(kind, 'abc_qoder-group_def'), 'abc_qoder-group_def');
+    assert.equal(nameOf(kind, 'qoder-group'), 'qoder-group');
+    assert.equal(nameOf(kind, 'qoder-group_qoder-group'), 'qoder-group');
+  }
+  assert.equal(nameOf(chat, 'qoderbot_abc'), 'abc');
+  assert.equal(nameOf(chat, 'qoderbot_qoderbot_abc'), 'qoderbot_abc');
+  assert.equal(nameOf(chat, 'qoderbot_qoder-group_abc'), 'qoder-group_abc');
+  // A chat never loses the group prefix.
+  assert.equal(nameOf(chat, 'qoder-group_abc'), 'qoder-group_abc');
+  assert.equal(nameOf(chat, 'qoder-group_qoderbot_abc'), 'qoder-group_qoderbot_abc');
+  assert.equal(nameOf(chat, 'abc_qoderbot_def'), 'abc_qoderbot_def');
+  assert.equal(nameOf(chat, '无前缀'), '无前缀');
+});
+
+test('only qoderbot_ agents and real qoder-group_ groups are managed', () => {
+  const group = { metadata: { qoderbot_group_v1: 'enabled' } };
+  const viaMultiagent = { multiagent: { type: 'coordinator', agents: [] } };
+  assert.equal(isManagedAgent({ name: 'qoderbot_abc' }), true);
+  assert.equal(isManagedAgent({ name: 'qoderbot_qoder-group_abc' }), true);
+  assert.equal(isManagedAgent({ ...group, name: 'qoder-group_研发群' }), true);
+  assert.equal(isManagedAgent({ ...viaMultiagent, name: 'qoder-group_研发群' }), true);
+  assert.equal(isManagedAgent({ ...group, name: 'qoderbot_旧群' }), true);
+  assert.equal(isManagedAgent({ name: 'qoder-group_外来' }), false);
+  assert.equal(isManagedAgent({ name: 'qoder-group_qoderbot_abc' }), false);
+  assert.equal(isManagedAgent({ name: 'abc_qoder-group_def' }), false);
+  assert.equal(isManagedAgent({ name: '外来助手' }), false);
+  assert.equal(isManagedAgent({ name: 'Qoderbot_abc' }), false);
+  assert.equal(isManagedAgent({ ...group }), false);
+  assert.equal(isManagedAgent({ ...group, name: 123 }), false);
+  assert.equal(isManagedAgent(null), false);
+  assert.equal(isManagedAgent([]), false);
+});
+
+test('creation and rename bodies carry the prefix of their kind', () => {
+  const roster = [{ botId: 'agent_alice', name: 'alice' }];
+  const validated = validateGroupBotInput({ name: ' 研发群 ', operationId, members: ['agent_alice'] });
+  assert.equal(buildGroupAgentBody(validated, DEFAULT_AGENT_MODEL, roster).name, 'qoder-group_研发群');
+  assert.equal(buildGroupAgentBody({ ...validated, name: 'qoderbot_研发群' }, DEFAULT_AGENT_MODEL, roster).name, 'qoder-group_qoderbot_研发群');
+  assert.equal(buildGroupAgentBody({ ...validated, name: 'x'.repeat(100) }, DEFAULT_AGENT_MODEL, roster).name, 'qoder-group_' + 'x'.repeat(100));
+  assert.equal(buildAgentBody({ ...draft, name: '研发群' }).name, 'qoderbot_研发群');
+  assert.equal(buildAgentBody({ ...draft, name: 'qoder-group_研发群' }).name, 'qoderbot_qoder-group_研发群');
+  const group = { id: 'agent_group', name: 'qoder-group_研发群', system: '你是研发群，可以完成各种各样的任务。', metadata: { qoderbot_group_v1: 'enabled' } };
+  // A group rename never sends or derives a system prompt.
+  assert.deepEqual(buildAgentNameUpdate(group, '新群名'), { name: 'qoder-group_新群名' });
+  assert.deepEqual(buildAgentNameUpdate({ ...group, name: 'qoderbot_旧群' }, '旧群'), { name: 'qoder-group_旧群' });
+  assert.deepEqual(buildAgentNameUpdate({ ...group, metadata: {}, multiagent: { type: 'coordinator', agents: [] } }, 'qoderbot_新群名'),
+    { name: 'qoder-group_qoderbot_新群名' });
+  // A chat rename keeps the qoderbot_ prefix and still refreshes an exact default system prompt.
+  assert.deepEqual(buildAgentNameUpdate({ id: 'agent_chat', name: 'qoderbot_研发群', system: '你是研发群，可以完成各种各样的任务。' }, '新名字'),
+    { name: 'qoderbot_新名字', system: '你是新名字，可以完成各种各样的任务。' });
+  assert.deepEqual(buildAgentNameUpdate({ id: 'agent_chat', name: 'qoderbot_研发群', system: 'Custom prompt' }, '新名字'), { name: 'qoderbot_新名字' });
+  // An unflagged qoder-group_ Agent is not a group: it keeps the chat prefix rule.
+  assert.deepEqual(buildAgentNameUpdate({ id: 'agent_chat', name: 'qoder-group_研发群', system: '你是qoder-group_研发群，可以完成各种各样的任务。' }, '新名字'),
+    { name: 'qoderbot_新名字', system: '你是新名字，可以完成各种各样的任务。' });
+});
+
+test('group member eligibility accepts only unarchived qoderbot_ chat Bots', () => {
+  const chat = { name: 'qoderbot_abc' };
+  const group = { name: 'qoder-group_研发群', metadata: { qoderbot_group_v1: 'enabled' } };
+  assert.doesNotThrow(() => assertGroupMemberEligible(chat));
+  assert.doesNotThrow(() => assertGroupMemberEligible({ ...chat, name: 'qoderbot_qoder-group_abc' }));
+  for (const member of [group, { ...group, name: 'qoderbot_旧群' },
+    { ...group, metadata: {}, multiagent: { type: 'coordinator', agents: [] } },
+    { name: 'qoder-group_外来' }, { name: 'abc_qoder-group_def' }, { name: '外来助手' },
+    { ...chat, archived_at: '2026-02-01T00:00:00Z' }, null, {}]) {
+    assert.throws(() => assertGroupMemberEligible(member), { code: 'GROUP_MEMBER_INVALID' });
+  }
 });
 
 test('legacy descriptions fall back safely and the exact avatar catalog is accepted', () => {
