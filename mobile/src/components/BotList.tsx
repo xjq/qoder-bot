@@ -25,7 +25,7 @@ export function BotList({ bots, selectedId, onSelect, onCreate, onDelete, blocke
         <Pressable accessibilityRole="button" accessibilityLabel={readOnly ? `核对 ${item.name}（只读）` : `选择 ${item.name}`}
           accessibilityState={{ selected: selectedId === item.id }} accessibilityHint={readOnly ? '仅可核对，不能开始' : '查看消息'}
           onPress={() => onSelect(item.id)} style={styles.select}>
-          <BotMark bot={item} dark={dark} size={layout.rowAvatar} />
+          <BotMark bot={item} bots={bots} dark={dark} size={layout.rowAvatar} />
           <View style={{ flex: 1 }}><Text numberOfLines={1} style={[type.rowName, { color: p.ink }]}>{item.name}</Text>
             {readOnly ? <Text style={[type.caption, { color: p.ink2 }]}>仅可核对，不能开始</Text> : null}</View>
         </Pressable>

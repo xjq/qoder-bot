@@ -196,3 +196,168 @@ test('group operations and speaker frames traverse the real preload bridge end t
   assert.equal(badEnd.result.ok, false);
   assert.equal(badEnd.result.error.code, 'INVALID_INPUT');
 });
+
+// Issue #136: the full desktop chain for the group collage — the real preload.cjs → the real
+// restricted IPC → the real shared runtime → a simulated QCA, under both platform markers. Nothing
+// between the renderer bridge and the upstream write is stubbed, so this is where "a group is
+// created without an avatar of its own and its members' avatars reach the renderer" is asserted.
+async function groupChain(t, platform) {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { createBusinessRuntime } = await import('../../server/runtime.mjs');
+  const { openPatCache } = await import('../../server/cache-store.mjs');
+  const { createQcaClient } = await import('../../server/qca-client.mjs');
+  const { installBusinessIpc } = await import('../src/ipc.mjs');
+  const { mockCloud, cloudAgent } = await import('../../server/test/helpers.mjs');
+
+  const cloud = mockCloud();
+  // Two chat Bots to build a group from, each with a self-chosen avatar. 阿甲 keeps a gem/violet
+  // pair: the value the cloud description of a group created before Issue #134 still holds.
+  cloud.state.agents.push(
+    cloudAgent('agent_alice', { name: 'qoderbot_阿甲', description: '{"shape":"gem","color":"violet"}' }),
+    cloudAgent('agent_bob', { name: 'qoderbot_阿乙', description: '{"shape":"bunny","color":"orange"}' }),
+  );
+  const directory = await mkdtemp(join(tmpdir(), 'qoderbot-desktop-group-avatar-'));
+  let storedPat = null;
+  let cache = null;
+  let installed = null;
+  const runtime = createBusinessRuntime({
+    credentials: { read: async () => storedPat, save: async pat => { storedPat = pat; }, remove: async () => { storedPat = null; } },
+    openCache: pat => { cache = openPatCache({ cacheDir: join(directory, pat.slice(-6)), pat }); return cache; },
+    clientFor: (pat, signal) => createQcaClient({ fetchImpl: cloud.fetch, baseUrl: 'https://api.qoder.com/api/v1/cloud', pat, signal, timeoutMs: 5000 }),
+    randomUUID,
+    hashPrompt: text => 'hash-' + String(text).length,
+  });
+  const window = windowFixture();
+  window.addEventListener = window.addListener.bind(window);
+  const handlers = new Map();
+  const ipcMain = { handle: (channel, handler) => handlers.set(channel, handler), removeHandler: channel => handlers.delete(channel) };
+  installed = installBusinessIpc({ ipcMain, runtime, getWindow: () => window, origin });
+  const document = { documentElement: { dataset: {} } };
+  const exposed = {};
+  runInNewContext(readFileSync(new URL('../src/preload.cjs', import.meta.url), 'utf8'), {
+    require(name) {
+      assert.equal(name, 'electron');
+      return {
+        contextBridge: { exposeInMainWorld: (key, value) => { exposed.name = key; exposed.value = value; } },
+        ipcRenderer: {
+          // contextBridge structured-clones across worlds; mirror that serialization boundary here.
+          invoke: (channel, payload) => handlers.get(channel)(event(), JSON.parse(JSON.stringify(payload))),
+          on() {}, removeListener() {},
+        },
+      };
+    },
+    window, document, process: { platform },
+  });
+  // DOMContentLoaded is where the preload writes its platform markers.
+  window.emit('DOMContentLoaded');
+  assert.equal(exposed.name, 'qoderbot');
+  assert.ok(Object.isFrozen(exposed.value), `${platform}: the bridge stays frozen`);
+  for (const method of ['createGroupBot', 'getGroupMembers', 'updateGroupMembers', 'checkGroupMembers']) {
+    assert.equal(typeof exposed.value[method], 'function', `${platform}: ${method} missing`);
+  }
+  const configured = async () => {
+    const result = await exposed.value.configure({ pat: 'synthetic-pat-1234567890' }, { requestId: randomUUID() });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    return result.revision;
+  };
+  const agentWrites = () => cloud.state.calls.filter(call => call.method === 'POST' && call.path === '/agents');
+  const groupWrites = groupId => cloud.state.calls.filter(call => call.method === 'POST' && call.path === `/agents/${groupId}`);
+  return { bridge: exposed.value, cloud, document, configured, agentWrites, groupWrites };
+  function event() { return { sender: window.webContents, senderFrame: window.webContents.mainFrame }; }
+}
+
+const DEFAULT_DESCRIPTION = { shape: 'star', color: 'blue', group: null };
+
+test('#136 full chain on win32 and darwin: a group is created without an avatar and its cloud description is always the default', async t => {
+  for (const platform of ['win32', 'darwin']) {
+    const f = await groupChain(t, platform);
+    assert.equal(f.document.documentElement.dataset.platform, platform);
+    assert.equal('mac' in f.document.documentElement.dataset, platform === 'darwin', `${platform}: data-mac marker`);
+    const revision = await f.configured();
+    const options = () => ({ requestId: randomUUID(), revision });
+    const input = () => ({ name: '研发群', operationId: randomUUID(), members: ['agent_alice', 'agent_bob'] });
+
+    // The renderer since Issue #134 sends no avatar at all.
+    const draft = input();
+    const created = await f.bridge.createGroupBot(draft, options());
+    assert.equal(created.ok, true, JSON.stringify(created));
+    assert.equal(created.data.bot.kind, 'group');
+    assert.equal(created.data.bot.name, '研发群');
+    assert.equal('session' in created.data, false);
+    assert.deepEqual(created.data.bot.members.map(member => member.botId), ['agent_alice', 'agent_bob']);
+    assert.deepEqual(f.agentWrites().at(-1).body.description, JSON.stringify(DEFAULT_DESCRIPTION));
+    assert.equal(f.agentWrites().at(-1).headers.get('idempotency-key'), draft.operationId);
+    assert.equal(f.agentWrites().at(-1).body.name, 'qoder-group_研发群');
+
+    // A legacy client's valid avatar is ignored: the description written upstream stays the default.
+    const legacy = await f.bridge.createGroupBot({ ...input(), avatar: { shape: 'gem', color: 'violet' } }, options());
+    assert.equal(legacy.ok, true, JSON.stringify(legacy));
+    assert.equal(legacy.data.bot.kind, 'group');
+    assert.equal(JSON.stringify(legacy.data.bot.avatar).includes('gem'), false);
+    assert.deepEqual(JSON.parse(f.agentWrites().at(-1).body.description), DEFAULT_DESCRIPTION);
+    assert.equal(f.agentWrites().length, 2, 'one Agent per creation');
+
+    // A malformed or non-whitelisted avatar never reaches the cloud.
+    const writes = f.agentWrites().length;
+    const calls = f.cloud.state.calls.length;
+    for (const avatar of [null, 'star', [], { shape: 'star' }, { shape: 'gem', color: 'violet', extra: 'x' },
+      { shape: '<script>alert(1)</script>', color: 'blue' }, { shape: 'star', color: 'not-a-color' }]) {
+      rejected(await f.bridge.createGroupBot({ ...input(), avatar }, options()));
+    }
+    assert.equal(f.cloud.state.calls.length, calls, 'an invalid avatar must never reach the cloud');
+    assert.equal(f.agentWrites().length, writes);
+    // A chat Bot is unchanged: its avatar is still required at the bridge.
+    rejected(await f.bridge.createBot({ name: '甲', system: '你是甲。', operationId: randomUUID() }, options()));
+    rejected(await f.bridge.createGroupBot({ ...input(), operationId: 'not-a-uuid' }, options()));
+    rejected(await f.bridge.createGroupBot({ ...input(), members: [] }, options()));
+    assert.equal(f.cloud.state.calls.length, calls, 'a rejected input must never reach the cloud');
+
+    // A chat Bot keeps its own avatar: what the dialog picks is what the cloud receives.
+    const chat = await f.bridge.createBot({ name: '丙', system: '你是丙。', operationId: randomUUID(), avatar: { shape: 'gem', color: 'violet' } }, options());
+    assert.equal(chat.ok, true, JSON.stringify(chat));
+    assert.equal(chat.data.bot.kind, 'chat');
+    assert.deepEqual(JSON.parse(f.agentWrites().at(-1).body.description), { shape: 'gem', color: 'violet', group: null });
+  }
+});
+
+test('#136 member avatars cross the IPC envelope unchanged, and a member write keeps the group free of an avatar', async t => {
+  for (const platform of ['win32', 'darwin']) {
+    const f = await groupChain(t, platform);
+    const revision = await f.configured();
+    const options = () => ({ requestId: randomUUID(), revision });
+    const created = await f.bridge.createGroupBot({ name: '研发群', operationId: randomUUID(), members: ['agent_alice', 'agent_bob'] }, options());
+    assert.equal(created.ok, true, JSON.stringify(created));
+    const groupId = created.data.bot.id;
+
+    const roster = await f.bridge.getGroupMembers({ botId: groupId }, options());
+    assert.equal(roster.ok, true, JSON.stringify(roster));
+    assert.deepEqual(roster.data, { members: [
+      { botId: 'agent_alice', name: '阿甲', avatar: { shape: 'gem', color: 'violet' }, archived: false },
+      { botId: 'agent_bob', name: '阿乙', avatar: { shape: 'bunny', color: 'orange' }, archived: false },
+    ] });
+
+    // 阿乙 is archived afterwards: the roster still reports it, with its real avatar and state.
+    f.cloud.state.agents.find(agent => agent.id === 'agent_bob').archived_at = '2026-03-01T00:00:00Z';
+    const withArchived = await f.bridge.getGroupMembers({ botId: groupId }, options());
+    assert.deepEqual(withArchived.data, { members: [
+      { botId: 'agent_alice', name: '阿甲', avatar: { shape: 'gem', color: 'violet' }, archived: false },
+      { botId: 'agent_bob', name: '阿乙', avatar: { shape: 'bunny', color: 'orange' }, archived: true },
+    ] });
+
+    // Removing 阿乙 writes the roster only: no avatar or description travels upstream or back.
+    const writesBefore = f.groupWrites(groupId).length;
+    const updated = await f.bridge.updateGroupMembers({ botId: groupId, members: ['agent_alice'] }, options());
+    assert.equal(updated.ok, true, JSON.stringify(updated));
+    assert.deepEqual(Object.keys(updated.data), ['bot']);
+    assert.deepEqual(updated.data.bot.members, [{ botId: 'agent_alice', name: '阿甲', avatar: { shape: 'gem', color: 'violet' }, state: 'active' }]);
+    assert.deepEqual(updated.data.bot.avatar, { shape: 'star', color: 'blue' });
+    const write = f.groupWrites(groupId).at(-1);
+    assert.equal(f.groupWrites(groupId).length, writesBefore + 1);
+    assert.equal(Object.hasOwn(write.body, 'description'), false, 'a member write never rewrites the description');
+    assert.deepEqual(write.body.multiagent, { type: 'coordinator', agents: [{ type: 'agent', id: 'agent_alice' }] });
+    assert.equal(JSON.stringify(write.body).includes('gem'), false);
+    assert.deepEqual(JSON.parse(f.cloud.state.agents.find(agent => agent.id === groupId).description), DEFAULT_DESCRIPTION);
+  }
+});

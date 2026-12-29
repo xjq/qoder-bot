@@ -146,8 +146,10 @@ export class BusinessOwner {
 
   archiveBot(botId: string) { return this.run<{ botId: string; archived: boolean }>('archiveBot', { botId }); }
 
-  createGroupBot(name: string, avatar: { shape: string; color: string }, members: string[], operationId: string) {
-    return this.run<CreateGroupBotResult>('createGroupBot', { name, avatar, members, operationId });
+  // Issue #136: a group Bot has no avatar of its own (the shared core writes the default
+  // description), so the request carries no avatar.
+  createGroupBot(name: string, members: string[], operationId: string) {
+    return this.run<CreateGroupBotResult>('createGroupBot', { name, members, operationId });
   }
 
   getGroupMembers(botId: string) { return this.run<GroupMembersResult>('getGroupMembers', { botId }); }

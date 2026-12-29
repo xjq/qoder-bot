@@ -234,7 +234,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
     setCreateGroupBusy(true);
     setCreateGroupError(null);
     try {
-      const result = await owner.createGroupBot(input.name, input.avatar, input.members, owner.newOperationId());
+      const result = await owner.createGroupBot(input.name, input.members, owner.newOperationId());
       setShowCreateGroup(false);
       setBots(before => [result.data.bot, ...before.filter(bot => bot.id !== result.data.bot.id)]);
       if (result.cacheWarning) setNotice('群聊已创建，本地缓存写入失败，请刷新同步');
@@ -451,7 +451,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
               <View style={[styles.row, { backgroundColor: p.sidebar }]}>
                 <Pressable accessibilityRole="button" accessibilityLabel={blocked ? `核对 ${item.name}（只读）` : `选择 ${item.name}`}
                   onPress={() => openBot(item)} onLongPress={() => setMenuBot(item)} style={styles.select}>
-                  <BotMark bot={item} dark={dark} size={layout.rowAvatar} />
+                  <BotMark bot={item} bots={bots} dark={dark} size={layout.rowAvatar} />
                   <View style={{ flex: 1, gap: layout.rowTextGap }}>
                     <View style={styles.nameRow}>
                       <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flexShrink: 1 }]}>{item.name}</Text>
@@ -483,7 +483,7 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           <View style={styles.sheetBody}>
             <View style={styles.sheetHead}>
               <View style={styles.sheetTitleRow}>
-                <BotMark bot={menuBot} dark={dark} size={28} />
+                <BotMark bot={menuBot} bots={bots} dark={dark} size={28} />
                 <Text numberOfLines={1} style={[type.title, { color: p.ink, flexShrink: 1 }]}>{menuBot.name}</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="关闭操作菜单" onPress={() => setMenuBot(null)} style={styles.sheetClose}>
