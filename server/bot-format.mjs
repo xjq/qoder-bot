@@ -269,12 +269,15 @@ export function validateGroupBotInput(input) {
   if (typeof input.name !== 'string' || !input.name.isWellFormed() || /\p{Cc}/u.test(input.name)) throw new AppError('INVALID_INPUT');
   const name = input.name.trim();
   if (!name || characterCount(name) > 100) throw new AppError('INVALID_INPUT');
-  const avatar = input.avatar === undefined ? defaultAvatar() : input.avatar;
-  if (!validAvatar(avatar) || Object.keys(avatar).some(key => key !== 'shape' && key !== 'color')) {
+  // Issue #134: a group has no avatar of its own; its description always carries the inert
+  // default. A legacy client may still send `avatar`: it is validated against the whitelist
+  // (so a hostile value is still rejected) and then ignored.
+  const avatar = input.avatar;
+  if (avatar !== undefined && (!validAvatar(avatar) || Object.keys(avatar).some(key => key !== 'shape' && key !== 'color'))) {
     throw new AppError('INVALID_INPUT');
   }
   if (typeof input.operationId !== 'string' || !UUID.test(input.operationId)) throw new AppError('INVALID_INPUT');
-  return { name, avatar: { shape: avatar.shape, color: avatar.color }, operationId: input.operationId,
+  return { name, avatar: defaultAvatar(), operationId: input.operationId,
     members: normalizeMemberIds(input.members) };
 }
 

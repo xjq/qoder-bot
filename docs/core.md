@@ -29,6 +29,7 @@
 | [skill-service.mjs](../server/skill-service.mjs) | 对话创建 Skill 并绑定当前 Bot（C021）：Custom Tool `create_skill` 校验、裸文件树 multipart 一次创建、经 bot-service 追加 Agent `skills` 绑定、四态结果、本地在途防重与 metadata 只读核对；不承诺云端创建幂等，不更新/重建当前 Session，Skill 不入 Bot 投影。 |
 | [group-prompt.mjs](../server/group-prompt.mjs) | 群聊 Coordinator 固定提示词（C022）：强制 `send_to_agent` 委派、严禁自身回答/复述/总结、`@` 路由与接力上限 8 轮、成员名录 botId 消歧、不内嵌群名；群聊创建/投影/成员管理规则见 [C022 归档](./features/2026-12-13-C022-group-chat-bot-core.md)。 |
 | [group-speakers.mjs](../server/group-speakers.mjs) | 群聊发言归属纯模块（C023）：`normalizeThreads` 把上游 thread 列表（容忍 C001 超集字段）归一化为 thread→{botId,agentName}；`resolveSpeaker` 连接当前 PAT 缓存/归档标记解析权威 `speaker`，防御性拦截群聊 Bot 自身 ID（返回 null 即屏蔽）；`groupMessageContext` 提供 normalizeMessage 消费的同步归属闭包，映射刷新由 stream/session-service 编排。 |
+| [group-avatar.mjs](../server/group-avatar.mjs) | 群聊成员拼接头像纯模块（Issue #134）：`computeGroupAvatarLayout` 给出 0–9 格在归一化 0–100 坐标系中的布局（统一 8% 边距、对称居中、互不重叠），`sanitizeGroupAvatar`/`resolveGroupAvatarTiles` 只放行白名单 `shape`/`color`，按名录顺序取前 9 个成员并去重，缺头像时回退已加载 Bot，否则返回中性占位；不访问云或缓存。群聊创建不再采纳自选头像（`validateGroupBotInput` 对旧客户端传入的 `avatar` 仅做白名单校验后统一归一为默认值，云端 description 恒写默认头像）。 |
 | [stream.mjs](../server/stream.mjs) | 纯业务 SSE 解析、归一化、历史补齐和有界循环；桌面 runtime 复用同一循环，不伪造 req/res。HTTP 写入、背压、握手与连接清理见[服务器版](./server.md)。 |
 | [cache-shape.mjs](../server/cache-shape.mjs) | 业务缓存的纯投影，Node 与移动适配共用；凭据接口可 `await`。 |
 

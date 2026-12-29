@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { PlusIcon, SidebarIcon, DotsIcon, PeopleIcon, ChevronDownIcon } from '../dsbot-ui/icons.jsx';
-import { BotAvatar } from './BotAvatar.jsx';
+import { EntityAvatar } from './GroupAvatar.jsx';
 import { SettingsMenu } from './SettingsMenu.jsx';
 import { relativeSyncTime } from '../sync-time.js';
 
-export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup, onOpenMembers, onDelete, onMove, onOpenMove, onHome, onUpdatePat, onCheckUpdate, onDisconnect, configBusy = false, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], membersIds = [], activeBusy = false, renaming, previews = {}, selectedPreview = null }) {
+export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup, onOpenMembers, onDelete, onMove, onOpenMove, onHome, onUpdatePat, onCheckUpdate, onDisconnect, configBusy = false, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], membersIds = [], groupRosters = {}, activeBusy = false, renaming, previews = {}, selectedPreview = null }) {
   const [menu, setMenu] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // 设置菜单与 Bot 行菜单、行内重命名互斥；侧栏其余交互发生时设置菜单自动收起。
@@ -76,7 +76,7 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup
       onDragStart={event => { if (!canDrag(bot)) { event.preventDefault(); return; } dragged.current = bot.id; setMenu(null); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('application/x-qoderbot-id', bot.id); }}
       onDragEnd={() => { dragged.current = null; setDropTarget(null); }}>
       <Row type={editor ? undefined : 'button'} className="bt-row" aria-label={editor ? undefined : `打开 Bot ${bot.name}`} aria-current={selectedId === bot.id ? 'page' : undefined} onClick={editor ? undefined : () => onSelect(bot)}>
-        <BotAvatar avatar={bot.avatar} label={`${bot.name}头像`} size={32} />{!collapsed && <span className="bt-row-body"><span className="bt-row-name">{editor
+        <EntityAvatar bot={bot} members={bot.kind === 'group' ? groupRosters[bot.id] ?? bot.members : null} bots={bots} label={`${bot.name}头像`} size={32} />{!collapsed && <span className="bt-row-body"><span className="bt-row-name">{editor
           ? <input ref={nameInput} className="qb-bot-name" aria-label={`重命名 Bot ${bot.name}`} aria-invalid={!!failure} aria-describedby={failure ? `rename-error-${bot.id}` : undefined} value={editor.name} onChange={event => renaming.change(event.target.value)}
             onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
             onKeyDown={event => {

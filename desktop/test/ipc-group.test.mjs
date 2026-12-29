@@ -84,10 +84,28 @@ test('group inputs reject malformed rosters, identifiers and overrides before re
   rejected(await f.business('createGroupBot', { ...valid, operationId: 'not-uuid' }));
   rejected(await f.business('createGroupBot', { ...valid, system: 'override' }));
   rejected(await f.business('createGroupBot', { ...valid, model: 'override' }));
+  // #134: a group has no avatar of its own, so createGroupBot accepts an input without one;
+  // an avatar that is sent is still checked as a {shape, color} object (its values are
+  // checked against the catalog by the shared core, as for a chat Bot).
+  const withoutAvatar = { name: '研发群', operationId: randomUUID(), members: ['agent_alice'] };
+  const omitted = await f.business('createGroupBot', withoutAvatar);
+  assert.equal(omitted.ok, true);
+  assert.equal(f.calls.at(-1).method, 'createGroupBot');
+  assert.equal(f.calls.at(-1).input, withoutAvatar);
+  // A chat Bot is unchanged: its avatar is still required.
+  rejected(await f.business('createBot', { name: '甲', system: '你是甲。', operationId: randomUUID() }));
+  const legacy = await f.business('createGroupBot', { ...withoutAvatar, operationId: randomUUID(), avatar: { shape: 'gem', color: 'violet' } });
+  assert.equal(legacy.ok, true);
+  assert.equal(f.calls.at(-1).input.avatar.shape, 'gem');
+  const rejectedAt = f.calls.length;
+  for (const avatar of [null, 'star', [], { shape: 'star' }, { shape: 'star', color: 'blue', extra: 'x' }]) {
+    rejected(await f.business('createGroupBot', { ...withoutAvatar, operationId: randomUUID(), avatar }));
+  }
+  assert.equal(f.calls.length, rejectedAt);
   rejected(await f.business('updateGroupMembers', { botId: 'agent_group', members: ['agent_alice'], version: 9 }));
   rejected(await f.business('getGroupMembers', { botId: 'agent group' }));
   rejected(await f.business('getGroupMembers', {}));
-  assert.equal(f.calls.length, 0);
+  assert.equal(f.calls.length, rejectedAt, 'invalid group inputs must never reach the runtime');
 });
 
 // C162: full desktop chain — real preload bridge → real IPC whitelist → shared runtime stub.
