@@ -83,7 +83,9 @@ const turnEnded = events => {
 describe('C161 群聊创建契约（v16）', () => {
   it('创建群聊返回 kind/members 投影，不自动初始化 Session 或欢迎语', async () => {
     const created = await create();
-    expect(created.bot).toMatchObject({ name: '研发群', kind: 'group', avatar: { shape: 'gem', color: 'violet' }, group: null });
+    // Issue #134: a group has no avatar of its own. The legacy `avatar` this client sends is
+    // accepted but ignored: the group is created with the inert default, never gem/violet.
+    expect(created.bot).toMatchObject({ name: '研发群', kind: 'group', avatar: { shape: 'star', color: 'blue' }, group: null });
     expect(created.bot.members).toEqual([
       { botId: starId, name: '星星助手 A', avatar: { shape: 'star', color: 'blue' }, state: 'active' },
       { botId: bunnyId, name: '灵感兔 A', avatar: { shape: 'bunny', color: 'orange' }, state: 'active' },
@@ -97,6 +99,16 @@ describe('C161 群聊创建契约（v16）', () => {
     const items = await allBots();
     expect(items.find(bot => bot.id === created.bot.id)).toMatchObject({ kind: 'group' });
     expect(items.filter(bot => bot.kind === 'chat').every(bot => bot.members === undefined)).toBe(true);
+  });
+
+  it('Issue #134 省略 avatar 正常创建且仍写入默认头像，非法 avatar 仍被拒绝', async () => {
+    const created = await create({ avatar: undefined });
+    expect(created.bot).toMatchObject({ name: '研发群', kind: 'group', avatar: { shape: 'star', color: 'blue' } });
+    expect(created.bot.members).toHaveLength(2);
+    for (const avatar of [null, 'star', { shape: 'star' }, { shape: 'star', color: 'nope' }, { shape: 'star', color: 'blue', extra: 'x' }]) {
+      await expect(create({ avatar })).rejects.toMatchObject({ code: 'INVALID_INPUT', retryable: false });
+    }
+    expect((await allBots()).filter(bot => bot.name === '研发群' && bot.id !== groupId)).toHaveLength(1);
   });
 
   it('同一 operationId 重放返回同一群聊，不产生第二个云端资源', async () => {

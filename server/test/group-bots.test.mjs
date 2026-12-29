@@ -101,6 +101,13 @@ test('group creation sends the exact coordinator body without beta header and ne
     const repeated = await api(origin, '/api/bots/group', { method: 'POST', body, revision });
     assert.equal(repeated.data.bot.id, bot.id);
     assert.equal(cloud.agents.length, 4);
+    // Issue #134: a group has no avatar of its own. Omitting `avatar` creates the group; a
+    // legacy client's valid avatar is accepted but never written to the cloud description.
+    const legacy = await api(origin, '/api/bots/group', { method: 'POST', body: groupInput(['agent_alice'], { avatar: { shape: 'gem', color: 'violet' } }), revision });
+    assert.equal(legacy.status, 201);
+    assert.deepEqual(legacy.data.bot.avatar, { shape: 'star', color: 'blue' });
+    assert.deepEqual(JSON.parse(cloud.calls.filter(call => call.path === '/agents' && call.method === 'POST').at(-1).body.description),
+      { shape: 'star', color: 'blue', group: null });
     for (const override of [{ system: 'x' }, { model: 'other' }, { tools: [] }, { description: 'x' }, { mcp_servers: [] }]) {
       expectError(await api(origin, '/api/bots/group', { method: 'POST', body: { ...groupInput(), ...override }, revision }), 400, 'INVALID_INPUT');
     }
@@ -453,7 +460,9 @@ test('group creation and member updates reject invalid rosters, names and operat
     assert.equal(cloud.agents.find(item => item.id === 'agent_foreign_group_name').name, 'qoder-group_外来');
     cloud.agents.find(item => item.id === 'agent_bob').archived_at = '2026-02-01T00:00:00Z';
     expectError(await api(origin, '/api/bots/group', { method: 'POST', body: groupInput(['agent_alice', 'agent_bob']), revision }), 400, 'GROUP_MEMBER_INVALID');
-    for (const override of [{ name: '' }, { name: 'x'.repeat(101) }, { name: 'bad\u0000name' }, { operationId: 'not-uuid' }, { avatar: { shape: 'evil', color: 'blue' } }]) {
+    for (const override of [{ name: '' }, { name: 'x'.repeat(101) }, { name: 'bad\u0000name' }, { operationId: 'not-uuid' }, { avatar: { shape: 'evil', color: 'blue' } },
+      // #134: a legacy avatar is optional but still whitelist-checked when sent.
+      { avatar: null }, { avatar: { shape: 'star', color: 'nope' } }, { avatar: { shape: 'star' } }, { avatar: { shape: 'star', color: 'blue', group: 'x' } }]) {
       expectError(await api(origin, '/api/bots/group', { method: 'POST', body: { ...groupInput(), ...override }, revision }), 400, 'INVALID_INPUT');
     }
     expectError(await api(origin, '/api/bots/group', { method: 'POST', body: { name: 'x', members: ['agent_alice'] }, revision }), 400, 'INVALID_INPUT');

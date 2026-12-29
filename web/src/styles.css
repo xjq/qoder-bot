@@ -386,6 +386,14 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
 .qb-speaker[data-archived] .qb-speaker-name { color: var(--qb-color-text-disabled); }
 .qb-speaker-archived { flex: none; padding: 0 6px; border-radius: 999px; background: var(--bt-tag-bg); color: var(--bt-tag-ink); font-size: 10px; line-height: 16px; }
 .qb-kind-badge { flex: none; padding: 0 6px; border-radius: 999px; background: var(--qb-color-accent-soft); color: var(--qb-color-link-text); font-size: 10px; line-height: 16px; font-weight: 500; }
+/* Issue #134: 群聊没有自选头像，由成员头像按 1–9 宫格拼接；空群显示群聊占位图标，缺失头像的成员显示中性占位点。 */
+.qb-group-avatar { display: inline-flex; position: relative; flex: none; border-radius: 22%; overflow: hidden; background: var(--qb-color-state-hover); box-shadow: inset 0 0 0 1px var(--qb-color-border-strong); color: var(--qb-color-text-secondary); }
+.qb-group-avatar-tile, .qb-group-avatar-fallback { position: absolute; line-height: 0; }
+.qb-group-avatar-tile svg { display: block; width: 100%; height: 100%; }
+.qb-group-avatar-fallback { border-radius: 30%; background: var(--qb-color-border-strong); }
+.qb-group-avatar-empty { margin: auto; width: 50%; height: 50%; display: grid; place-items: center; }
+.qb-group-avatar-empty svg { width: 100%; height: 100%; }
+.qb-group-avatar-note { text-align: center; }
 .dsb-frame[data-rail] .qb-bot-row[data-kind="group"] .bt-row { position: relative; }
 .dsb-frame[data-rail] .qb-bot-row[data-kind="group"] .bt-row::after { content: ""; position: absolute; right: 6px; bottom: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--qb-color-accent-base); }
 .qb-mention-pop { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; max-height: 224px; overflow-y: auto; padding: 4px; }

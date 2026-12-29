@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BotAvatar } from './BotAvatar.jsx';
+import { EntityAvatar } from './GroupAvatar.jsx';
 import { CheckIcon, ChevronDownIcon, ClockIcon, CloseIcon } from '../dsbot-ui/icons.jsx';
 import { formatContextWindow, formatNextRun, formatRoutineSchedule } from '../routine-schedule.js';
 
@@ -12,6 +13,7 @@ export function BotPropertiesPanel({
   activeBusy = false,
   properties,
   members = null,
+  bots = [],
   membersLoading = false,
   onOpenMembers,
   membersDisabled = false,
@@ -85,7 +87,7 @@ export function BotPropertiesPanel({
 
         <div className="qb-props-scroll">
           <div className="qb-props-hero">
-            <BotAvatar avatar={bot.avatar} size={60} label={`${bot.name}头像`} />
+            <EntityAvatar bot={bot} members={isGroup ? displayMembers : null} bots={bots} size={60} label={`${bot.name}头像`} />
             <div className="qb-props-name-row">
               <h3 className="qb-props-name" title={bot.name}>{bot.name}</h3>
               {isGroup && <span className="qb-kind-badge">群聊</span>}

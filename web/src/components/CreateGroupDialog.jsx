@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_AVATAR } from '../avatar.js';
 import { apiRequest } from '../api.js';
 import { randomUUID } from '../uuid.js';
 import { GROUP_MEMBERS_MAX, memberCandidates, toggleMember, validGroupName } from '../group-chat.js';
 import { BotAvatar } from './BotAvatar.jsx';
-import { AvatarPicker } from './AvatarPicker.jsx';
+import { GroupAvatar } from './GroupAvatar.jsx';
 import { Dialog } from './Dialog.jsx';
 
 // C161: group creation consumes POST /api/bots/group (v16). No local pseudo group is ever
 // kept: an unknown outcome only offers the read-only Bot list check, never a replay.
 export function CreateGroupDialog({ revision, bots = [], nextPage, loading, onLoadMore, onCreated, onChecked, onClose, onBusinessError }) {
   const [name, setName] = useState('');
-  const [avatar, setAvatar] = useState({ ...DEFAULT_AVATAR });
   const [selected, setSelected] = useState([]);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -29,12 +27,12 @@ export function CreateGroupDialog({ revision, bots = [], nextPage, loading, onLo
   const resultUnknown = error?.code?.endsWith('OUTCOME_UNKNOWN');
   const candidates = memberCandidates(bots);
   const members = selected.filter(id => candidates.some(bot => bot.id === id));
+  const selectedMembers = members.map(id => candidates.find(bot => bot.id === id)).filter(Boolean);
   const nameOk = validGroupName(name);
   const membersOk = members.length >= 1 && members.length <= GROUP_MEMBERS_MAX;
   const enabled = nameOk && membersOk && !resultUnknown;
   const reset = () => { operation.current = randomUUID(); setError(null); };
   const editName = value => { if (resultUnknown) return; setName(value); reset(); };
-  const editAvatar = value => { if (resultUnknown) return; setAvatar(value); reset(); };
   const editMembers = value => { if (resultUnknown) return; setSelected(value); reset(); };
   const checkList = async () => {
     const signal = controller.current?.signal;
@@ -59,7 +57,7 @@ export function CreateGroupDialog({ revision, bots = [], nextPage, loading, onLo
     const active = () => controller.current?.signal === signal && !signal.aborted;
     pending.current = true; setBusy(true); setError(null);
     try {
-      const result = await apiRequest('/api/bots/group', { method: 'POST', revision, signal, body: { name: trimmed, avatar, operationId: operation.current, members } });
+      const result = await apiRequest('/api/bots/group', { method: 'POST', revision, signal, body: { name: trimmed, operationId: operation.current, members } });
       if (active()) onCreated(result.bot, result.cacheWarning);
     } catch (failure) {
       if (!active()) return;
@@ -69,9 +67,10 @@ export function CreateGroupDialog({ revision, bots = [], nextPage, loading, onLo
     } finally { if (active()) { pending.current = false; setBusy(false); } }
   };
   return <Dialog title="新建群聊" onClose={onClose} busy={busy} initialFocus={nameInput} className="qb-create-dialog"><form className="qb-form" onSubmit={submit} onKeyDown={event => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }}>
-    <div className="bt-create-preview"><BotAvatar avatar={avatar} size={64} /><span className="bt-create-name">{trimmed || '新群聊'}</span></div>
+    {/* #134: 群聊没有自选头像，预览随所选成员实时拼接；提交体不携带 avatar。 */}
+    <div className="bt-create-preview"><GroupAvatar members={selectedMembers} size={64} label={`${trimmed || '新群聊'}头像`} /><span className="bt-create-name">{trimmed || '新群聊'}</span></div>
+    <p className="qb-note qb-group-avatar-note">群聊头像由成员头像自动拼接</p>
     <label className="bt-field"><span className="bt-field-label">群聊名字</span><input className="bt-input" aria-label="群聊名字" ref={nameInput} value={name} onChange={event => editName(event.target.value)} disabled={busy || resultUnknown} maxLength={100} /></label>
-    <AvatarPicker value={avatar} onChange={editAvatar} disabled={busy || resultUnknown} />
     <div className="qb-member-block">
       <span className="bt-field-label">初始成员（{members.length}/{GROUP_MEMBERS_MAX}，至少 1 个）</span>
       <div className="qb-member-choices" role="group" aria-label="选择初始成员">

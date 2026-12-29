@@ -74,7 +74,13 @@ function inputFor(method, input) {
       // #127: updateBotModel / checkBotModel always name the model they write or confirm.
       else validateModelId(value);
     }
-    else if (key === 'avatar') { object(value, ['shape', 'color']); text(value.shape); text(value.color); }
+    else if (key === 'avatar') {
+      // #134: a group has no avatar of its own, so createGroupBot may omit it. An avatar that
+      // is sent is still checked as a {shape, color} object (the shared core checks its values
+      // against the catalog), and createBot still requires one.
+      if (method === 'createGroupBot' && value === undefined) continue;
+      object(value, ['shape', 'color']); text(value.shape); text(value.color);
+    }
     else if (key === 'members') {
       if (!Array.isArray(value) || value.length < 1 || value.length > 10) invalid();
       for (const entry of value) id(entry);

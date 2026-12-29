@@ -608,7 +608,8 @@ export const handlers = [
       if (existing.input !== JSON.stringify(body)) reject('INVALID_INPUT');
       return reply({ bot: existing.bot }, 201, revision, true);
     }
-    const bot = { id: opaque('agent'), name: body.name.trim(), avatar: body.avatar ?? { shape: 'star', color: 'blue' },
+    // #134: like the server, a group never adopts a sent avatar; an invalid one is rejected above.
+    const bot = { id: opaque('agent'), name: body.name.trim(), avatar: { shape: 'star', color: 'blue' },
       group: null, kind: 'group', members: summaryOf(store, members) };
     store.bots.set(bot.id, { bot, archived: false, roster: members, version: 1 });
     store.operations.set(body.operationId, { input: JSON.stringify(body), bot });
