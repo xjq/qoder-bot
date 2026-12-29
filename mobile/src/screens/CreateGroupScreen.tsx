@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AvatarPicker } from '../components/AvatarPicker';
 import type { Bot } from '../business/types';
-import type { Avatar } from '../types';
 import { CheckIcon, CloseIcon } from '../ui/icons';
-import { BotMark, DEFAULT_AVATAR, Mark } from '../ui/marks';
+import { BotMark, GroupMark } from '../ui/marks';
 import { layout, radius, type, useTheme } from '../ui/tokens';
 
 // C022 定案上限；服务端校验仍是权威。
 const GROUP_MEMBERS_MAX = 10;
 
-export interface CreateGroupInput { name: string; avatar: Avatar; members: string[] }
+// Issue #136: a group has no avatar of its own; its mark is joined from the members' avatars.
+export interface CreateGroupInput { name: string; members: string[] }
 export interface CreateGroupScreenProps {
   onCreate: (input: CreateGroupInput) => void | Promise<void>;
   onClose: () => void;
@@ -30,7 +29,6 @@ export function CreateGroupScreen({ onCreate, onClose, busy, error, candidates, 
   const { dark, p } = useTheme();
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
-  const [avatar, setAvatar] = useState<Avatar>({ ...DEFAULT_AVATAR });
   const [members, setMembers] = useState<string[]>([]);
   const [locked, setLocked] = useState(false);
   const [unknown, setUnknown] = useState(false);
@@ -40,7 +38,7 @@ export function CreateGroupScreen({ onCreate, onClose, busy, error, candidates, 
     mounted.current = true;
     return () => { mounted.current = false; submitted.current = null; };
   }, []);
-  const key = `${name}\u0000${avatar.shape}\u0000${avatar.color}\u0000${members.join(',')}`;
+  const key = `${name}\u0000${members.join(',')}`;
   useEffect(() => {
     const operation = submitted.current;
     if (!operation) return;
@@ -53,6 +51,8 @@ export function CreateGroupScreen({ onCreate, onClose, busy, error, candidates, 
   const trimmedName = name.trim();
   const oversized = [...trimmedName].length > 100;
   const tooMany = members.length > GROUP_MEMBERS_MAX;
+  // In the order the user picked them, as the collage shows them.
+  const selectedMembers = members.map(id => candidates.find(bot => bot.id === id)).filter((bot): bot is Bot => Boolean(bot));
   const enabled = !busy && !locked && validName(trimmedName) && members.length >= 1 && !tooMany;
   const toggle = (botId: string) => {
     if (busy) return;
@@ -69,7 +69,7 @@ export function CreateGroupScreen({ onCreate, onClose, busy, error, candidates, 
       if (operation.acknowledged) { submitted.current = null; setLocked(false); }
     };
     try {
-      const result = onCreate({ name: trimmedName, avatar, members });
+      const result = onCreate({ name: trimmedName, members });
       if (result) void Promise.resolve(result).then(() => settle(), () => settle(true));
       else settle();
     } catch { settle(true); }
@@ -87,14 +87,12 @@ export function CreateGroupScreen({ onCreate, onClose, busy, error, candidates, 
 
       <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={styles.screen}>
         <View style={[styles.card, styles.identityCard, { backgroundColor: p.card, borderColor: p.line }]}>
-          <Mark look={avatar} dark={dark} size={46} />
+          <GroupMark members={selectedMembers} dark={dark} size={46} label={`${trimmedName || '新群聊'}头像`} />
           <TextInput accessibilityLabel="群聊名字" value={name} onChangeText={setName} editable={!busy} placeholder="群聊名字" placeholderTextColor={p.ink3}
             style={[styles.input, { color: p.ink, backgroundColor: p.sidebar, borderColor: p.line2 }]} />
         </View>
 
-        <View pointerEvents={busy ? 'none' : 'auto'} accessibilityElementsHidden={busy} importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}>
-          <AvatarPicker value={avatar} onChange={value => { if (!busy) setAvatar(value); }} />
-        </View>
+        <Text style={[type.caption, { color: p.ink3, paddingHorizontal: 4 }]}>群聊头像由成员头像自动拼接</Text>
 
         <View style={styles.section}>
           <Text style={[type.group, styles.sectionLabel, { color: p.ink2 }]}>选择成员（1–{GROUP_MEMBERS_MAX}，已选 {members.length}）</Text>

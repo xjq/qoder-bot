@@ -35,12 +35,17 @@ describe('mobile group chat business operations', () => {
     const { owner, execute } = await connected();
     const result: CreateGroupBotResult = { bot: groupBot };
     execute.mockResolvedValueOnce({ data: result, revision: 'r1' });
-    await expect(owner.createGroupBot('研发群', { shape: 'star', color: 'blue' }, ['agent_alice', 'agent_bob'], '33333333-3333-4333-8333-333333333333'))
+    await expect(owner.createGroupBot('研发群', ['agent_alice', 'agent_bob'], '33333333-3333-4333-8333-333333333333'))
       .resolves.toMatchObject({ data: { bot: { kind: 'group', members: [{ botId: 'agent_alice', state: 'active' }, { botId: 'agent_bob', state: 'archived' }] } } });
     expect(execute).toHaveBeenLastCalledWith('createGroupBot', {
-      name: '研发群', avatar: { shape: 'star', color: 'blue' }, members: ['agent_alice', 'agent_bob'],
+      name: '研发群', members: ['agent_alice', 'agent_bob'],
       operationId: '33333333-3333-4333-8333-333333333333',
     }, { revision: 'r1' });
+    // Issue #136: the group has no avatar of its own, so nothing of the kind is submitted.
+    const [method, input] = execute.mock.calls.at(-1);
+    expect(method).toBe('createGroupBot');
+    expect(input).not.toHaveProperty('avatar');
+    expect(input).not.toHaveProperty('modelId');
   });
 
   test('getGroupMembers reads the authoritative roster including archived members', async () => {

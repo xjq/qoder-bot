@@ -190,7 +190,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
               borderColor: showProperties ? p.composerBorderFocus : p.line,
               ...elevation('raised', dark),
             }]}>
-              <BotMark bot={currentBot} dark={dark} size={24} />
+              <BotMark bot={currentBot} members={isGroup ? groupRoster ?? currentBot.members : undefined} dark={dark} size={24} />
               <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flexShrink: 1 }]}>{currentBot.name}</Text>
               {isGroup ? (
                 <View style={[styles.kindBadge, { backgroundColor: p.accentSoft }]}>
@@ -216,7 +216,7 @@ export function ChatScreen({ owner, bot, revision, blocked, onBack, onArchived }
         <View style={styles.start}>
           {loading ? <ActivityIndicator color={p.ink2} /> : (
             <>
-              <BotMark bot={currentBot} dark={dark} size={72} />
+              <BotMark bot={currentBot} members={isGroup ? groupRoster ?? currentBot.members : undefined} dark={dark} size={72} />
               <Text style={[type.largeTitle, { color: p.ink }]}>{currentBot.name}</Text>
               <Text style={[type.small, { color: p.ink2, textAlign: 'center' }]}>
                 {sessionError ? sessionError.message : cache?.stale ? '当前显示离线缓存，请恢复网络后重试' : '尚未建立会话'}

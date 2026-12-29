@@ -172,9 +172,15 @@ describe('mobile business owner model catalog', () => {
   test('group Bot creation stays on the default model: no modelId in its input', async () => {
     const { owner, execute } = setup();
     execute.mockResolvedValue({ data: { bot: { id: 'group-1' } }, revision: 'r1' });
-    await owner.createGroupBot('研发群', { shape: 'star', color: 'blue' }, ['bot-1'], 'op-3');
+    await owner.createGroupBot('研发群', ['bot-1'], 'op-3');
+    // Issue #136: a group Bot is created without an avatar; its mark is the members' collage.
+    for (const [method, input] of execute.mock.calls.filter(call => call[0] === 'createGroupBot')) {
+      expect(method).toBe('createGroupBot');
+      expect(input).not.toHaveProperty('avatar');
+      expect(input).not.toHaveProperty('modelId');
+    }
     expect(execute.mock.calls.filter(call => call[0] === 'createGroupBot')).toEqual([
-      ['createGroupBot', { name: '研发群', avatar: { shape: 'star', color: 'blue' }, members: ['bot-1'], operationId: 'op-3' }, {}],
+      ['createGroupBot', { name: '研发群', members: ['bot-1'], operationId: 'op-3' }, {}],
     ]);
   });
 });

@@ -89,7 +89,7 @@ describe('HomeScreen 群聊入口与列表区分', () => {
     fireEvent.press(screen.getByLabelText('选择成员 小星'));
     fireEvent.press(screen.getByLabelText('选择成员 阿月'));
     fireEvent.press(screen.getByLabelText('创建群聊'));
-    await waitFor(() => expect(owner.createGroupBot).toHaveBeenCalledWith('新群', avatar, ['bot-1', 'bot-2'], '22222222-2222-4222-8222-222222222222'));
+    await waitFor(() => expect(owner.createGroupBot).toHaveBeenCalledWith('新群', ['bot-1', 'bot-2'], '22222222-2222-4222-8222-222222222222'));
     await waitFor(() => expect(onOpenChat).toHaveBeenCalledWith(created));
   });
 

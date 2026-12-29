@@ -118,7 +118,7 @@ export function BotPropertiesScreen({
       <ScrollView testID="bot-properties" keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={styles.body}>
         {/* Compact 2-row Hero matching Web BotPropertiesPanel */}
         <View style={styles.hero}>
-          <BotMark bot={bot} dark={dark} size={56} />
+          <BotMark bot={bot} members={isGroup ? displayMembers : undefined} dark={dark} size={56} />
           <View style={styles.nameRow}>
             <Text numberOfLines={1} style={[type.title, { color: p.ink, flexShrink: 1 }]}>{bot.name}</Text>
             {isGroup ? (
