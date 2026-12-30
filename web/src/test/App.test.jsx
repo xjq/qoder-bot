@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
@@ -74,7 +74,7 @@ function expectNoChatConnectionStatus() {
 }
 
 async function openBotAction(action = '删除 Bot') {
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 测试助手 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 测试助手` }), { clientX: 160, clientY: 240 });
   return within(screen.getByRole('menu')).getByRole('menuitem', { name: action, exact: true });
 }
 
@@ -901,8 +901,8 @@ describe('设置菜单（Issue 113）', () => {
     expect(within(menu).getByRole('separator')).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: '检查更新' })).toBeNull();
     expect(requests.filter(request => request.path.startsWith('/api/desktop'))).toEqual([]);
-    // 与 Bot 行菜单互斥：打开设置菜单会收起已展开的 Bot 行菜单。
-    await userEvent.click(screen.getByRole('button', { name: 'Bot 测试助手 操作' }));
+    // 与 Bot 行右键菜单互斥：打开设置菜单会收起已展开的 Bot 行菜单。
+    fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 测试助手` }), { clientX: 160, clientY: 240 });
     expect(screen.queryByRole('menu', { name: '设置菜单' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: '设置' }));
     expect(screen.queryByRole('menu', { name: 'Bot 测试助手 菜单' })).toBeNull();

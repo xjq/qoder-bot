@@ -29,9 +29,9 @@ async function openGroup(user) {
   await waitFor(() => expect(input).not.toBeDisabled());
   return input;
 }
-// 设计 v0.1.2 取消工作区顶栏：群成员入口位于侧栏该群聊行的三点菜单。
+// 设计 v0.1.2 取消工作区顶栏：群成员入口位于侧栏该群聊行的右键菜单。
 async function openMembers(user) {
-  await user.click(screen.getByRole('button', { name: `Bot ${groupName} 操作` }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot ${groupName}` }), { clientX: 160, clientY: 240 });
   await user.click(screen.getByRole('menuitem', { name: '群成员…' }));
 }
 const log = () => screen.getByRole('log', { name: '聊天消息' });
@@ -65,7 +65,7 @@ describe('C161 侧栏群聊标识与入口', () => {
   it('折叠态仍提供新建群聊入口，群聊可归入侧栏分组且菜单含群成员', async () => {
     const user = userEvent.setup();
     await connect(user);
-    await user.click(screen.getByRole('button', { name: `Bot ${groupName} 操作` }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot ${groupName}` }), { clientX: 160, clientY: 240 });
     expect(screen.getByRole('menuitem', { name: '群成员…' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: '重命名' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: '移至…' })).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe('C161 侧栏群聊标识与入口', () => {
     await user.click(screen.getByRole('button', { name: `打开 Bot ${starName}` }));
     const input = await screen.findByRole('textbox', { name: '消息' });
     await waitFor(() => expect(input).not.toBeDisabled());
-    await user.click(screen.getByRole('button', { name: `Bot ${starName} 操作` }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot ${starName}` }), { clientX: 160, clientY: 240 });
     expect(screen.queryByRole('menuitem', { name: '群成员…' })).toBeNull();
     await user.keyboard('{Escape}');
     await user.type(input, '@');

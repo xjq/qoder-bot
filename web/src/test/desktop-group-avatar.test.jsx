@@ -1,5 +1,5 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -244,7 +244,7 @@ it('桌面端 win32：保存群成员后，侧栏、顶栏胶囊、属性面板�
   await screen.findByRole('button', { name: '开始对话' });
   await waitFor(() => expect(tilesOf(sidebarCollage())).toEqual({ count: '2', drawn: 2, placeholders: 0 }));
 
-  await user.click(screen.getByRole('button', { name: 'Bot 研发群 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 研发群` }), { clientX: 160, clientY: 240 });
   await user.click(screen.getByRole('menuitem', { name: '群成员…' }));
   const dialog = await screen.findByRole('dialog', { name: '群成员' });
   await within(dialog).findByLabelText('保留成员 星星助手');
