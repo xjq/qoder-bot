@@ -63,7 +63,7 @@ describe('QoderWork 固定浅/深色板（console）', () => {
     expect(light.fallbacks).toEqual([]);
     expect(light.colors['surface.workspace']).toBe('#FFFFFF');
     expect(light.colors['surface.sidebar']).toBe('#F9F9F9');
-    expect(light.colors['chat.assistant.background']).toBe('transparent');
+    expect(light.colors['chat.assistant.background']).toBe('#F4F4F2');
     expect(light.colors['chat.user.background']).toBe('#EFF3F2');
     expect(light.colors['chat.composer.border']).toBe('#CDEFD9');
     expect(light.colors['action.primary.background']).toBe('#080807');
@@ -74,7 +74,7 @@ describe('QoderWork 固定浅/深色板（console）', () => {
     expect(dark.fallbacks).toEqual([]);
     expect(dark.colors['surface.workspace']).toBe('#171716');
     expect(dark.colors['surface.sidebar']).toBe('#121211');
-    expect(dark.colors['chat.assistant.background']).toBe('transparent');
+    expect(dark.colors['chat.assistant.background']).toBe('#1F1F1C');
     expect(dark.colors['chat.user.background']).toBe('#22221F');
     expect(dark.colors['chat.composer.border']).toBe('#335942');
     expect(dark.colors['action.primary.background']).toBe('#FFFFFF');
@@ -84,7 +84,8 @@ describe('QoderWork 固定浅/深色板（console）', () => {
 
   it.each(modes)('%s：正文、链接与按钮文字 ≥4.5:1，控件边界与焦点环 ≥3:1', appearance => {
     const { colors, status } = resolveTheme({ appearance });
-    const reading = ['surface.canvas', 'surface.workspace', 'surface.sidebar', 'surface.panel', 'state.selected', 'chat.code.background'].map(name => colors[name]);
+    // Issue #140：助手气泡为非透明底色，须作为阅读表面通过全部对比度检查。
+    const reading = ['surface.canvas', 'surface.workspace', 'surface.sidebar', 'surface.panel', 'state.selected', 'chat.code.background', 'chat.assistant.background'].map(name => colors[name]);
     for (const ink of ['text.primary', 'accent.ink', 'link.text']) {
       for (const surface of reading) expect(contrast(colors[ink], surface), `${ink} on ${surface}`).toBeGreaterThanOrEqual(4.5);
     }
@@ -97,6 +98,7 @@ describe('QoderWork 固定浅/深色板（console）', () => {
     expect(contrast(colors['action.secondary.background'], colors['action.secondary.foreground'])).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors['action.disabled.background'], colors['action.disabled.foreground'])).toBeGreaterThanOrEqual(3);
     expect(contrast(colors['surface.workspace'], colors['chat.assistant.foreground'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors['chat.assistant.background'], colors['chat.assistant.foreground'])).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors['chat.user.background'], colors['chat.user.foreground'])).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors['chat.code.background'], colors['chat.code.foreground'])).toBeGreaterThanOrEqual(4.5);
     for (const mark of ['focus.ring', 'border.control']) {
@@ -200,7 +202,7 @@ describe('CSS 变量与文档状态', () => {
       expect(root.dataset.qbMotion).toBe('on');
       expect(root.style.colorScheme).toBe('dark');
       expect(root.style.getPropertyValue('--qb-color-surface-workspace')).toBe('#171716');
-      expect(root.style.getPropertyValue('--qb-color-chat-assistant-background')).toBe('transparent');
+      expect(root.style.getPropertyValue('--qb-color-chat-assistant-background')).toBe('#1F1F1C');
       expect(root.style.getPropertyValue('--qb-color-status-danger-text')).toBeTruthy();
       expect(meta.getAttribute('content')).toBe('#171716');
       expect(document.body.style.getPropertyValue('--bt-ink-black')).toBe('#FFFFFF');

@@ -75,8 +75,10 @@ export function MessageList({ messages, nextPage, onLoadOlder, groupBotId }: Mes
           ) : null}
         </View>
       ) : null}
-      {/* v0.2.0：助手回复无底通透直接排在画布上；用户消息为淡鼠尾草绿/暖炭灰气泡。 */}
-      <View testID={`bubble-${item.id}`} style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant, { backgroundColor: item.role === 'user' ? p.user : p.bubble }]}>
+      {/* v0.2.0：助手回复无底通透直接排在画布上；用户消息为淡鼠尾草绿/暖炭灰气泡。
+          Token chat.assistant.background 自 Issue #140 起为非透明气泡色，移动端气泡 UI 留待后续独立 Issue 启用，
+          这里不把 p.bubble 注入助手行，避免出现零内边距的着色矩形。 */}
+      <View testID={`bubble-${item.id}`} style={[styles.bubble, item.role === 'user' ? styles.user : styles.assistant, item.role === 'user' ? { backgroundColor: p.user } : null]}>
         {/* Image metadata only: the inline image bytes are stripped by the core and never rendered here. */}
         {item.role === 'user' && item.images && item.images.length > 0 ? (
           <View testID={`msg-images-${item.id}`} style={[styles.images, item.text.length > 0 ? { marginBottom: 6 } : null]}>
