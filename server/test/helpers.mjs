@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { randomInt } from 'node:crypto';
+import { LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL } from '../bot-format.mjs';
 // The opaque catalog id of "Qwen4-Max" in the real test account, verified 2026-12-27 (E2E run
 // 52095149785). Tests assert it as a literal so a wrong default cannot pass by agreeing with itself.
 export const QWEN4_MAX_ID = 'mode-6b51c5e2eee3482b95357e47b3509642';
@@ -103,12 +104,16 @@ export async function api(origin, path, { method = 'GET', body, rawBody, revisio
   return { status: response.status, headers: response.headers, data };
 }
 
+// Issue #148: a current single-chat Agent (and each Session's Agent snapshot) already declares
+// the relay tools. Tests of the legacy hot-upgrade pass an older `tools` list explicitly, so no
+// unrelated test triggers the best-effort upgrade on send or Session start.
+const CURRENT_SESSION_TOOLS = Object.freeze([{ type: 'agent_toolset_20260401' }, LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL]);
 export function cloudAgent(id = 'agent_demo', overrides = {}) {
   return {
     id, type: 'agent', name: 'qoderbot_demo', description: '{"shape":"star","color":"blue"}',
     // Issue #114: a freshly listed Agent already carries the explicit default model object.
     model: { id: QWEN4_MAX_ID, context_window: 1000000 },
-    system: 'TEST ONLY', tools: [], mcp_servers: [], skills: [], metadata: {},
+    system: 'TEST ONLY', tools: CURRENT_SESSION_TOOLS, mcp_servers: [], skills: [], metadata: {},
     version: 1, archived_at: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
     ...overrides,
   };
@@ -116,7 +121,7 @@ export function cloudAgent(id = 'agent_demo', overrides = {}) {
 
 export function cloudSession(id = 'sess_demo', botId = 'agent_demo', overrides = {}) {
   return {
-    id, type: 'session', agent: cloudAgent(botId, { tools: [{ type: 'agent_toolset_20260401' }] }), environment_id: 'env_old', status: 'idle',
+    id, type: 'session', agent: cloudAgent(botId), environment_id: 'env_old', status: 'idle',
     title: 'TEST ONLY', archived_at: null, created_at: '2026-01-02T00:00:00Z', updated_at: '2026-01-02T00:00:00Z',
     metadata: {}, environment_variables: {}, resources: [], vault_ids: [], outcome_evaluations: [],
     stats: { active_seconds: 0, duration_seconds: 0 }, ...overrides,
@@ -325,10 +330,18 @@ export function mockCloud() {
       if (method === 'POST' && !suffix) {
         if (session.archived_at || Object.keys(body).some(key => !['metadata', 'agent'].includes(key))) return error(400);
         if (Object.hasOwn(body, 'agent')) {
-          if (headers.get('x-qoder-beta') !== 'session-agent-patch-2026-07-21'
-            || !body.agent || typeof body.agent !== 'object' || Array.isArray(body.agent)
-            || !Object.hasOwn(body.agent, 'model')) return error(400);
-          session.agent = { ...session.agent, model: body.agent.model };
+          if (!body.agent || typeof body.agent !== 'object' || Array.isArray(body.agent)) return error(400);
+          // Probe 2026-12-30 (Issue #148): a direct `agent.tools` replacement on an existing
+          // Session needs no beta header; the model patch still does.
+          if (Object.hasOwn(body.agent, 'tools')) {
+            if (!Array.isArray(body.agent.tools)) return error(400);
+            session.agent = { ...session.agent, tools: structuredClone(body.agent.tools) };
+          }
+          if (Object.hasOwn(body.agent, 'model')) {
+            if (headers.get('x-qoder-beta') !== 'session-agent-patch-2026-07-21') return error(400);
+            session.agent = { ...session.agent, model: body.agent.model };
+          }
+          if (!Object.hasOwn(body.agent, 'tools') && !Object.hasOwn(body.agent, 'model')) return error(400);
         }
         if (Object.hasOwn(body, 'metadata')) {
           if (Object.values(body.metadata ?? {}).some(value => value !== null && (typeof value !== 'string' || [...value].length > 512))) return error(400);
@@ -355,15 +368,24 @@ export function mockCloud() {
         return page(events, url);
       }
       if (suffix === '/events' && method === 'POST') {
-        const type = body.events?.[0]?.type;
+        const events = Array.isArray(body?.events) ? body.events : null;
+        const type = events?.[0]?.type;
+        // Probe 2026-12-30 (Issue #148): one batch may carry a user.message immediately
+        // followed by a system.message; anything else is a single event. user.message has no
+        // event-level metadata (P1a: rejected upstream).
+        const relayBatch = events?.length === 2 && type === 'user.message' && events[1]?.type === 'system.message';
+        if (!events?.length || (events.length !== 1 && !relayBatch)
+          || events.some(entry => entry?.type === 'user.message' && Object.hasOwn(entry, 'metadata'))) {
+          return error(400, "Field 'events[0].metadata' is not allowed for this event type.");
+        }
         if (session.status !== 'idle' && type !== 'user.custom_tool_result') return error(409);
-        const event = { ...body.events[0], id: `evt_user_${++state.eventSequence}`, processed_at: '2026-01-03T00:00:00Z' };
-        emit(id, event);
+        const accepted = events.map(entry => ({ ...entry, id: `evt_user_${++state.eventSequence}`, processed_at: '2026-01-03T00:00:00Z' }));
+        for (const event of accepted) emit(id, event);
         if (type === 'user.message') {
           session.status = 'running';
           emit(id, { id: `evt_running_${++state.eventSequence}`, type: 'session.status_running' });
         }
-        return json({ data: [event] });
+        return json({ data: accepted });
       }
       if (suffix === '/events/stream' && method === 'GET') {
         const cursor = headers.get('last-event-id');

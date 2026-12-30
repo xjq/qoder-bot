@@ -82,6 +82,9 @@ export function openPatCache({ cacheDir, pat } = {}) {
     // member's historical messages must stay visible (archived:true), never hidden by filterPage.
     const keys = Object.keys(value);
     if (keys.length === 4 && keys.every(key => ['botId', 'name', 'avatar', 'archived'].includes(key))) return value;
+    // Issue #148: same for a relay sender projection ({kind, botId, name, avatar, archived}):
+    // archiving the source Bot later must not hide the target Bot's received history.
+    if (keys.length === 5 && value.kind === 'bot' && keys.every(key => ['kind', 'botId', 'name', 'avatar', 'archived'].includes(key))) return value;
     if ((typeof value.botId === 'string' && archived(value.botId))
       || (typeof value.id === 'string' && object(value.avatar) && archived(value.id))
       || (typeof value.id === 'string' && typeof value.botId === 'string'

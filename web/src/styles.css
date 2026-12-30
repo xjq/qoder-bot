@@ -390,6 +390,20 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
 .qb-speaker-name { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--qb-color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qb-speaker[data-archived] .qb-speaker-name { color: var(--qb-color-text-disabled); }
 .qb-speaker-archived { flex: none; padding: 0 6px; border-radius: 999px; background: var(--bt-tag-bg); color: var(--bt-tag-ink); font-size: 10px; line-height: 16px; }
+/* Issue #148 (v22): cross-Bot relay. A compact outcome line under the instruction it belongs to
+   (not a bubble: the Bot's own confirmation reply is the record), the origin header of a turn
+   relayed in from another Bot, and the sidebar's unread mark for a Bot that just received one. */
+.qb-relay-strip { display: flex; align-items: center; gap: 8px; max-width: calc(var(--bt-msg-w) * 100%); min-width: 0; box-sizing: border-box; margin: 4px 0 8px 2px; padding: 6px 10px; border: 1px solid var(--qb-color-border-subtle); border-radius: 8px; background: var(--qb-color-surface-panel); color: var(--qb-color-text-secondary); font-size: 12px; line-height: 18px; }
+.qb-relay-strip[data-status="failed"] { border-color: color-mix(in srgb, var(--qb-color-status-danger-icon) 45%, var(--qb-color-border-subtle)); }
+.qb-relay-strip[data-status="unknown"] { border-style: dashed; border-color: var(--qb-color-border-control); }
+.qb-relay-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qb-relay-action { flex: none; min-height: 24px; padding: 2px 8px; border: 1px solid var(--qb-color-border-control); border-radius: 6px; background: transparent; color: var(--qb-color-link-text); font-family: inherit; font-size: 12px; line-height: 18px; font-weight: 500; cursor: pointer; transition: background-color var(--qb-duration-hover) var(--qb-ease-standard), color var(--qb-duration-hover) var(--qb-ease-standard); }
+.qb-relay-action:hover:not(:disabled) { background: var(--qb-color-state-hover); }
+.qb-relay-action:focus-visible { outline: 2px solid var(--qb-color-focus-ring); outline-offset: 1px; }
+.qb-relay-action:disabled { color: var(--qb-color-action-disabled-foreground); cursor: default; }
+.qb-relay-in-row { width: 100%; min-width: 0; }
+.qb-relay-in-bubble { max-width: calc(var(--bt-msg-w) * 100%); min-width: 0; box-sizing: border-box; border: 1px dashed var(--qb-color-border-control); border-radius: 12px; padding: 8px 14px; background: var(--qb-color-accent-soft); color: var(--qb-color-text-primary); transition: background-color var(--qb-duration-theme) var(--qb-ease-theme), color var(--qb-duration-theme) var(--qb-ease-theme), border-color var(--qb-duration-theme) var(--qb-ease-theme); }
+.qb-unread-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--qb-color-accent-base); box-shadow: 0 0 0 3px color-mix(in srgb, var(--qb-color-accent-base) 20%, transparent); }
 .qb-kind-badge { flex: none; padding: 0 6px; border-radius: 999px; background: var(--qb-color-accent-soft); color: var(--qb-color-link-text); font-size: 10px; line-height: 16px; font-weight: 500; }
 /* Issue #134: 群聊没有自选头像，由成员头像按 1–9 宫格拼接；空群显示群聊占位图标，缺失头像的成员显示中性占位点。 */
 .qb-group-avatar { display: inline-flex; position: relative; flex: none; border-radius: 22%; overflow: hidden; background: var(--qb-color-state-hover); box-shadow: inset 0 0 0 1px var(--qb-color-border-strong); color: var(--qb-color-text-secondary); }

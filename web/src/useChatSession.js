@@ -15,11 +15,11 @@ const unknown = error => error.code?.endsWith('OUTCOME_UNKNOWN') || !error.statu
 const outcome = (code, message) => Object.assign(new Error(message), { code, retryable: false });
 const persistentError = error => error?.code?.endsWith('OUTCOME_UNKNOWN') || error?.code === 'CACHE_ERROR';
 
-export function useChatSession(session, revision, blocked = false, { onRotated = null, restoreDraft = null, onRestoreDone = null, onRoutineChanged = null } = {}) {
+export function useChatSession(session, revision, blocked = false, { onRotated = null, restoreDraft = null, onRestoreDone = null, onRoutineChanged = null, onBotMessageResult = null } = {}) {
   const blockedRef = useRef(blocked);
   blockedRef.current = blocked;
-  const rotationRef = useRef({ onRotated, restoreDraft, onRestoreDone, onRoutineChanged });
-  rotationRef.current = { onRotated, restoreDraft, onRestoreDone, onRoutineChanged };
+  const rotationRef = useRef({ onRotated, restoreDraft, onRestoreDone, onRoutineChanged, onBotMessageResult });
+  rotationRef.current = { onRotated, restoreDraft, onRestoreDone, onRoutineChanged, onBotMessageResult };
   const [state, dispatch] = useReducer(chatReducer, initialChatState);
   const stateRef = useRef(state);
   const current = useRef(null);
@@ -122,6 +122,12 @@ export function useChatSession(session, revision, blocked = false, { onRotated =
                 }
                 if (['message.start', 'message.delta', 'message.complete', 'session.status'].includes(event.type)) context.statusEpoch++;
                 if (event.type === 'routine.result') rotationRef.current.onRoutineChanged?.(event);
+                // v22: the outcome is recorded beside the conversation; the owner may flag the
+                // target Bot as unread. The frame also advances the cursor like any other event.
+                if (event.type === 'bot_message.result') {
+                  commit({ type: 'relay.result', event });
+                  rotationRef.current.onBotMessageResult?.(event);
+                }
                 if (event.type === 'error' && persistentError(event.error)) context.actionError = event.error;
                 commit({ type: 'stream.event', payload });
                 if (event.type === 'session.status' && event.status === 'idle' && stateRef.current.cancelHttp) void confirmCancellation(context);
@@ -222,6 +228,26 @@ export function useChatSession(session, revision, blocked = false, { onRotated =
       }
     }
   };
+  // v22: read-only confirmation of a relay whose outcome is still unknown. Never re-sends.
+  const checkRelay = async item => {
+    const context = current.current;
+    const now = stateRef.current;
+    const known = (now.relayResults ?? []).find(entry => entry.eventId === item?.eventId);
+    if (!known || known.status !== 'unknown' || known.checking || !known.target?.botId || !context?.session
+      || !active(context) || now.connection === 'error') return;
+    commit({ type: 'relay.check.started', eventId: known.eventId });
+    try {
+      const result = await request(context, `/api/bots/${encodeURIComponent(context.session.botId)}/relay/check`,
+        { method: 'POST', body: { operationId: known.eventId, targetBotId: known.target.botId } });
+      if (!active(context)) return;
+      const confirmed = result?.status === 'confirmed';
+      commit({ type: 'relay.checked', eventId: known.eventId, status: confirmed ? 'confirmed' : 'unknown',
+        targetSessionId: result?.targetSessionId ?? null, targetMessageId: result?.targetMessageId ?? null });
+      if (confirmed) rotationRef.current.onBotMessageResult?.({ ...known, status: 'sent', targetSessionId: result.targetSessionId, targetMessageId: result.targetMessageId });
+    } catch (error) {
+      if (active(context)) commit({ type: 'relay.check.failed', eventId: known.eventId });
+    }
+  };
   const loadOlder = async () => {
     const context = current.current;
     if (!context?.session || !active(context) || !stateRef.current.nextPage || context.loadingOlder) return;
@@ -262,5 +288,5 @@ export function useChatSession(session, revision, blocked = false, { onRotated =
       }
     } catch (error) { if (active(context) && context.statusEpoch === statusEpoch) commit({ type: 'error.changed', error }); }
   };
-  return { ...state, send, cancel, loadOlder, resync, confirmWelcome: welcome => commit({ type: 'welcome.synced', welcome, confirmed: true }), setDraft: draft => commit({ type: 'draft.changed', draft }), setMentions: mentions => commit({ type: 'mentions.changed', mentions }), setAttachments: attachments => commit({ type: 'attachments.changed', attachments }) };
+  return { ...state, send, cancel, loadOlder, resync, checkRelay, confirmWelcome: welcome => commit({ type: 'welcome.synced', welcome, confirmed: true }), setDraft: draft => commit({ type: 'draft.changed', draft }), setMentions: mentions => commit({ type: 'mentions.changed', mentions }), setAttachments: attachments => commit({ type: 'attachments.changed', attachments }) };
 }

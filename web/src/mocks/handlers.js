@@ -1,5 +1,5 @@
 import { http, HttpResponse, delay } from 'msw';
-import { createIdentity, MOCK_TIME, WELCOME_GUIDANCE, WELCOME_REPLY, MOVIE_WELCOME_REPLY, botPreviews } from './fixtures.js';
+import { createIdentity, MOCK_TIME, WELCOME_GUIDANCE, WELCOME_REPLY, MOVIE_WELCOME_REPLY, botPreviews, previewText, RELAY_SCENARIOS } from './fixtures.js';
 import { getScenario, setScenario, SCENARIOS } from './scenarios.js';
 
 export { setScenario, SCENARIOS };
@@ -356,23 +356,34 @@ function startRun(store, session, text, welcome = false, images = [], mentions =
   emitStatus(store, session);
   if (isGroup(store.bots.get(session.botId))) { startGroupRun(store, session, run, mentions); return userMessage; }
   const factor = ['slow-reply', 'group-slow-reply'].includes(getScenario()) ? 10 : 1;
-  schedule(30 * factor, () => emit(store, session.id, { type: 'message.start', sessionId: session.id, messageId: run.messageId }), run.timers);
+  // Issue #148: in a relay scenario the source Bot's reply is the short confirmation the
+  // real tool result asks it for, in the same conversation. Like the real turn, the relay
+  // frames (tool calls answered by the client) arrive before the reply starts streaming.
+  const relayPeer = !welcome && RELAY_SCENARIOS.includes(getScenario()) ? relayTarget(store, session) : null;
+  const replyDelay = relayPeer ? 70 : 0;
+  schedule((30 + replyDelay) * factor, () => emit(store, session.id, { type: 'message.start', sessionId: session.id, messageId: run.messageId }), run.timers);
   const name = store.bots.get(session.botId).bot.name;
+  const relayReply = relayPeer ? {
+    'bot-relay': `已发送「${text}」给${relayPeer.bot.name}。`,
+    'bot-relay-busy': `未能发送给${relayPeer.bot.name}：会话正在运行，请稍后再试。`,
+    'bot-relay-unknown': `发往${relayPeer.bot.name}的消息结果待确认，请先核对目标对话，不要重复发送。`,
+  }[getScenario()] : null;
   const chunks = welcome ? [name === '电影大师' ? MOVIE_WELCOME_REPLY : WELCOME_REPLY.replaceAll('{{name}}', () => name)]
-    : ['这是一条合成回复。', '不会调用任何', '云服务。'];
+    : relayReply ? [relayReply]
+      : ['这是一条合成回复。', '不会调用任何', '云服务。'];
   chunks.forEach((chunk, index) => {
-    schedule((60 + index * 30) * factor, () => {
+    schedule((60 + replyDelay + index * 30) * factor, () => {
       run.text += chunk;
       emit(store, session.id, { type: 'message.delta', sessionId: session.id, messageId: run.messageId, text: chunk });
     }, run.timers);
   });
-  schedule(160 * factor, () => {
+  schedule((160 + replyDelay) * factor, () => {
     run.complete = true;
     complete(store, session, {
       id: run.messageId, sessionId: session.id, role: 'assistant', text: run.text, images: [], createdAt: MOCK_TIME, speaker: null,
     });
   }, run.timers);
-  schedule(180 * factor, () => { store.runs.delete(session.id); session.status = 'idle'; emitStatus(store, session); }, run.timers);
+  schedule((180 + replyDelay) * factor, () => { store.runs.delete(session.id); session.status = 'idle'; emitStatus(store, session); }, run.timers);
   return userMessage;
 }
 function reconcileWelcome(store, session) {
@@ -431,6 +442,39 @@ function cancelRun(store, session) {
     session.status = 'idle';
     emitStatus(store, session);
   }, run.timers);
+}
+// Issue #148 (v22): the source Bot lists its peers, sends one message to the first other
+// single-chat Bot and then confirms in the conversation — the same frames the BFF streams.
+// One relayed turn (with its authoritative sender) and the target's own reply land in the
+// target Bot's history, so both views can be checked in the browser.
+function relayTarget(store, session) {
+  const source = store.bots.get(session.botId);
+  return [...store.bots.values()].find(record => record !== source && !isGroup(record) && !isArchived(record)) ?? null;
+}
+function deliverRelayed(store, target, source, text) {
+  const targetSession = oldestAvailable(store, target.bot.id)[0];
+  if (!targetSession) return null;
+  const messageId = opaque('evt');
+  complete(store, targetSession, { id: messageId, sessionId: targetSession.id, role: 'user', text, images: [], createdAt: new Date(MOCK_TIME).toISOString(),
+    speaker: null, sender: { kind: 'bot', botId: source.bot.id, name: source.bot.name, avatar: source.bot.avatar, archived: false } });
+  complete(store, targetSession, { id: opaque('evt'), sessionId: targetSession.id, role: 'assistant', text: `收到「${source.bot.name}」的消息，我稍后回复：${text}`, images: [], createdAt: new Date(MOCK_TIME).toISOString(), speaker: null });
+  return { targetSessionId: targetSession.id, targetMessageId: messageId };
+}
+function simulateRelay(store, session, text) {
+  const source = store.bots.get(session.botId);
+  const target = relayTarget(store, session);
+  if (!target) return;
+  const scenario = getScenario();
+  const eventId = opaque('evt');
+  const outcome = scenario === 'bot-relay-busy'
+    ? { status: 'failed', targetSessionId: null, targetMessageId: null, error: { code: 'SESSION_BUSY', message: faults.SESSION_BUSY[1], retryable: false } }
+    : scenario === 'bot-relay-unknown'
+      ? { status: 'unknown', targetSessionId: oldestAvailable(store, target.bot.id)[0]?.id ?? null, targetMessageId: null, error: { code: 'SEND_OUTCOME_UNKNOWN', message: faults.SEND_OUTCOME_UNKNOWN[1], retryable: false } }
+      : { status: 'sent', ...deliverRelayed(store, target, source, text), error: null };
+  if (scenario === 'bot-relay-unknown') store.relayUnknown = { eventId, targetBotId: target.bot.id, text };
+  schedule(24, () => emit(store, session.id, { type: 'cursor', sessionId: session.id }, opaque('evt')));
+  schedule(48, () => emit(store, session.id, { type: 'bot_message.result', sessionId: session.id, eventId, ...outcome,
+    target: { botId: target.bot.id, name: target.bot.name, avatar: target.bot.avatar }, preview: previewText(text) }, eventId));
 }
 function streamResponse(request, store, session, revision) {
   const cursor = request.headers.get('Last-Event-ID');
@@ -828,8 +872,25 @@ export const handlers = [
       notes.push(`\n\n[群聊点名] ${member ? `@${member.bot.name}（botId: ${botId}）` : `botId: ${botId}`}`);
     }
     const userMessage = startRun(store, session, (text + notes.join('')).trim(), false, images, mentions);
+    // Issue #148: a single-chat Bot in a relay scenario answers a relay-like request by relaying.
+    if (RELAY_SCENARIOS.includes(getScenario()) && !isGroup(store.bots.get(session.botId))) simulateRelay(store, session, text);
     if (getScenario() === 'send-unknown') reject('SEND_OUTCOME_UNKNOWN');
     return reply({ sessionId: id, userMessage }, 202, revision, true);
+  }),
+  // Issue #148 (v22): read-only check of one relayed message; it never re-delivers.
+  parameterRoute('post', '/api/bots/[^/?]+/relay/check', async ({ request, id, store, revision }) => {
+    const body = await jsonBody(request, ['operationId', 'targetBotId']);
+    requireCurrent(revision);
+    findBot(store, id, true);
+    if (typeof body.operationId !== 'string' || !body.operationId || body.targetBotId === id) reject('INVALID_INPUT');
+    const target = findBot(store, body.targetBotId, true);
+    const pending = store.relayUnknown;
+    if (pending && pending.eventId === body.operationId && pending.targetBotId === body.targetBotId) {
+      // The write did land after all: the read-only look finds it and the UI can show it as sent.
+      store.relayUnknown = null;
+      return reply({ status: 'confirmed', ...deliverRelayed(store, target, store.bots.get(id), pending.text) }, 200, revision);
+    }
+    return reply({ status: 'unknown', targetSessionId: null, targetMessageId: null }, 200, revision);
   }),
   parameterRoute('get', '/api/sessions/[^/?]+', ({ id, store, revision }) => reply({ session: reconcileWelcome(store, findSession(store, id)) }, 200, revision)),
   parameterRoute('post', '/api/sessions/[^/?]+/cancel', async ({ request, id, store, revision }) => {

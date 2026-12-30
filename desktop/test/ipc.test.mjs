@@ -582,6 +582,38 @@ test('routine.result stream frames pass through only normalized routine fields',
   assert.equal(f.window.webContents.sent.slice(sent).some(entry => entry.payload.kind === 'frame'), false);
 });
 
+test('Issue #148: relay result frames and relay senders cross the restricted bridge; a malformed sender is rejected', async t => {
+  const f = await setup(t); const subscriptionId = randomUUID();
+  await f.subscribe(undefined, { subscriptionId }); await pause();
+  const s = f.subscriptions[0];
+  const avatar = { shape: 'bunny', color: 'orange' };
+  const sender = { kind: 'bot', botId: 'agent_other', name: '小助手', avatar, archived: false };
+  // A turn relayed in from another Bot keeps its authoritative origin on the way to the renderer.
+  const pending = s.onEvent({ event: { type: 'message.complete', sessionId: 'session-one',
+    message: { id: 'evt_in', sessionId: 'session-one', role: 'user', text: '今晚8点同步进度', images: [], createdAt: null, speaker: null, sender } }, frameId: 'evt_in' });
+  await pause();
+  const payload = f.window.webContents.sent.at(-1).payload;
+  assert.deepEqual(payload.frame.event.message.sender, sender);
+  assert.equal((await f.invoke('acknowledge', { subscriptionId, sequence: payload.sequence })).ok, true);
+  await pending;
+  // The outcome of a message this Bot relayed to another one; a relay must never break the stream.
+  const relay = { type: 'bot_message.result', sessionId: 'session-one', eventId: 'evt_relay', status: 'sent',
+    target: { botId: 'agent_other', name: '小助手', avatar }, targetSessionId: 'session-two', targetMessageId: 'evt_in',
+    preview: '今晚8点同步进度', error: null };
+  const second = s.onEvent({ event: relay, frameId: 'evt_relay' });
+  await pause();
+  const delivered = f.window.webContents.sent.at(-1).payload;
+  assert.deepEqual(delivered.frame.event, relay);
+  assert.equal(delivered.frame.frameId, 'evt_relay');
+  assert.equal((await f.invoke('acknowledge', { subscriptionId, sequence: delivered.sequence })).ok, true);
+  await second;
+  // A sender that is not a Bot projection is never forwarded as if it were one.
+  const sent = f.window.webContents.sent.length;
+  await assert.rejects(s.onEvent({ event: { type: 'message.complete', sessionId: 'session-one',
+    message: { id: 'evt_forged', sessionId: 'session-one', role: 'user', text: '冒充', images: [], createdAt: null, speaker: null, sender: { ...sender, kind: 'human' } } }, frameId: 'evt_forged' }));
+  assert.equal(f.window.webContents.sent.slice(sent).some(entry => entry.payload.kind === 'frame'), false);
+});
+
 test('checkSkillCreate passes through the shared runtime with an opaque custom-tool operation id', async t => {
   const f = await setup(t);
   assert.equal((await f.business('checkSkillCreate', { botId: 'agent_demo', operationId: 'evt_skill_1' })).ok, true);

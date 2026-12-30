@@ -87,6 +87,9 @@ export function openPatCache({ pat }: { cacheDir?: string; pat?: string } = {}) 
     // C023: speaker attribution is opaque metadata; archived members' messages stay visible.
     const keys = Object.keys(record);
     if (keys.length === 4 && keys.every(key => ['botId', 'name', 'avatar', 'archived'].includes(key))) return value;
+    // Issue #148: same for a relay sender ({kind, botId, name, avatar, archived}): archiving the
+    // source Bot later must not hide the receiving Bot's history.
+    if (keys.length === 5 && record.kind === 'bot' && keys.every(key => ['kind', 'botId', 'name', 'avatar', 'archived'].includes(key))) return value;
     if ((typeof record.botId === 'string' && archived(record.botId))
       || (typeof record.id === 'string' && object(record.avatar) && archived(record.id))
       || (typeof record.id === 'string' && typeof record.botId === 'string'

@@ -3,6 +3,10 @@ export const initialChatState = {
   cursor: null, recoveryAnchor: null, hasAnchor: false, anchors: {}, seenIds: [], terminatedIds: [],
   nextPage: null, timelineReady: false, cache: null, submitting: false, turnPending: false,
   canceling: false, cancelHttp: false, completedSinceSend: false, statusKnown: false,
+  // v22: live outcomes of messages this Bot relayed to another Bot. Kept for the open view
+  // only (the Bot's own confirmation reply is the durable record); each is shown right after
+  // the message that was last when it arrived.
+  relayResults: [],
 };
 
 const mergeImages = (previous, next) => {
@@ -94,6 +98,23 @@ export function chatReducer(state, action) {
       messages: ['reconnecting', 'error'].includes(action.connection) ? state.messages.filter(message => !temporary(message)) : state.messages,
     };
     case 'error.changed': return { ...state, error: action.error };
+    case 'relay.result': {
+      const { type, sessionId, ...result } = action.event;
+      const results = state.relayResults ?? [];
+      if (results.some(item => item.eventId === result.eventId)) return state;
+      // Anchored to the instruction the user typed for it, so the line sits between that
+      // message and the Bot's confirmation reply even once the reply has started streaming.
+      const afterMessageId = state.messages.findLast(message => message.role === 'user' && !message.sender)?.id
+        ?? state.messages[state.messages.length - 1]?.id ?? null;
+      return { ...state, relayResults: [...results, { ...result, afterMessageId, checking: false }] };
+    }
+    case 'relay.check.started':
+      return { ...state, relayResults: (state.relayResults ?? []).map(item => item.eventId === action.eventId ? { ...item, checking: true } : item) };
+    case 'relay.checked':
+      return { ...state, relayResults: (state.relayResults ?? []).map(item => item.eventId !== action.eventId ? item
+        : { ...item, checking: false, ...(action.status === 'confirmed' ? { status: 'sent', error: null, targetSessionId: action.targetSessionId, targetMessageId: action.targetMessageId } : {}) }) };
+    case 'relay.check.failed':
+      return { ...state, relayResults: (state.relayResults ?? []).map(item => item.eventId === action.eventId ? { ...item, checking: false } : item) };
     case 'status.synced': return { ...state, status: action.status, statusKnown: true, turnPending: action.status === 'idle' && action.releasePending ? false : state.turnPending };
     case 'send.started': return { ...state, submitting: true, turnPending: true, completedSinceSend: false, error: null };
     case 'send.accepted': return {

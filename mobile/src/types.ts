@@ -9,6 +9,8 @@ export interface Bot {
 }
 export interface MessageImage { mediaType: string | null; sizeBytes: number | null; data: string | null }
 export interface MessageSpeaker { botId: Id | null; name: string; avatar: Avatar | null; archived: boolean }
+// Issue #148: origin of a relayed user turn, absent on older caches.
+export interface MessageSender { kind: 'bot'; botId: Id; name: string; avatar: Avatar | null; archived: boolean }
 export interface Message {
   id: Id;
   sessionId: Id;
@@ -17,6 +19,7 @@ export interface Message {
   images?: readonly MessageImage[];
   createdAt: string | null;
   speaker?: MessageSpeaker | null;
+  sender?: MessageSender | null;
   streaming?: boolean;
   interrupted?: boolean;
 }

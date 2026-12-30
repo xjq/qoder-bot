@@ -151,6 +151,9 @@ function normalizedFrame(value, sessionId) {
     'session.rotated': ['type', 'sessionId', 'botId', 'newSessionId'],
     'routine.result': ['type', 'sessionId', 'eventId', 'status', 'routine', 'error'],
     'skill.result': ['type', 'sessionId', 'eventId', 'status', 'skill', 'error'],
+    // Issue #148 (v22): the cross-Bot relay result. Carried and validated so a relay never
+    // breaks the desktop stream; no desktop UI is added for it in this issue.
+    'bot_message.result': ['type', 'sessionId', 'eventId', 'status', 'target', 'targetSessionId', 'targetMessageId', 'preview', 'error'],
     error: ['type', 'sessionId', 'error'],
   };
   if (!event || !Object.hasOwn(fields, event.type)) invalid();
@@ -160,7 +163,7 @@ function normalizedFrame(value, sessionId) {
   if (event.type === 'message.start' || event.type === 'message.delta') { text(event.messageId); cursor(event.messageId); }
   if (event.type === 'message.delta') text(event.text);
   if (event.type === 'message.complete') {
-    const message = object(event.message, ['id', 'sessionId', 'role', 'text', 'images', 'createdAt', 'speaker']);
+    const message = object(event.message, ['id', 'sessionId', 'role', 'text', 'images', 'createdAt', 'speaker', 'sender']);
     text(message.id); cursor(message.id);
     if (message.sessionId !== sessionId || !['user', 'assistant'].includes(message.role)) invalid();
     text(message.text);
@@ -172,6 +175,19 @@ function normalizedFrame(value, sessionId) {
       if (image.data !== null) text(image.data);
     }
     if (message.createdAt !== null) text(message.createdAt);
+    // Issue #148: optional, nullable relay sender; absent (older runtime) reads as none.
+    // Strict whitelist, invalid → reject the frame.
+    if (message.sender !== undefined && message.sender !== null) {
+      const sender = object(message.sender, ['kind', 'botId', 'name', 'avatar', 'archived']);
+      if (sender.kind !== 'bot') invalid();
+      id(sender.botId);
+      text(sender.name);
+      if (typeof sender.archived !== 'boolean') invalid();
+      if (sender.avatar !== null) {
+        object(sender.avatar, ['shape', 'color']);
+        if (!SHAPES.includes(sender.avatar.shape) || !COLORS.includes(sender.avatar.color)) invalid();
+      }
+    }
     // C023: nullable authoritative speaker; strict whitelist, invalid → reject the frame.
     if (message.speaker !== null) {
       const speaker = object(message.speaker, ['botId', 'name', 'avatar', 'archived']);
@@ -201,6 +217,28 @@ function normalizedFrame(value, sessionId) {
       if (routine.updatedAt !== null) text(routine.updatedAt);
       if (!Array.isArray(routine.upcomingRunsAt) || routine.upcomingRunsAt.some(value => typeof value !== 'string')) invalid();
     }
+    if (event.error !== null) {
+      const error = object(event.error, ['code', 'message', 'retryable']);
+      text(error.code); text(error.message);
+      if (typeof error.retryable !== 'boolean') invalid();
+    }
+  }
+  if (event.type === 'bot_message.result') {
+    text(event.eventId); cursor(event.eventId);
+    if (!['sent', 'failed', 'unknown'].includes(event.status)) invalid();
+    // The target is unknown when the call was refused before it could be resolved.
+    if (event.target !== null) {
+      const target = object(event.target, ['botId', 'name', 'avatar']);
+      id(target.botId);
+      text(target.name);
+      if (target.avatar !== null) {
+        object(target.avatar, ['shape', 'color']);
+        if (!SHAPES.includes(target.avatar.shape) || !COLORS.includes(target.avatar.color)) invalid();
+      }
+    }
+    cursor(event.targetSessionId);
+    cursor(event.targetMessageId);
+    text(event.preview);
     if (event.error !== null) {
       const error = object(event.error, ['code', 'message', 'retryable']);
       text(error.code); text(error.message);

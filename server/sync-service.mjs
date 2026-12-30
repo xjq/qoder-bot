@@ -1,5 +1,5 @@
 import { AppError } from './errors.mjs';
-import { normalizeAgent, isManagedAgent } from './bot-format.mjs';
+import { normalizeAgent, isManagedAgent, hasRelayUserPrefix, stripRelayUserPrefix, parseRelayMetaEvent, resolveRelaySender } from './bot-format.mjs';
 
 export function assertCurrent(context) {
   if (context.signal?.aborted || context.isCurrent && !context.isCurrent()) throw new AppError('CONFIG_CHANGED');
@@ -62,7 +62,7 @@ export function normalizeMessage(event, sessionId, group = null) {
     if (blocks.some(block => typeof block.text !== 'string')) throw new AppError('CLOUD_ERROR');
     const text = blocks.map(block => block.text).join('');
     if (!text) return null;
-    return { id: event.id, sessionId, role: 'assistant', text, images: [], speaker,
+    return { id: event.id, sessionId, role: 'assistant', text, images: [], speaker, sender: null,
       createdAt: typeof event.processed_at === 'string' && Number.isFinite(Date.parse(event.processed_at)) ? event.processed_at : null };
   }
   if (group ? type !== 'user.message' : !['user.message', 'agent.message'].includes(type)) return null;
@@ -87,7 +87,28 @@ export function normalizeMessage(event, sessionId, group = null) {
   if (!blocks.length && !images.length) return null;
   return { id: event.id, sessionId, role, text: blocks.map(block => block.text).join(''), images,
     createdAt: typeof event.processed_at === 'string' && Number.isFinite(Date.parse(event.processed_at)) ? event.processed_at : null,
-    speaker: null };
+    speaker: null, sender: null };
+}
+
+// Issue #148: batch pairing in chronological order. A user.message is a relayed message only
+// when the very next event is a valid QODERBOT_RELAY_META system.message; a system.message is
+// never a bubble by itself. A look-alike first line without that record stays plain user text
+// with sender null, so nobody can claim a Bot origin by typing the prefix.
+export function normalizeEventMessages(events, sessionId, { group = null, cache = null, cacheWarning = null } = {}) {
+  const items = [];
+  for (let index = 0; index < events.length; index++) {
+    const message = normalizeMessage(events[index], sessionId, group);
+    if (!message) continue;
+    if (message.role === 'user' && hasRelayUserPrefix(message.text)) {
+      const meta = parseRelayMetaEvent(events[index + 1]);
+      if (meta) {
+        items.push({ ...message, text: stripRelayUserPrefix(message.text), sender: resolveRelaySender(meta, cache, cacheWarning) });
+        continue;
+      }
+    }
+    items.push(message);
+  }
+  return items;
 }
 
 export function cacheGeneration(context) {

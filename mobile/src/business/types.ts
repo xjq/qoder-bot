@@ -15,6 +15,8 @@ export interface Session {
 }
 export interface MessageImage { mediaType: string | null; sizeBytes: number | null; data: string | null }
 export interface MessageSpeaker { botId: string | null; name: string; avatar: Avatar | null; archived: boolean }
+// Issue #148: the single-chat Bot that sent a relayed user turn; null for human messages.
+export interface MessageSender { kind: 'bot'; botId: string; name: string; avatar: Avatar | null; archived: boolean }
 export interface Message {
   id: string;
   sessionId: string;
@@ -23,6 +25,7 @@ export interface Message {
   images: MessageImage[];
   createdAt: string | null;
   speaker: MessageSpeaker | null;
+  sender?: MessageSender | null;
 }
 export interface ImageAttachmentInput { buffer: Uint8Array; filename: string }
 export interface FileAttachmentInput { buffer: Uint8Array; filename: string; mimeType: string }

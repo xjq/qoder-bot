@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { api, withApp, mockCloud, deferred } from './helpers.mjs';
 import { createSkillService } from '../skill-service.mjs';
 import { AppError } from '../errors.mjs';
+import { LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL } from '../bot-format.mjs';
 
 const connect = async origin => (await api(origin, '/api/config', { method: 'POST', body: { pat: 'test-only-pat' } })).data.revision;
 const agentId = 'agent_demo';
@@ -94,7 +95,7 @@ test('golden path creates one skill via bare-file multipart, appends the binding
       assert.equal(agent.name, 'qoderbot_demo');
       assert.equal(agent.system, 'TEST ONLY');
       assert.equal(agent.description, '{"shape":"star","color":"blue"}');
-      assert.deepEqual(agent.tools, []);
+      assert.deepEqual(agent.tools, [{ type: 'agent_toolset_20260401' }, LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL]);
       const result = cloud.calls.find(call => call.method === 'POST' && call.path === '/sessions/sess_demo/events');
       assert.equal(result.body.events[0].type, 'user.custom_tool_result');
       assert.equal(result.body.events[0].custom_tool_use_id, 'evt_skill');

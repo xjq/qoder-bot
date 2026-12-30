@@ -11,6 +11,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createBusinessRuntime } from '../../../server/runtime.mjs';
 import { openPatCache } from '../../../server/cache-store.mjs';
 import { createQcaClient } from '../../../server/qca-client.mjs';
+import { LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL } from '../../../server/bot-format.mjs';
 import { createDesktopCredentials } from '../../../desktop/src/credentials.mjs';
 import { installBusinessIpc } from '../../../desktop/src/ipc.mjs';
 import App from '../App.jsx';
@@ -20,7 +21,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('真实界面通过preload和受限IPC完成配置、历史、两轮聊天与断开', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'qoderbot-renderer-ipc-'));
-  const agent = { id: 'agent_test', name: 'qoderbot_桌面助手', description: '{"shape":"star","color":"blue"}', model: 'auto', version: 1, archived_at: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
+  // Issue #148: a current single-chat Agent already declares the relay tools, so sending
+  // makes no legacy tool-upgrade write (exactly the two message POSTs below).
+  const agent = { id: 'agent_test', name: 'qoderbot_桌面助手', description: '{"shape":"star","color":"blue"}', model: 'auto', version: 1, archived_at: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
+    tools: [{ type: 'agent_toolset_20260401' }, LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL] };
   const session = { id: 'session_test', agent, environment_id: 'env_test', status: 'idle', archived_at: null, metadata: {}, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
   const messages = [];
   const subscribers = new Set();

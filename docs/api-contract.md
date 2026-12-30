@@ -6,9 +6,11 @@
 
 2026-11-30 确认的[服务器版与独立客户端架构](./features/2026-11-30-multi-platform-architecture.md)保留本 HTTP/SSE 契约及服务器版前后端；桌面 IPC 与移动 App 内业务层目标复用归一化语义，但不复制字段表或冒充 HTTP 传输。此次仅补充适用边界，不改接口格式、版本或当前实现。
 
-## 共同接口契约 v21
+## 共同接口契约 v22
 
 这是本地 BFF 契约，不是 QCA 原始 API；两端分别实现自己的对象与测试 fixture，不能前端直接调用云端或导入后端代码。
+
+v22 新增单聊 Bot 跨 Session 单向发消息（2026-12-30，Issue #148，C002）：`Message` 新增可空字段 `sender`（由另一 Bot 投递进来的 user 消息的权威来源），新增 SSE 帧 `bot_message.result`（当前 Bot 向另一 Bot 投递一条消息的结果）与只读路由 `POST /api/bots/:botId/relay/check`，新增错误码 `RELAY_TURN_LIMIT`/`RELAY_HOP_LIMIT`。均为纯增量：旧客户端忽略新帧即可，`sender` 缺省读 null，无需重建缓存；群聊 Bot 不参与投递，其余接口零改动。功能语义与取证见 [C002 归档](./features/2026-12-30-bot-cross-session-relay.md)。
 
 v21 新增单聊 Bot 模型读取、切换与只读核对（2026-12-28，PR #124）。共用 v20 的模型目录，目录条目新增 `maxContextWindow` 供属性面板使用；`contextWindow` 仍遵循 v20 的创建规则。切换时自动使用最大可用上下文档位，并尝试热更新最老的可用会话；会话热更新失败不回滚已确认的云 Agent 更新。群聊不支持切换模型；`Bot` 对象与缓存结构不变。
 
@@ -23,7 +25,7 @@ const groupBot = { id: 'agent_group', name: '研发群', avatar: { shape: 'star'
 const groupMembers = { members: [{ botId: 'agent_alice', name: 'alice', avatar: { shape: 'star', color: 'blue' }, archived: false }] };
 const group = { id: '11111111-1111-4111-8111-111111111111', name: '工作' };
 const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false, createdAt: '2026-01-02T00:00:00Z' };
-const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null, speaker: null };
+const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null, speaker: null, sender: null };
 const groupMessage = { id: 'evt_member', sessionId: 'sess_group', role: 'assistant', text: '我来回答', images: [], createdAt: null,
   speaker: { botId: 'agent_alice', name: 'alice', avatar: { shape: 'star', color: 'blue' }, archived: false } };
 const routine = { id: 'dep_demo', name: '每日报告', content: '生成状态报告', cron: '0 9 * * *',
@@ -31,6 +33,13 @@ const routine = { id: 'dep_demo', name: '每日报告', content: '生成状态�
 const routineCheck = { status: 'confirmed', routine };
 const skill = { id: 'skill_demo', name: 'my-skill' };
 const skillCheck = { status: 'confirmed', skill };
+// v22：由另一 Bot 投递进来的 user 消息；由当前 Bot 投递出去的一条消息的结果；只读核对的响应。
+const relayMessage = { id: 'evt_relay_in', sessionId: 'sess_target', role: 'user', text: '今晚8点同步进度', images: [], createdAt: null, speaker: null,
+  sender: { kind: 'bot', botId: 'agent_source', name: 'abc', avatar: { shape: 'star', color: 'blue' }, archived: false } };
+const botMessageResult = { type: 'bot_message.result', sessionId: 'sess_source', eventId: 'evt_tool', status: 'sent',
+  target: { botId: 'agent_target', name: '小助手', avatar: { shape: 'bunny', color: 'orange' } }, targetSessionId: 'sess_target', targetMessageId: 'evt_relay_in',
+  preview: '今晚8点同步进度', error: null };
+const relayCheck = { status: 'confirmed', targetSessionId: 'sess_target', targetMessageId: 'evt_relay_in' };
 const vault = { id: 'vault_demo', displayName: '团队凭据', createdAt: '2026-12-15T00:00:00Z', updatedAt: '2026-12-15T00:00:00Z' };
 const authEntry = { id: 'cred_demo', displayName: 'GitHub MCP', authKind: 'oauth', mcpServerUrl: 'https://mcp.example.com' };
 const modelCatalog = { items: [{ id: 'mode_demo', displayName: 'Qwen4-Max', contextWindow: 1000000, maxContextWindow: 1000000 }], defaultModelId: 'mode_demo' };
@@ -53,7 +62,9 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 
 `Bot.kind` 恒出现：云 metadata `qoderbot_group_v1:'enabled'` 或云 `multiagent.type:'coordinator'` 判为 `'group'`，否则 `'chat'`；旧缓存行缺省读 `'chat'`，兼容读取不强制重建。`kind` 与侧栏 `description.group` 正交：侧栏分组不会被误判为群聊，群聊也不替代侧栏分组。群聊 Bot 另附 `members` 摘要 `[{botId,name,avatar,state:'active'|'archived'|'unknown'}]`：名录 ID 来自云 `multiagent.agents`（权威），name/avatar 从当前 PAT 缓存未归档 bots（active）与 archived_bots（archived，名字/头像为 null）连接解析，解析不到记 unknown 且不得断言已归档；列表 payload 无 multiagent 时 `members` 为 `[]`、kind 仍为 `'group'`，权威名录走 members 端点。普通单聊 Bot 不携带 members。SQLite 仅保存归一化投影缓存，不自建本地群权威库；每 PAT / revision / cache generation 隔离沿用现行规则。归档群聊复用既有 Bot 归档与活动检查守卫，只归档群聊 Agent 自身，不触碰任何成员 Bot；成员归档后名录仍稳定渲染并标注 archived，云端不自动剔除（C001 实测：固定版本快照内已归档成员仍可被既有与新建 Session 委派）。
 
-错误代码固定：`INVALID_INPUT`/`GROUP_MEMBER_INVALID`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`/`ROUTINE_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`/`BOT_UPDATE_CONFLICT`/`BOT_DESCRIPTION_INVALID`/`FILE_TOOLS_UNAVAILABLE`/`GROUP_NO_MEMBER_REPLY`/`VAULT_UNAVAILABLE`(409)、`BOT_ARCHIVED`(410)、`FILE_TOO_LARGE`(413)、`FILE_TYPE_UNSUPPORTED`(415)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`/`UPDATE_OUTCOME_UNKNOWN`/`SKILL_CREATE_OUTCOME_UNKNOWN`/`MEMORY_STORE_CREATE_UNKNOWN`/`MEMORY_STORE_BIND_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/Skill 创建/Memory Store 创建与绑定/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。`GROUP_MEMBER_INVALID` 为明确拒绝（retryable:false）：群成员须为当前 PAT 下存在且未归档的普通 `qoderbot_` Bot，空数组、重复、超过 10 个、不存在、已归档或嵌套群聊均拒绝；上游 multiagent 创建/更新引用不存在或已归档 Agent 实测返回 404 `not_found_error`（C001 取证，官方文档误写 400），按该实测映射为本错误码。`GROUP_NO_MEMBER_REPLY` 仅以 SSE `error` 帧出现（retryable:false）：群聊整轮零成员发言且非用户打断取消时的脱敏提示，绝不泄露 Coordinator 原文、不落为聊天消息。
+错误代码固定：`INVALID_INPUT`/`GROUP_MEMBER_INVALID`(400)、`PAT_REQUIRED`/`PAT_INVALID`(401)、`FORBIDDEN_ORIGIN`/`CLOUD_FORBIDDEN`(403)、`BOT_NOT_FOUND`/`SESSION_NOT_FOUND`/`ROUTINE_NOT_FOUND`(404)、`DEFAULT_ENVIRONMENT_UNAVAILABLE`/`SESSION_UNAVAILABLE`/`SESSION_BUSY`/`BOT_BUSY`/`CONFIG_CHANGED`/`MODEL_UNAVAILABLE`/`CONTEXT_WINDOW_UNSUPPORTED`/`BOT_UPDATE_CONFLICT`/`BOT_DESCRIPTION_INVALID`/`FILE_TOOLS_UNAVAILABLE`/`GROUP_NO_MEMBER_REPLY`/`VAULT_UNAVAILABLE`/`RELAY_TURN_LIMIT`/`RELAY_HOP_LIMIT`(409)、`BOT_ARCHIVED`(410)、`FILE_TOO_LARGE`(413)、`FILE_TYPE_UNSUPPORTED`(415)、`CLOUD_RATE_LIMIT`(429)、`CLOUD_ERROR`/`SYNC_FAILED`/`ENVIRONMENT_CREATE_UNKNOWN`/`CANCEL_OUTCOME_UNKNOWN`/`CREATE_OUTCOME_UNKNOWN`/`DELETE_OUTCOME_UNKNOWN`/`SEND_OUTCOME_UNKNOWN`/`UPDATE_OUTCOME_UNKNOWN`/`SKILL_CREATE_OUTCOME_UNKNOWN`/`MEMORY_STORE_CREATE_UNKNOWN`/`MEMORY_STORE_BIND_UNKNOWN`(502)、`CACHE_ERROR`(503)、`CLOUD_TIMEOUT`(504)。只有网络、限流或临时上游错误可以 `retryable: true`；CONFIG_CHANGED要求核对配置而不是重发，环境创建/创建/Skill 创建/Memory Store 创建与绑定/删除/发送/取消结果未知均为retryable:false，先核对云状态，不自动重发或凭缓存判定成功。`GROUP_MEMBER_INVALID` 为明确拒绝（retryable:false）：群成员须为当前 PAT 下存在且未归档的普通 `qoderbot_` Bot，空数组、重复、超过 10 个、不存在、已归档或嵌套群聊均拒绝；上游 multiagent 创建/更新引用不存在或已归档 Agent 实测返回 404 `not_found_error`（C001 取证，官方文档误写 400），按该实测映射为本错误码。`GROUP_NO_MEMBER_REPLY` 仅以 SSE `error` 帧出现（retryable:false）：群聊整轮零成员发言且非用户打断取消时的脱敏提示，绝不泄露 Coordinator 原文、不落为聊天消息。
+
+`Message.sender` 恒出现、可空（v22）：仅当一条 `user.message` 在云端紧邻其后（同一原子事件批次）带有一条合法的 `[QODERBOT_RELAY_META]` `system.message` 记录时才非 null，形状 `{kind:'bot',botId:string,name:string,avatar:Avatar|null,archived:boolean}`；人类消息、assistant 消息、群聊消息恒为 null。`name`/`avatar` 取当前 PAT 缓存中的发送方 Bot，发送方已归档时 `name` 取记录内名字、`avatar` 为 null、`archived` 为 true，且该条消息不会因发送方归档而从接收方历史中隐藏。正文首行的 `[来自 Bot「…」的消息]` 前缀只在上述配对成立时剥离；人类在输入框手打相同前缀（其后没有该记录）时 `sender` 恒为 null、正文原样保留，`system.message` 本身不投影为消息（仅推进游标）。该记录由服务端在投递时写入，客户端不构造、不解析。旧缓存行缺省读 null，不强制重建缓存。
 
 ### HTTP 表
 
@@ -103,6 +114,7 @@ const error = { error: { code: 'PAT_REQUIRED', message: '请先配置 PAT', retr
 | GET `/api/bots/:botId/model` | 无 | 200 `{model:{id,contextWindow}\|null}` | 云权威读取单聊 Bot 当前模型（v21）：兼容上游字符串与对象两种形态；群聊 Bot 报 `INVALID_INPUT`(400)，已归档报 `BOT_ARCHIVED`(410) |
 | POST `/api/bots/:botId/model` | `{modelId:string}` | 200 `{model:{id,contextWindow},sessionSync:{status:'updated'\|'no_session'\|'failed',sessionId:string\|null}}` | 单聊 Bot 切换模型（v21）：仅接受 `modelId`，查实时模型目录校验可用性并自动选用最大可用上下文窗口；共用同 Bot `metadataMutation` 互斥与 OCC `version` 更新云 Agent（409→`BOT_UPDATE_CONFLICT`，未知→`UPDATE_OUTCOME_UNKNOWN`）；Agent 确认后查最老活跃可用 Session，若存在则携 `x-qoder-beta: session-agent-patch-2026-07-21` 热更新 `agent.model`，热更新失败不回滚已确认的 Agent 更新；群聊 Bot 报 `INVALID_INPUT`(400) |
 | POST `/api/bots/:botId/model/check` | `{modelId:string}` | 200 `{model:{id,contextWindow}\|null,archived:boolean,confirmed:boolean}` | 只读精确查询云 Agent（v21）：按本进程最近模型更新观察的基准 `version` 与目标模型判定；零云写；群聊 Bot 报 `INVALID_INPUT`(400) |
+| POST `/api/bots/:botId/relay/check` | `{operationId:string,targetBotId:string}` | 200 `{status:'confirmed'\|'unknown',targetSessionId:string\|null,targetMessageId:string\|null}` | 只读核对一条跨 Bot 投递（v22）：按 `operationId`（对应 `bot_message.result` 的 `eventId`）在 `targetBotId` 的未归档 Session 最近一页事件中查找该操作的云端记录；命中返回 `confirmed` 与接收 Session、消息 ID，否则 `unknown`；零云写、绝不重新投递。请求体只接受这两个字段，`targetBotId` 不得等于 `botId`，否则 `INVALID_INPUT`(400)；身份/配置错误照常上抛，临时读失败降级为 `unknown` |
 | GET `/api/vaults?page=…` | 可选 page | 200 `{vaultItems:[{id,displayName,createdAt,updatedAt}],nextPage}` | 只读发现当前 PAT 的云端 Vaults（v19）：云权威页透传（上游每页 100），完整覆盖须跟随 nextPage 至末尾，页令牌只透传不解析；白名单脱敏投影，绝不返回秘密字段；不新增本地缓存、无 stale 回退、无 cache 字段；401/403 沿用 PAT_INVALID/CLOUD_FORBIDDEN |
 | GET `/api/vaults/:vaultId/entries?page=…` | 可选 page | 200 `{authEntries:[{id,displayName,authKind,mcpServerUrl}],nextPage}` | 只读发现指定 Vault 下凭据的非敏感元数据（v19）：上游 `authType` 归一为 `authKind`；Vault 不存在报 VAULT_UNAVAILABLE；分页与白名单脱敏语义同上；秘密正文永不进入响应 |
 
@@ -122,6 +134,8 @@ Vault 绑定与发现口径（v19，C028）：`Bot.vaultIds` 为可选 `[string]
 
 模型目录与创建时模型选择口径（v20，Issue #120）：`modelId` 是目录返回的不透明 id 原值（1–256 个良构字符，不含控制字符与首尾空白，否则 INVALID_INPUT）；客户端不得提交 `model`、`context_window`、`tools`、`description`、`mcp_servers` 等原始上游字段（仍报 INVALID_INPUT）。模型在创建时写入云 Agent，之后可通过 v21 单聊模型接口读取或切换；`Bot` 对象仍不含 `model` 字段，也不暴露上下文窗口选择器。群聊 Bot 创建不接受 `modelId`，继续使用默认模型解析。目录条目可在两次请求之间变化，因此创建时总是重新读取目录，而不是信任客户端稍早看到的列表；创建后的模型切换仅在服务器版 Web 开放。
 
+跨 Bot 单向投递口径（v22，Issue #148）：新建普通单聊 Bot 的 Agent tools 在 `create_skill` 之后追加两个 Managed Custom Tool——`list_peer_bots`（无参数，只读）与 `send_bot_message`（`{targetBotId,message}`）。共享核心在当前 Bot 的在线 SSE 中接管二者的 `agent.custom_tool_use`：`list_peer_bots` 全分页列出当前 PAT 下未归档的普通单聊 Bot（排除自身、群聊与归档 Bot），只向模型返回 `{botId,name,groupName}` 最小投影；`send_bot_message` 在一次 `POST /sessions/{目标}/events` 中原子提交 `[user.message, system.message]` 两条事件，向目标 Bot 最老的可用 Session 投递一条纯文本（1–8000 码点，拒绝 NUL 与控制字符），成功即回传 `user.custom_tool_result` 并发 `bot_message.result`，不等待、不带回目标回复，目标回复不出现在源对话。护栏：禁止发给自己、禁止发给群聊 Bot；目标 Session 正在运行/取消中/本地发送锁占用/欢迎未完成时立即以 `SESSION_BUSY` 拒收，不排队、不强制打断；目标没有可用 Session 时静默创建一个不带欢迎语的新 Session（照常挂载 Memory Store 与 Vault 绑定）；同一源 Bot 单轮最多投递 3 条（第 4 条 `RELAY_TURN_LIMIT`）；当前轮的入站消息本身来自另一 Bot（跳数已达 1）时拒绝再次投递（`RELAY_HOP_LIMIT`），杜绝二级转发与循环；同一 Custom Tool 事件 ID 在同一 PAT 缓存与 revision 下只投递一次；写入结果未知（5xx、超时、损坏响应）时只做一次只读核对，核对不到保持 `unknown` 且不自动重发。投递期间云端发出的 `requires_action` 空闲帧不是回合结束，服务端将其降级为 `cursor`，不发 `session.status: idle`。存量 Bot 在发送消息或显式新建会话时无感补齐这两个工具（会话经 `POST /sessions/{id}` 直接更新 `agent.tools`，不带 Beta 头；云 Agent 经既有元数据互斥与 OCC 版本更新），补齐失败不阻断聊天；配置、启动恢复与元数据同步保持只读。仅覆盖在线交互对话，不覆盖无人值守定时任务；一期只投递纯文本，不转发聊天历史、图片、附件、Vault 凭据或 PAT。
+
 ### SSE 表与恢复
 
 本地帧统一采用 `event: qoderbot`，`data:` 为 JSON；仅完整云端事件的帧写 `id: <cloudEventId>`。连接相关事件与增量事件不写 SSE `id:`。
@@ -136,6 +150,7 @@ Vault 绑定与发现口径（v19，C028）：`Bot.vaultIds` 为可选 `[string]
 | `session.rotated` | `{type,botId,sessionId,newSessionId}` | 会话已无感轮换（v18）：关闭旧流，按既有建连流程接入 `newSessionId`；旧历史保留在合并时间线，不发送欢迎；不写 SSE `id:` |
 | `routine.result` | `{type,sessionId,eventId,status:'created'\|'failed'\|'unknown',routine:Routine\|null,error:{code,message,retryable}\|null}` | 对应 `agent.custom_tool_use` 完整云事件并写该事件 `id:`；不回传原始工具参数或云错误正文；failed/unknown 不得展示为创建成功 |
 | `skill.result` | `{type,sessionId,eventId,status:'created'\|'created_unbound'\|'failed'\|'unknown',skill:Skill\|null,error:{code,message,retryable}\|null}` | 对应 `create_skill` 的 `agent.custom_tool_use` 完整云事件并写该事件 `id:`；`skill.name` 取云端 display_title（缺省即 frontmatter name）；不回传原始工具参数或云错误正文；created_unbound 携带已建 skillId 但绑定失败，failed/created_unbound/unknown 不得展示为创建并绑定成功 |
+| `bot_message.result` | `{type,sessionId,eventId,status:'sent'\|'failed'\|'unknown',target:{botId,name,avatar}\|null,targetSessionId:string\|null,targetMessageId:string\|null,preview:string,error:{code,message,retryable}\|null}` | 当前 Bot 向另一 Bot 投递一条消息的结果（v22），对应 `send_bot_message` 的 `agent.custom_tool_use` 完整云事件并写该事件 `id:`。`sent` 表示目标 Session 已接收（`targetMessageId` 为目标消息 ID）；`failed` 表示未投递，`error` 为脱敏原因（如 `SESSION_BUSY`、`RELAY_TURN_LIMIT`、`RELAY_HOP_LIMIT`、`INVALID_INPUT`、`BOT_ARCHIVED`、`BOT_NOT_FOUND`）；`unknown` 表示写入结果待确认，须用 `POST /api/bots/:botId/relay/check` 只读核对，不得重新投递。`target` 在调用被解析前即被拒绝时为 null；`preview` 为投递正文的首句摘要。`list_peer_bots` 的调用不发专用帧，仅以 `cursor` 推进游标。旧客户端忽略本帧即可 |
 | `cursor` | `{type,sessionId}` | 其他完整原始事件：不显示正文，只推进完整事件游标 |
 | `error` | `{type,sessionId,error:{code,message,retryable}}` | 显示脱敏错误；流内CACHE_ERROR仅警告缓存写入异常、不丢云消息或关闭正常流，其他永久错误停止重连 |
 

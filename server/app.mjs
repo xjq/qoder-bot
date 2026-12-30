@@ -30,7 +30,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotation
     randomUUID, hashPrompt: text => createHash('sha256').update(text).digest('hex'),
     rotationTiming,
   });
-  const { configStore, botService, sessionService, routineService, skillService, vaultService, rotationService } = runtime;
+  const { configStore, botService, sessionService, routineService, skillService, vaultService, rotationService, botRelayService } = runtime;
   app.use((req, res, next) => {
     if (['POST', 'DELETE'].includes(req.method) && req.path.toLowerCase().replace(/\/$/, '') === '/api/config') {
       const candidate = runtime.beginConfiguration(req.method);
@@ -60,7 +60,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotation
   app.use('/api/bots', createRoutinesRouter({ business, runtime }));
   app.use('/api/bots', createSkillsRouter({ business, runtime }));
   app.use('/api/vaults', createVaultsRouter({ business, vaultService }));
-  app.use('/api/sessions', createSessionsRouter({ business, botService, sessionService, routineService, skillService, rotationService }));
+  app.use('/api/sessions', createSessionsRouter({ business, botService, sessionService, routineService, skillService, rotationService, botRelayService }));
   app.use((req, res) => res.status(404).json(errorEnvelope(new AppError('INVALID_INPUT'))));
   app.use(async (error, req, res, next) => {
     if (res.headersSent) { res.end(); return; }

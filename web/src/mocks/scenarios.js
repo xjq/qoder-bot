@@ -9,6 +9,8 @@ export const SCENARIOS = Object.freeze([
   'welcome-pending', 'welcome-no-session', 'welcome-unknown', 'welcome-rejected',
   'group-chat', 'group-no-reply', 'group-member-conflict', 'group-member-unknown', 'group-slow-reply',
   'model-update-conflict', 'model-update-unknown', 'model-session-sync-failed', 'routine-toggle-unknown',
+  // Issue #148: cross-Bot relay (sent / target busy / outcome unknown, confirmed by a read-only check).
+  'bot-relay', 'bot-relay-busy', 'bot-relay-unknown',
 ]);
 
 let currentScenario = 'normal';
