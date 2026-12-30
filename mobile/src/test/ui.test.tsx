@@ -98,7 +98,18 @@ describe('可信头像的真实原生 SVG 渲染', () => {
     expect(screen.getByText('bunny:aurora')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: '颜色 aurora' })).toBeSelected();
   });
+  test.each([false, true])('助手回复无底通透排在画布上，字体取 v0.2.0 语义色 dark=%s', dark => {
+    render(<ThemeContext.Provider value={themeOf(dark)}><MessageList messages={[{ id: 'm', sessionId: 's', role: 'assistant', text: '主题文字', createdAt: '2026-11-28T00:00:00Z' }]} nextPage={null} onLoadOlder={() => {}} /></ThemeContext.Provider>);
+    expect(screen.getByText('主题文字')).toHaveStyle({ color: dark ? '#EEEEEB' : '#141414', fontSize: 16, lineHeight: 24 });
+    expect(screen.getByTestId('bubble-m')).toHaveStyle({ backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 0, paddingVertical: 4, maxWidth: '100%' });
+  });
+  test.each([false, true])('用户消息为淡鼠尾草绿/暖炭灰气泡 dark=%s', dark => {
+    render(<ThemeContext.Provider value={themeOf(dark)}><MessageList messages={[{ id: 'u', sessionId: 's', role: 'user', text: '用户消息', createdAt: '2026-11-28T00:00:00Z' }]} nextPage={null} onLoadOlder={() => {}} /></ThemeContext.Provider>);
+    expect(screen.getByText('用户消息')).toHaveStyle({ color: dark ? '#EEEEEB' : '#141414' });
+    expect(screen.getByTestId('bubble-u')).toHaveStyle({ backgroundColor: dark ? '#22221F' : '#EFF3F2', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '88%', alignSelf: 'flex-end' });
+  });
 });
+
 
 describe('Composer 由消费者决定发送结果', () => {
   const base = { draft: '保留\n草稿', onDraft: jest.fn(), onSend: jest.fn(), onCancel: jest.fn(), ready: true, busy: false, canceling: false };
