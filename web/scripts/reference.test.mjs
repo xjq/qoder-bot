@@ -216,7 +216,8 @@ test('compiled target renders a bare picker with real controlled default and onC
   doc.querySelector('.bt-color[aria-label="头像颜色 red"]').click()
   await settle(() => doc.querySelector('.bt-color[aria-pressed=true]')?.getAttribute('aria-label') === '头像颜色 red')
   assert.equal(doc.querySelector('.bt-shape[aria-pressed=true]').getAttribute('aria-label'), '头像形状 bunny')
-  assert.equal(doc.querySelectorAll('.bt-mark .bt-b path[fill="var(--bt-ink-red)"]').length, 20)
+  // Issue #138: the marks are the geometric avatars, so the red body is the palette's own hex.
+  assert.equal(doc.querySelectorAll('.bt-mark[aria-label="bunny"] svg > path[fill="#F92948"]').length, 20)
   for (const node of doc.querySelectorAll('.reference-capture,.bt-create-looks,.bt-shapes,.bt-colors')) assert.equal(node.getAttribute('style'), null)
 })
 
@@ -235,7 +236,7 @@ test('separate Vite source and target builds have isolated complete visual modul
     'src/components/AvatarPicker.jsx', 'src/components/BotAvatar.jsx', 'src/components/ShapeRing.jsx',
     'src/components/MessageList.jsx', 'src/components/Composer.jsx', 'src/dsbot-ui/icons.jsx',
     'src/components/MarkdownView.jsx', 'src/markdown.js', 'src/group-chat.js',
-    'src/avatar.js', 'src/dsbot-ui/characters.js', 'src/dsbot-ui/inks.js', 'src/styles.css',
+    'src/avatar.js', 'src/bot-avatars.js', 'src/styles.css',
   ].sort())
   for (const bundle of [sourceBuild, targetBuild]) {
     assert.ok(bundle.modules.every(id => !/\/node_modules\/(?:msw|@mswjs|@deepseek-ai)\//.test(id)))

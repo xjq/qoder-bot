@@ -21,17 +21,25 @@ describe('DS-Bot 视觉适配', () => {
     expect(markup).not.toMatch(/<script|https:|red;bad/);
   });
 
-  it.each(AVATAR_SHAPES)('原始 %s 头像能以所有合法颜色绘制', shape => {
+  it.each(AVATAR_SHAPES)('几何 %s 头像能以所有合法颜色绘制，裁剪与渐变只引用本页传入的 ID', shape => {
+    // The two silhouettes built only from a body and a part behind it have nothing to crop.
+    const cropped = !['wave', 'pebbles'].includes(shape);
     for (const color of AVATAR_COLORS) {
       const markup = avatarMarkup({ shape, color }, 'test');
       expect(markup).toContain('<path');
-      expect(markup).toContain('id="test"');
       expect(markup).not.toContain('undefined');
+      expect(markup).not.toContain('%ID%');
       expect(markup).not.toContain('%MASK%');
+      expect(markup).toContain('<ellipse');
+      expect(markup).toContain('transform="rotate(10 ');
+      expect(markup.includes('<clipPath id="test">')).toBe(cropped);
+      expect(markup.includes('clip-path="url(#test)"')).toBe(cropped);
+      expect(markup.includes('<linearGradient id="testg"')).toBe(color === 'aurora');
+      expect(markup.includes('fill="url(#testg)"')).toBe(color === 'aurora');
     }
   });
 
-  it('默认蓝色头像的原始颜色变量在页面可解析', () => {
+  it('选择器配色映射仍依赖的原始颜色变量在页面可解析', () => {
     const style = document.createElement('style');
     style.textContent = baseCss;
     document.head.appendChild(style);
@@ -51,11 +59,11 @@ describe('DS-Bot 视觉适配', () => {
     style.remove();
   });
 
-  it('同页头像使用不同遮罩ID，默认头像可访问', () => {
+  it('同页头像使用不同裁剪ID，默认头像可访问', () => {
     render(<><BotAvatar /><BotAvatar /></>);
     const avatars = screen.getAllByRole('img', { name: 'Bot头像' });
     expect(avatars).toHaveLength(2);
-    const ids = avatars.map(svg => svg.querySelector('mask').id);
+    const ids = avatars.map(svg => svg.querySelector('clipPath').id);
     expect(ids[0]).not.toBe(ids[1]);
     expect(avatars[0]).toHaveAttribute('data-shape', 'star');
   });
