@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
-import { Mask, Path, SvgXml } from 'react-native-svg';
+import { ClipPath, Ellipse, Mask, Path, SvgXml } from 'react-native-svg';
 import { Composer } from '../components/Composer';
 import { MessageList } from '../components/MessageList';
 import { AvatarPicker } from '../components/AvatarPicker';
@@ -27,14 +27,23 @@ function deferred<T>() {
 }
 
 describe('可信头像的真实原生 SVG 渲染', () => {
-  test.each(shapes)('%s 绘制源图层并切出眼睛', shape => {
+  // Issue #147: the mark is the geometric avatar shared with the Web and desktop clients. The
+  // thorough 20×20 comparison against the shared source lives in bot-avatar.test.tsx.
+  const primary: Record<string, string> = { black: '#32323F', brown: '#B86436', red: '#F92948', orange: '#FF761B', yellow: '#FFC508', green: '#2ADB5C', cyan: '#00BADE', blue: '#2456FF', violet: '#7536F5', magenta: '#FF308F', gray: '#8592A6' };
+  test.each(shapes)('%s 绘制几何造型与品牌双眼', shape => {
     const view = render(<Mark look={{ shape, color: 'blue' }} dark={false} />);
+    const xml = view.UNSAFE_getByType(SvgXml).props.xml as string;
+    expect(xml.startsWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">')).toBe(true);
     expect(view.UNSAFE_getAllByType(Path).some(path => path.props.d.length > 50)).toBe(true);
-    expect(view.UNSAFE_getAllByType(Mask)).toHaveLength(1);
+    // The brand face is four ellipses tilted 10°; no mask cuts the eyes any more.
+    expect(view.UNSAFE_getAllByType(Ellipse).map(eye => eye.props.fill)).toEqual(['white', 'black', 'white', 'black']);
+    expect(view.UNSAFE_getAllByType(Ellipse).every(eye => eye.props.transform.startsWith('rotate(10 '))).toBe(true);
+    expect(xml).not.toContain('<mask');
+    expect(view.UNSAFE_queryAllByType(Mask)).toHaveLength(0);
   });
-  test('二十种头像使用不同的原始轮廓，而非同一个 fallback', () => {
+  test('二十种头像使用不同的几何主体，而非同一个 fallback', () => {
     const view = render(<>{shapes.map(shape => <Mark key={shape} look={{ shape, color: 'blue' }} dark={false} />)}</>);
-    const bodies = view.UNSAFE_getAllByType(Path).filter(path => path.props.fill === 'var(--bt-ink-blue)' || path.props.fill === '#2563EB').map(path => path.props.d);
+    const bodies = view.UNSAFE_getAllByType(SvgXml).map(svg => (svg.props.xml as string).match(/<path d="(M[^"]+)" fill="#2456FF"\/>/)![1]);
     expect(bodies).toHaveLength(20);
     expect(new Set(bodies).size).toBe(20);
   });
@@ -46,30 +55,35 @@ describe('可信头像的真实原生 SVG 渲染', () => {
     view.unmount();
     const mark = render(<Mark look={{ shape: 'star', color }} dark={false} />);
     const xml = mark.UNSAFE_getByType(SvgXml).props.xml;
-    const paints: Record<string, string> = { black: '#000000', brown: '#9A6B44', red: '#FF3E51', orange: '#FF6B1A', yellow: '#FFB020', green: '#10B981', cyan: '#06B6D4', blue: '#2563EB', violet: '#8B5CF6', magenta: '#F43F85', gray: '#8A8F98', aurora: '#A4FFB0' };
-    expect(xml).toContain(paints[color]);
+    if (color === 'aurora') {
+      // The primary slot of the aurora palette is its three-stop gradient.
+      expect(xml).toContain('fill="url(#');
+      expect(xml).toContain('<stop offset="0%" stop-color="#85FB72"/><stop offset="47%" stop-color="#00E1BC"/><stop offset="100%" stop-color="#2188FF"/>');
+    } else expect(xml).toContain(`fill="${primary[color]}"`);
     expect(xml).not.toContain('var(--bt-ink-');
   });
-  test('多个实例的 mask 与渐变 ID 不冲突', () => {
+  test('多个实例的 clipPath 与渐变 ID 不冲突', () => {
     const view = render(<><Mark look={{ shape: 'star', color: 'aurora' }} dark={false} /><Mark look={{ shape: 'star', color: 'aurora' }} dark /></>);
-    const masks = view.UNSAFE_getAllByType(Mask).map(mask => mask.props.id);
-    expect(new Set(masks).size).toBe(2);
+    const clips = view.UNSAFE_getAllByType(ClipPath).map(clip => clip.props.id);
+    expect(new Set(clips).size).toBe(2);
     const xml = view.UNSAFE_getAllByType(SvgXml).map(svg => svg.props.xml);
-    expect(xml[0]).not.toContain(`url(#${masks[1]})`);
-    expect(xml[1]).not.toContain(`url(#${masks[0]})`);
+    expect(xml[0]).not.toContain(`url(#${clips[1]})`);
+    expect(xml[1]).not.toContain(`url(#${clips[0]})`);
     expect(xml.every(value => value.includes('linearGradient'))).toBe(true);
   });
   test.each([
     null, { shape: '__proto__', color: 'constructor' },
-    { shape: 'star\"/><image href=\"https://evil', color: 'url(https://evil)' },
+    { shape: 'star"/><image href="https://evil', color: 'url(https://evil)' },
     { shape: 'star', color: '#123456', image: 'data:image/svg+xml,<svg onload=evil />' },
     { shape: 'star', color: 'blue', image: 'https://evil' },
   ])('非法描述不进入 XML %p', look => {
     const view = render(<Mark look={look} dark={false} />);
     const xml = view.UNSAFE_getByType(SvgXml).props.xml;
     expect(xml).not.toMatch(/<image|href=|onload|https:\/\/evil|#123456|__proto__|constructor/);
-    expect(xml).toContain('#2563EB');
-    expect(view.UNSAFE_getAllByType(Mask)).toHaveLength(1);
+    expect(xml).toContain('#2456FF');
+    // The default star/blue: one clipPath and no mask.
+    expect(view.UNSAFE_queryAllByType(ClipPath)).toHaveLength(1);
+    expect(view.UNSAFE_queryAllByType(Mask)).toHaveLength(0);
   });
   test('色板选择受控回传完整描述', () => {
     function Consumer() {
@@ -83,16 +97,6 @@ describe('可信头像的真实原生 SVG 渲染', () => {
     fireEvent.press(screen.getByRole('button', { name: '颜色 aurora' }));
     expect(screen.getByText('bunny:aurora')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: '颜色 aurora' })).toBeSelected();
-  });
-  test.each([false, true])('助手回复无底通透排在画布上，字体取 v0.2.0 语义色 dark=%s', dark => {
-    render(<ThemeContext.Provider value={themeOf(dark)}><MessageList messages={[{ id: 'm', sessionId: 's', role: 'assistant', text: '主题文字', createdAt: '2026-11-28T00:00:00Z' }]} nextPage={null} onLoadOlder={() => {}} /></ThemeContext.Provider>);
-    expect(screen.getByText('主题文字')).toHaveStyle({ color: dark ? '#EEEEEB' : '#141414', fontSize: 16, lineHeight: 24 });
-    expect(screen.getByTestId('bubble-m')).toHaveStyle({ backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 0, paddingVertical: 4, maxWidth: '100%' });
-  });
-  test.each([false, true])('用户消息为淡鼠尾草绿/暖炭灰气泡 dark=%s', dark => {
-    render(<ThemeContext.Provider value={themeOf(dark)}><MessageList messages={[{ id: 'u', sessionId: 's', role: 'user', text: '用户消息', createdAt: '2026-11-28T00:00:00Z' }]} nextPage={null} onLoadOlder={() => {}} /></ThemeContext.Provider>);
-    expect(screen.getByText('用户消息')).toHaveStyle({ color: dark ? '#EEEEEB' : '#141414' });
-    expect(screen.getByTestId('bubble-u')).toHaveStyle({ backgroundColor: dark ? '#22221F' : '#EFF3F2', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9, maxWidth: '88%', alignSelf: 'flex-end' });
   });
 });
 

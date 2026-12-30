@@ -4,13 +4,18 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
 import type { Bot, Session } from '../business/types';
 import { BotList } from '../components/BotList';
+import { Composer } from '../components/Composer';
+import { MessageList } from '../components/MessageList';
 import { HomeScreen } from '../screens/HomeScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { CreateGroupScreen } from '../screens/CreateGroupScreen';
+import { GroupMembersScreen } from '../screens/GroupMembersScreen';
+import { CreateBotScreen } from '../screens/CreateBotScreen';
 import { ThemeContext, themeOf } from '../ui/tokens';
 
 const star = { shape: 'star', color: 'blue' };
@@ -226,5 +231,91 @@ describe('成员管理保存后', () => {
     // 小星 stays; 阿月 and the archived 退休猫 leave.
     await waitFor(() => expect(collageOf(pill)).toEqual([{ drawn: 1, fallbacks: 0, empty: false }]));
     expect(owner.updateGroupMembers).toHaveBeenCalledWith('agent_group', ['bot-1']);
+  });
+});
+
+describe('新版几何头像全入口（Issue #147）', () => {
+  // Every Bot avatar on a screen goes through Mark/BotMark/GroupMark, so each one is the geometric
+  // avatar of the shared source: character for character, in a 100×100 box, with no mask and no
+  // old ink variable.
+  const GEOMETRIC_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
+  const marksIn = (root: any): string[] => {
+    const out: string[] = [];
+    const walk = (node: any) => {
+      if (node.type === SvgXml) out.push(node.props.xml);
+      for (const child of node.children ?? []) walk(child);
+    };
+    walk(root);
+    return out;
+  };
+  const expectGeometric = (xmls: string[], least: number) => {
+    expect(xmls.length).toBeGreaterThanOrEqual(least);
+    for (const xml of xmls) {
+      expect(xml.startsWith(GEOMETRIC_SVG)).toBe(true);
+      expect(xml).toContain('translate(-513.2875 -533.09)');
+      expect(xml).not.toContain('<mask');
+      expect(xml).not.toContain('var(--bt-ink-');
+      expect(xml).not.toContain('#2563EB');
+    }
+  };
+
+  test('首页列表行、聊天页顶栏胶囊与开始会话页、BotList 的单聊与拼接瓦片', async () => {
+    const home = render(wrap(<HomeScreen owner={fakeOwner(null)} revision="r1" onOpenChat={jest.fn()} onOpenConfig={jest.fn()} />));
+    await screen.findByText('研发群');
+    // 小星, 阿月 and the two drawn tiles of 研发群.
+    expectGeometric(marksIn(home.root), 4);
+    home.unmount();
+
+    const chat = render(wrap(<ChatScreen owner={fakeOwner(null)} bot={chatBot1} revision="r1" blocked={false} onBack={jest.fn()} onArchived={jest.fn()} />));
+    await screen.findByLabelText('开始会话');
+    // The top pill and the start page of the chat Bot.
+    expectGeometric(marksIn(screen.getByLabelText('小星 属性')), 1);
+    expectGeometric(marksIn(chat.root), 2);
+    chat.unmount();
+
+    const list = render(wrap(<BotList bots={[chatBot1, chatBot2, legacyGroup]} selectedId={null} onSelect={jest.fn()} onCreate={jest.fn()} onDelete={jest.fn()} blockedIds={[]} />));
+    expectGeometric(marksIn(screen.getByLabelText('选择 小星')), 1);
+    expectGeometric(marksIn(screen.getByLabelText('选择 研发群')), 2);
+    expectGeometric(marksIn(list.root), 4);
+  });
+
+  test('新建 Bot 页的预览与 20 款造型、新建群聊页的预览与候选成员', () => {
+    const create = render(wrap(<CreateBotScreen onClose={jest.fn()} busy={false} error={null} canCreate={false} onCreate={jest.fn()} />));
+    // The identity preview card and the twenty shapes of the picker.
+    expect(screen.getAllByRole('button', { name: /^头像 / })).toHaveLength(20);
+    expect(screen.getAllByRole('button', { name: /^颜色 / })).toHaveLength(12);
+    expectGeometric(marksIn(create.root), 21);
+    create.unmount();
+
+    const group = render(wrap(<CreateGroupScreen onCreate={jest.fn()} onClose={jest.fn()} busy={false} error={null}
+      candidates={[chatBot1, chatBot2]} hasMore={false} loadingMore={false} onLoadMore={jest.fn()} />));
+    expectGeometric(marksIn(group.root), 2);
+  });
+
+  test('群聊消息的发言人头栏与 Composer 的 @成员浮层', () => {
+    const speaker = { botId: 'bot-1', name: '小星', avatar: star, archived: false };
+    const messages = render(wrap(<MessageList messages={[{ id: 'm1', sessionId: 'sess_g', role: 'assistant', text: '成员回答',
+      speaker, createdAt: null }]} nextPage={null} onLoadOlder={jest.fn()} />));
+    expect(screen.getByTestId('speaker-m1')).toBeTruthy();
+    expectGeometric(marksIn(screen.getByTestId('speaker-m1')), 1);
+    messages.unmount();
+
+    const composer = render(wrap(<Composer draft="" onDraft={jest.fn()} onSend={jest.fn()} onCancel={jest.fn()} ready busy={false} canceling={false}
+      mentionCandidates={[{ botId: 'bot-1', name: '小星', avatar: { shape: 'gem', color: 'aurora' }, archived: false }]} />));
+    fireEvent.changeText(screen.getByLabelText('消息'), '@');
+    const picker = screen.getByTestId('mention-picker');
+    expectGeometric(marksIn(picker), 1);
+    expect(marksIn(picker)[0]).toContain('gradientUnits="userSpaceOnUse"');
+    composer.unmount();
+  });
+
+  test('成员管理页的成员行', async () => {
+    const view = render(wrap(<ChatScreen owner={fakeOwner(null)} bot={legacyGroup} revision="r1" blocked={false} onBack={jest.fn()} onArchived={jest.fn()} />));
+    fireEvent.press(await screen.findByLabelText(PILL));
+    fireEvent.press(await screen.findByLabelText('管理成员'));
+    await screen.findByLabelText('移除成员 退休猫', { includeHiddenElements: true });
+    // The roster is loaded and every member row carries its own avatar.
+    const screenNode = view.UNSAFE_getByType(GroupMembersScreen);
+    expectGeometric(marksIn(screenNode), 3);
   });
 });

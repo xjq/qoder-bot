@@ -1,7 +1,8 @@
 // 设计系统 v0.2.0 语义 Token（固定 QoderWork 暖中性浅/深色板）。
 // 色彩解析与 Web/桌面共享同一算法与 Token 副本（web/src/theme/core.js + docs/design-tokens.json）。
-// Bot 头像形状/颜色仍来自冻结的 visual/characters.js 与 visual/inks.js（20 形状 × 12 颜色白名单），
-// 随 dark 切换 INKS 深浅墨色，不受主题色板影响。
+// Bot 头像的形状/配色白名单与矢量数据统一来自跨端共享的几何头像源（web/src/bot-avatars.js，
+// 经 ui/bot-avatars.js 重导出，见 Issue #147），不随 dark 切换；下面的 INKS 仅为保留的 inkColor
+// 兼容导出服务，冻结的 visual/ 资产不再参与 Bot 头像绘制。
 import { createContext, useContext } from 'react'
 import { INKS } from '../visual/inks.js'
 import {

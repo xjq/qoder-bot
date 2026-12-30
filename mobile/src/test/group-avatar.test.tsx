@@ -3,10 +3,9 @@ import { render } from '@testing-library/react-native';
 import { View } from 'react-native';
 import { Mask, SvgXml } from 'react-native-svg';
 import type { Bot } from '../business/types';
+import { geometricAvatarMarkup } from '../ui/bot-avatars.js';
 import { BotMark, GroupMark, Mark } from '../ui/marks';
 import { palette, ThemeContext, themeOf } from '../ui/tokens';
-import { characterMarkup, MASK_ID, shapeOf } from '../visual/characters.js';
-import { INKS } from '../visual/inks.js';
 import { GROUP_AVATAR_MAX_TILES } from '../../../server/group-avatar.mjs';
 
 const HOSTILE = '<script>globalThis.__x=1</script>';
@@ -30,14 +29,15 @@ function svgIds(view: MarkView) {
   const referenced = svgs.flatMap(xml => [...xml.matchAll(/url\(#([^)]+)\)/g)].map(match => match[1]));
   return { svgs, defined, referenced };
 }
-// Every mark instance scopes its own ids; they are replaced so two renders of the same character compare equal.
-const normalized = (xml: string) => xml.replace(/(?:gp|pm)[a-zA-Z0-9_-]*(?:_t\d+)?/g, 'ID');
-// The SVG a tile must hold for a whitelisted character, inks resolved for the scheme.
-function reference(shape: string, color: string, dark: boolean) {
-  const inner = characterMarkup(shape, color).replaceAll(MASK_ID, 'ID')
-    .replace(/var\(--bt-ink-(\w+)\)/g, (_match: string, name: string) => (INKS as Record<string, string[]>)[name][dark ? 1 : 0]);
-  const box = shapeOf(shape).size;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${box} ${box}">${inner}</svg>`;
+// Every mark instance scopes its own ids; they are replaced so two renders of the same avatar compare equal.
+// The aurora gradient keeps its `g` suffix (`IDg`) so it stays distinct from the clipPath.
+const normalized = (xml: string) => xml
+  .replace(/(?:gp|pm)[a-zA-Z0-9_-]*g(?=["')])/g, 'IDg')
+  .replace(/(?:gp|pm)[a-zA-Z0-9_-]*/g, 'ID');
+// The SVG a tile must hold for a whitelisted avatar: the geometric avatar of the shared source
+// (Issue #147). It is the same in light and dark schemes; the palettes already hold on both.
+function reference(shape: string, color: string) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${geometricAvatarMarkup(shape, color, 'ID')}</svg>`;
 }
 
 describe('GroupMark：复用共享核心的群聊拼接头像', () => {
@@ -48,7 +48,7 @@ describe('GroupMark：复用共享核心的群聊拼接头像', () => {
     expect(view.getByLabelText('新群聊头像')).toBeTruthy();
     expect(view.getByTestId('group-avatar-empty')).toBeTruthy();
     expect(view.UNSAFE_queryAllByType(SvgXml)).toHaveLength(0);
-    // A character always cuts its eyes through a mask; the placeholder icon has none.
+    // A geometric avatar never carries a mask; the placeholder icon has none either.
     expect(view.UNSAFE_queryAllByType(Mask)).toHaveLength(0);
     const { width, height, borderRadius } = empty.props.style;
     expect([width, height, borderRadius]).toEqual([64, 64, Math.round(64 * 0.22)]);
@@ -56,7 +56,7 @@ describe('GroupMark：复用共享核心的群聊拼接头像', () => {
 
   test.each([
     [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9],
-  ])('%i 个成员按共享核心布局落位，同屏两个拼接的 mask 与渐变 ID 全局唯一', (count) => {
+  ])('%i 个成员按共享核心布局落位，同屏两个拼接的 clipPath 与渐变 ID 全局唯一', (count) => {
     const shapes = ['whale', 'star', 'moon', 'bunny', 'kitty', 'gem', 'hex', 'ring', 'peanut'];
     // Odd positions are aurora members, so every collage of two or more carries a gradient.
     const members = shapes.map((shape, index) => member(`agent_${index}`, shape, index % 2 ? 'aurora' : 'blue'));
@@ -136,10 +136,10 @@ describe('BotMark 分派', () => {
     expect(tilesOf(collage)).toEqual({ drawn: 1, fallbacks: 0, empty: false });
     const { svgs } = svgIds(view);
     // The group draws its member's star, never the gem of the cloud description.
-    expect(normalized(svgs[0])).toBe(reference('star', 'blue', false));
+    expect(normalized(svgs[0])).toBe(reference('star', 'blue'));
     // The chat Bot stays a single mark: no collage anywhere else, and its own character.
     expect(collages(view)).toHaveLength(1);
-    expect(normalized(svgs[1])).toBe(reference('bunny', 'orange', false));
+    expect(normalized(svgs[1])).toBe(reference('bunny', 'orange'));
     // A group with no member yet shows the placeholder instead of borrowing a default character.
     const bare = render(<BotMark bot={{ avatar: look('gem', 'violet'), kind: 'group' }} dark={false} />);
     expect(tilesOf(collages(bare)[0])).toEqual({ drawn: 0, fallbacks: 0, empty: true });
@@ -149,7 +149,7 @@ describe('BotMark 分派', () => {
       members: [member('agent_a')] }} members={[member('agent_x', 'kitty', 'gray'), member('agent_y', 'whale', 'cyan')]} dark={false} />);
     expect(tilesOf(collages(authoritative)[0])).toEqual({ drawn: 2, fallbacks: 0, empty: false });
     const xml = authoritative.UNSAFE_getAllByType(SvgXml).map((node: any) => normalized(node.props.xml));
-    expect(xml).toEqual([reference('kitty', 'gray', false), reference('whale', 'cyan', false)]);
+    expect(xml).toEqual([reference('kitty', 'gray'), reference('whale', 'cyan')]);
   });
 
   test('无标签时不参与无障碍树；有标签时为 image', () => {
@@ -163,7 +163,7 @@ describe('BotMark 分派', () => {
     expect(collages(named)[0].props.accessibilityRole).toBe('image');
   });
 
-  test('浅色与深色主题下墨色与容器语义色切换', () => {
+  test('浅色与深色主题下容器语义色切换，几何头像本身不随主题变化', () => {
     const members = [member('agent_a', 'star'), member('agent_b', 'bunny', 'orange')];
     const light = render(<GroupMark members={members} dark={false} />);
     const dark = render(<GroupMark members={members} dark />);
@@ -173,12 +173,19 @@ describe('BotMark 分派', () => {
     };
     expect(container(light)).toEqual({ backgroundColor: palette(false).hover, borderColor: palette(false).lineStrong });
     expect(container(dark)).toEqual({ backgroundColor: palette(true).hover, borderColor: palette(true).lineStrong });
-    // The character ink follows the scheme, as the single mark does.
-    expect(svgIds(light).svgs.map(normalized)).toEqual([reference('star', 'blue', false), reference('bunny', 'orange', false)]);
-    expect(svgIds(dark).svgs.map(normalized)).toEqual([reference('star', 'blue', true), reference('bunny', 'orange', true)]);
+    // The geometric palette already reads on light and dark surfaces, so every tile draws the
+    // same picture in both schemes.
+    const expected = [reference('star', 'blue'), reference('bunny', 'orange')];
+    expect(svgIds(light).svgs.map(normalized)).toEqual(expected);
+    expect(svgIds(dark).svgs.map(normalized)).toEqual(expected);
     const single = (darkScheme: boolean) => render(<Mark look={look('star', 'blue')} dark={darkScheme} />);
-    expect(normalized(single(false).UNSAFE_getAllByType(SvgXml)[0].props.xml)).toBe(reference('star', 'blue', false));
-    expect(normalized(single(true).UNSAFE_getAllByType(SvgXml)[0].props.xml)).toBe(reference('star', 'blue', true));
+    expect(normalized(single(false).UNSAFE_getAllByType(SvgXml)[0].props.xml)).toBe(reference('star', 'blue'));
+    expect(normalized(single(true).UNSAFE_getAllByType(SvgXml)[0].props.xml)).toBe(reference('star', 'blue'));
+  });
+
+  test('Mark 的 dark 已是可选项：省略时与显式传参渲染一致', () => {
+    const xml = () => render(<Mark look={look('gem', 'aurora')} />).UNSAFE_getAllByType(SvgXml)[0].props.xml;
+    expect(normalized(xml())).toBe(reference('gem', 'aurora'));
   });
 
   test('ThemeProvider 实时主题与请求的明暗一致时复用其色板', () => {
