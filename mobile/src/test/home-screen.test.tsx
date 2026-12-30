@@ -1,11 +1,12 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { KeyboardAvoidingView, Platform } from 'react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { KeyboardAvoidingView, Platform, Pressable, SectionList, StyleSheet } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { BusinessOwner } from '../business/owner';
+import type { Bot } from '../business/types';
 import { buildSystemPrompt } from '../business/prompt';
 import { HomeScreen } from '../screens/HomeScreen';
-import { ThemeContext, themeOf } from '../ui/tokens';
+import { layout, ThemeContext, themeOf } from '../ui/tokens';
 
 const avatar = { shape: 'star', color: 'blue' };
 const bot = { id: 'bot-1', name: '小星', avatar, group: null, kind: 'chat' as const };
@@ -64,7 +65,7 @@ describe('HomeScreen bot management', () => {
     });
     renderHome(owner);
     await screen.findByText('小星');
-    fireEvent.press(screen.getByLabelText('管理 小星'));
+    fireEvent(screen.getByLabelText('选择 小星'), 'longPress');
     fireEvent.press(screen.getByLabelText('重命名'));
     fireEvent.changeText(screen.getByLabelText('重命名 小星'), '新名字');
     fireEvent.press(screen.getByLabelText('保存'));
@@ -75,16 +76,18 @@ describe('HomeScreen bot management', () => {
   test('unknown rename keeps the bot blocked until it is checked', async () => {
     const owner = fakeOwner();
     owner.renameBot.mockRejectedValueOnce(Object.assign(new Error('unknown'), { code: 'UPDATE_OUTCOME_UNKNOWN' }));
-    renderHome(owner);
+    const onOpenChat = jest.fn();
+    renderHome(owner, onOpenChat);
     await screen.findByText('小星');
-    fireEvent.press(screen.getByLabelText('管理 小星'));
+    fireEvent(screen.getByLabelText('选择 小星'), 'longPress');
     fireEvent.press(screen.getByLabelText('重命名'));
     fireEvent.changeText(screen.getByLabelText('重命名 小星'), '待确认');
     fireEvent.press(screen.getByLabelText('保存'));
-    await screen.findByText('结果待确认，点击管理并核对');
+    await screen.findByText('结果待确认，点按或长按核对');
     fireEvent.press(screen.getByLabelText('取消'));
     fireEvent.press(screen.getByLabelText('核对 小星（只读）'));
     expect(screen.getByText(/该 Bot 有结果待确认/)).toBeTruthy();
+    expect(onOpenChat).not.toHaveBeenCalled();
   });
 
   test('archives only after explicit confirmation', async () => {
@@ -92,7 +95,7 @@ describe('HomeScreen bot management', () => {
     owner.archiveBot.mockResolvedValueOnce({ data: { botId: 'bot-1', archived: true }, revision: 'r1' });
     renderHome(owner);
     await screen.findByText('小星');
-    fireEvent.press(screen.getByLabelText('管理 小星'));
+    fireEvent(screen.getByLabelText('选择 小星'), 'longPress');
     fireEvent.press(screen.getByLabelText('归档'));
     expect(screen.getByText('归档 小星')).toBeTruthy();
     fireEvent.press(screen.getByLabelText('确认归档'));
@@ -149,11 +152,11 @@ describe('HomeScreen bot preview subtitle (U174)', () => {
     owner.renameBot.mockRejectedValueOnce(Object.assign(new Error('unknown'), { code: 'UPDATE_OUTCOME_UNKNOWN' }));
     renderHome(owner);
     await screen.findByText('最近消息预览');
-    fireEvent.press(screen.getByLabelText('管理 小星'));
+    fireEvent(screen.getByLabelText('选择 小星'), 'longPress');
     fireEvent.press(screen.getByLabelText('重命名'));
     fireEvent.changeText(screen.getByLabelText('重命名 小星'), '待确认');
     fireEvent.press(screen.getByLabelText('保存'));
-    await screen.findByText('结果待确认，点击管理并核对');
+    await screen.findByText('结果待确认，点按或长按核对');
     expect(screen.queryByText('最近消息预览')).toBeNull();
   });
 
@@ -178,7 +181,7 @@ describe('HomeScreen bot preview subtitle (U174)', () => {
       .mockResolvedValueOnce({ data: { items: [bot2], nextPage: null, cache, previews: { 'bot-2': '第二页预览' } }, revision: 'r1' });
     renderHome(owner);
     await screen.findByText('第一页预览');
-    fireEvent.press(screen.getByLabelText('管理 小星'));
+    fireEvent(screen.getByLabelText('选择 小星'), 'longPress');
     fireEvent.press(screen.getByLabelText('移动分组'));
     fireEvent.press(screen.getByLabelText('加载更多分组'));
     await waitFor(() => expect(owner.listBots).toHaveBeenCalledWith('p2'));
@@ -200,21 +203,21 @@ describe('HomeScreen 群聊 Bot 行副标题 (U175/#40)', () => {
     return owner;
   };
 
-  test('群聊行有预览时按同一规则渲染单行副标题，并与群聊徽记、管理按钮共存', async () => {
+  test('群聊行有预览时按同一规则渲染单行副标题，并与群聊徽记共存', async () => {
     const longPreview = '群聊最近一条消息的首句'.repeat(10);
     renderHome(groupOwner({ agent_group: longPreview }));
     const subtitle = await screen.findByText(longPreview);
     expect(subtitle.props.numberOfLines).toBe(1);
     expect(screen.getByText('群聊 · 1 成员')).toBeTruthy();
-    expect(screen.getByLabelText('管理 研发群')).toBeTruthy();
+    expect(screen.queryByLabelText('管理 研发群')).toBeNull();
   });
 
-  test('群聊行无预览键时回退「云端对话」，徽记与管理按钮不受影响', async () => {
+  test('群聊行无预览键时回退「云端对话」，徽记不受影响', async () => {
     renderHome(groupOwner({}));
     await screen.findByText('研发群');
     expect(screen.getByText('云端对话')).toBeTruthy();
     expect(screen.getByText('群聊 · 1 成员')).toBeTruthy();
-    expect(screen.getByLabelText('管理 研发群')).toBeTruthy();
+    expect(screen.queryByLabelText('管理 研发群')).toBeNull();
   });
 });
 
@@ -378,10 +381,186 @@ describe('HomeScreen 分组折叠与展开 (Issue #78)', () => {
     await screen.findByText('周报助手');
     fireEvent.press(screen.getByLabelText('选择 周报助手'));
     expect(onOpenChat).toHaveBeenCalledWith(groupedItems[0]);
-    fireEvent.press(screen.getByLabelText('管理 周报助手'));
+    fireEvent(screen.getByLabelText('选择 周报助手'), 'longPress');
     expect(screen.getByLabelText('重命名')).toBeTruthy();
     expect(screen.getByLabelText('移动分组')).toBeTruthy();
     expect(screen.getByLabelText('归档')).toBeTruthy();
+  });
+});
+
+describe('HomeScreen 列表项移除三点菜单按钮 (Issue #141)', () => {
+  // Issue #141: the row itself is the only way into management (tap opens the chat, long-press opens the
+  // sheet), so every path that used to start from the removed "管理 <名>" button starts from the row.
+  type StyledNode = { type: unknown; props: { style?: never } };
+  const flattened = (node: StyledNode) => StyleSheet.flatten(node.props.style);
+
+  test('每行只有行级一个点击区：无三点图标、无「管理」按钮、无右侧占位，左右内边距对称', async () => {
+    const owner = fakeOwner();
+    renderHome(owner);
+    const row = await screen.findByLabelText('选择 小星');
+    expect(screen.queryByLabelText('管理 小星')).toBeNull();
+    expect(screen.queryAllByLabelText(/^管理 /)).toHaveLength(0);
+    // Nothing inside the row is a separate control, and no child keeps the removed 48dp button slot.
+    expect(within(row).queryAllByRole('button').filter(node => node !== row)).toHaveLength(0);
+    expect(row.findAll((node: StyledNode) => flattened(node)?.width === layout.touchTarget)).toHaveLength(0);
+    const style = flattened(row);
+    expect(style.paddingLeft).toBeUndefined();
+    expect(style.paddingRight).toBeUndefined();
+    expect(style.paddingHorizontal).toBe(layout.rowHorizontalPadding);
+    expect(style.marginHorizontal).toBe(8);
+    expect(style.gap).toBe(layout.avatarTextGap);
+    expect(style.minHeight).toBe(layout.rowMinHeight);
+    // The text column fills the width the button used to occupy.
+    // Host views only (the test tree lists each View twice: component and host element).
+    const columns = row.findAll((node: StyledNode) => typeof node.type === 'string'
+      && flattened(node)?.flex === 1 && flattened(node)?.gap === layout.rowTextGap);
+    expect(columns).toHaveLength(1);
+    expect(within(columns[0]).getByText('小星')).toBeTruthy();
+  });
+
+  test('行级按压态使用 hover 背景色反馈，静息态为列表底色', async () => {
+    renderHome(fakeOwner());
+    const row = await screen.findByLabelText('选择 小星');
+    expect(flattened(row).backgroundColor).toBe(themeOf(false).p.sidebar);
+    // The list hands back the row element itself: a single Pressable, styled by its pressed state.
+    const element = screen.UNSAFE_getByType(SectionList).props.renderItem({ item: bot });
+    expect(element.type).toBe(Pressable);
+    expect(StyleSheet.flatten(element.props.style({ pressed: true })).backgroundColor).toBe(themeOf(false).p.hover);
+    expect(StyleSheet.flatten(element.props.style({ pressed: false })).backgroundColor).toBe(themeOf(false).p.sidebar);
+  });
+
+  test('点按正常行进入对话，长按打开管理面板', async () => {
+    const owner = fakeOwner();
+    const onOpenChat = jest.fn();
+    renderHome(owner, onOpenChat);
+    const row = await screen.findByLabelText('选择 小星');
+    fireEvent.press(row);
+    expect(onOpenChat).toHaveBeenCalledTimes(1);
+    expect(onOpenChat).toHaveBeenCalledWith(bot);
+    expect(screen.queryByTestId('bot-action-sheet')).toBeNull();
+    fireEvent(row, 'longPress');
+    expect(await screen.findByLabelText('重命名')).toBeTruthy();
+    expect(screen.getByLabelText('移动分组')).toBeTruthy();
+    expect(screen.getByLabelText('归档')).toBeTruthy();
+    // 单聊行没有群成员入口。
+    expect(screen.queryByLabelText('群成员')).toBeNull();
+    expect(onOpenChat).toHaveBeenCalledTimes(1);
+  });
+
+  test('长按群聊行可到达群成员与归档二次确认，全程不进入对话', async () => {
+    const owner = fakeOwner();
+    const groupBot: Bot = {
+      id: 'agent_group', name: '研发群', avatar, group: null, kind: 'group',
+      members: [{ botId: 'bot-1', name: '小星', avatar, state: 'active' }],
+    };
+    owner.listBots.mockResolvedValue({ data: { items: [groupBot], nextPage: null, cache, previews: {} }, revision: 'r1' });
+    const onOpenChat = jest.fn();
+    renderHome(owner, onOpenChat);
+    const row = await screen.findByLabelText('选择 研发群');
+    fireEvent(row, 'longPress');
+    fireEvent.press(screen.getByLabelText('群成员'));
+    await screen.findByLabelText('关闭成员管理');
+    expect(onOpenChat).not.toHaveBeenCalled();
+    // 归档守卫不变：确认前不发请求。
+    expect(owner.archiveBot).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByLabelText('关闭成员管理'));
+    fireEvent(screen.getByLabelText('选择 研发群'), 'longPress');
+    fireEvent.press(screen.getByLabelText('归档'));
+    expect(await screen.findByText('归档 研发群')).toBeTruthy();
+    expect(owner.archiveBot).not.toHaveBeenCalled();
+    expect(onOpenChat).not.toHaveBeenCalled();
+  });
+
+  test('读屏 longpress 自定义操作与提示文案指向长按管理', async () => {
+    renderHome(fakeOwner());
+    const row = await screen.findByLabelText('选择 小星');
+    expect(row.props.accessibilityRole).toBe('button');
+    expect(row.props.accessibilityHint).toBe('长按管理此 Bot');
+    expect(row.props.accessibilityActions).toEqual([{ name: 'longpress', label: '管理' }]);
+    fireEvent(row, 'accessibilityAction', { nativeEvent: { actionName: 'longpress' } });
+    expect(await screen.findByLabelText('重命名')).toBeTruthy();
+  });
+
+  test('长按面板仍可创建新分组并移动', async () => {
+    const owner = fakeOwner();
+    renderHome(owner);
+    const row = await screen.findByLabelText('选择 小星');
+    fireEvent(row, 'longPress');
+    fireEvent.press(screen.getByLabelText('移动分组'));
+    fireEvent.press(screen.getByLabelText('创建新分组'));
+    fireEvent.changeText(screen.getByPlaceholderText('例如：工作'), '工作');
+    fireEvent.press(screen.getByLabelText('创建并移动'));
+    await waitFor(() => expect(owner.moveBot).toHaveBeenCalledWith('bot-1', expect.objectContaining({ name: '工作' })));
+  });
+
+  test('结果待确认态：点按、长按与读屏操作均打开只读核对面板而非进入对话，核对走只读接口', async () => {
+    const owner = fakeOwner();
+    owner.renameBot.mockRejectedValueOnce(Object.assign(new Error('unknown'), { code: 'UPDATE_OUTCOME_UNKNOWN' }));
+    owner.checkBotName.mockResolvedValueOnce({
+      data: { confirmed: true, archived: false, bot: { ...bot, name: '待确认' } }, revision: 'r1',
+    });
+    const onOpenChat = jest.fn();
+    renderHome(owner, onOpenChat);
+    await screen.findByText('小星');
+    fireEvent(screen.getByLabelText('选择 小星'), 'longPress');
+    fireEvent.press(screen.getByLabelText('重命名'));
+    fireEvent.changeText(screen.getByLabelText('重命名 小星'), '待确认');
+    fireEvent.press(screen.getByLabelText('保存'));
+    await screen.findByText('结果待确认，点按或长按核对');
+    // 关闭仍停留在错误态的重命名弹窗。
+    fireEvent.press(screen.getByLabelText('取消'));
+    const blockedRow = screen.getByLabelText('核对 小星（只读）');
+    expect(screen.queryByText(/点击管理并核对/)).toBeNull();
+    expect(screen.queryByText('云端对话')).toBeNull();
+    expect(blockedRow.props.accessibilityHint).toBe('点按或长按核对云端状态');
+    expect(blockedRow.props.accessibilityActions).toEqual([{ name: 'longpress', label: '核对云端状态' }]);
+    const open = async () => {
+      const sheet = await screen.findByTestId('bot-action-sheet');
+      expect(within(sheet).getByText('该 Bot 有结果待确认，请先核对云端状态')).toBeTruthy();
+      expect(screen.queryByLabelText('重命名')).toBeNull();
+      expect(screen.queryByLabelText('移动分组')).toBeNull();
+      expect(screen.queryByLabelText('归档')).toBeNull();
+      return sheet;
+    };
+    const close = () => {
+      fireEvent.press(screen.getByLabelText('取消'));
+      return waitFor(() => expect(screen.queryByTestId('bot-action-sheet')).toBeNull());
+    };
+    fireEvent.press(blockedRow);
+    await open();
+    await close();
+    fireEvent(blockedRow, 'longPress');
+    await open();
+    await close();
+    fireEvent(blockedRow, 'accessibilityAction', { nativeEvent: { actionName: 'longpress' } });
+    const sheet = await open();
+    fireEvent.press(within(sheet).getByLabelText('核对云端状态'));
+    await waitFor(() => expect(owner.checkBotName).toHaveBeenCalledWith('bot-1', '待确认'));
+    await screen.findByText('待确认');
+    await waitFor(() => expect(screen.queryByLabelText('核对 小星（只读）')).toBeNull());
+    expect(owner.renameBot).toHaveBeenCalledTimes(1);
+    expect(onOpenChat).not.toHaveBeenCalled();
+  });
+
+  test('归档结果未知后：列表行点按打开只读核对面板，不出现旧「管理」指引', async () => {
+    const owner = fakeOwner();
+    owner.archiveBot.mockRejectedValueOnce(Object.assign(new Error('unknown'), { code: 'DELETE_OUTCOME_UNKNOWN' }));
+    const onOpenChat = jest.fn();
+    renderHome(owner, onOpenChat);
+    const row = await screen.findByLabelText('选择 小星');
+    fireEvent(row, 'longPress');
+    fireEvent.press(screen.getByLabelText('归档'));
+    fireEvent.press(await screen.findByLabelText('确认归档'));
+    await waitFor(() => expect(owner.archiveBot).toHaveBeenCalledWith('bot-1'));
+    fireEvent.press(screen.getByLabelText('取消'));
+    await waitFor(() => expect(screen.queryByLabelText('归档 小星')).toBeNull());
+    const blockedRow = await screen.findByLabelText('核对 小星（只读）');
+    expect(screen.getByText('结果待确认，点按或长按核对')).toBeTruthy();
+    fireEvent.press(blockedRow);
+    const sheet = await screen.findByTestId('bot-action-sheet');
+    expect(within(sheet).getByText('该 Bot 有结果待确认，请先核对云端状态')).toBeTruthy();
+    expect(owner.getBot).not.toHaveBeenCalled();
+    expect(onOpenChat).not.toHaveBeenCalled();
   });
 });
 

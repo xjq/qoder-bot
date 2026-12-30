@@ -82,7 +82,7 @@
 
 ### Bot 分组
 
-功能边界见[Bot 分组](./features/2026-11-29-bot-groups.md)，格式见[接口契约](./api-contract.md)。[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 按已加载 Bot 归属汇总分组、维护展开状态、右键菜单与内部拖动；加号只创建 Bot。Bot 行不再显示三点按钮：右键点击某一行会在鼠标位置弹出该 Bot 的操作菜单（Portal 到 `body` 的视口浮层，[context-menu-position.js](../web/src/context-menu-position.js) 负责视口防溢出定位），右键不切换当前 Bot，左键点击、拖拽与折叠态行为不变；折叠窄轨与行内重命名输入框内不响应。移动端沿用原有「…」按钮与长按入口。[MoveBotDialog.jsx](../web/src/components/MoveBotDialog.jsx) 提供已有组、未分组和创建并移入，分页未完成时可继续加载，不持久化空组。
+功能边界见[Bot 分组](./features/2026-11-29-bot-groups.md)，格式见[接口契约](./api-contract.md)。[BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 按已加载 Bot 归属汇总分组、维护展开状态、右键菜单与内部拖动；加号只创建 Bot。Bot 行不再显示三点按钮：右键点击某一行会在鼠标位置弹出该 Bot 的操作菜单（Portal 到 `body` 的视口浮层，[context-menu-position.js](../web/src/context-menu-position.js) 负责视口防溢出定位），右键不切换当前 Bot，左键点击、拖拽与折叠态行为不变；折叠窄轨与行内重命名输入框内不响应。移动端（Android/iOS）的列表项入口见[移动端文档](./mobile.md)。[MoveBotDialog.jsx](../web/src/components/MoveBotDialog.jsx) 提供已有组、未分组和创建并移入，分页未完成时可继续加载，不持久化空组。
 
 [useBotGroups.js](../web/src/useBotGroups.js) 持有归属写入与只读核对的 controller、revision 和目标级在途状态。App 的 `updateBot` 失效旧列表请求，更新已确认条目与当前 Bot 展示对象，但不调用 `select`，保持 Session、草稿和 SSE。未知写入及代理 5xx 不自动重发，只读核对入口可在关闭弹窗后重开；仅采纳后端按原始字段和观察版本判定的 confirmed，不以展示 null 证明移除。异步弹窗开关校验 owner/generation，旧结果不抢占后开的其它 Bot 窗口；配置变化取消旧更新与核对。归档菜单项继续遵守当前 Bot 运行和未知结果守卫。
 
