@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+<defs><clipPath id="qb-moon-cyan"><path d="M50 8C19 9 1 34 9 61C18 99 72 105 91 66Q95 58 86 59C60 62 48 38 56 16Q59 7 50 8Z"/></clipPath></defs>
+
+<path d="M50 8C19 9 1 34 9 61C18 99 72 105 91 66Q95 58 86 59C60 62 48 38 56 16Q59 7 50 8Z" fill="#00BADE"/>
+<g clip-path="url(#qb-moon-cyan)"><path fill="#0086CD" d="M3 33Q15 91 65 76Q84 71 98 54L82 97H8Z"/></g>
+<path fill="#2456FF" d="M76 9C79 22 81 24 93 27C81 30 79 32 76 45C73 32 71 30 59 27C71 24 73 22 76 9Z"/>
+<g transform="translate(38.5 55.5) scale(0.11) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</svg>

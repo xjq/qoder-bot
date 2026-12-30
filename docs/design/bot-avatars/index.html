@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>QoderBot · 几何头像</title>
+<style>
+  *{box-sizing:border-box}
+  :root{
+    color-scheme:light;
+    --bg:#fff;--ink:#151516;--muted:#656564;--line:#e8e8e6;--surface:#f6f6f4;
+    --active:#fff;--selected:#f5f5f2;--edge:#18181a;--hover:#f8f8f7;
+  }
+  :root.dark{
+    color-scheme:dark;
+    --bg:#171716;--ink:#f6f6f3;--muted:#bcbbb8;--line:#383836;--surface:#242422;
+    --active:#3a3a37;--selected:#2a2a27;--edge:#fafaf8;--hover:#20201e;
+  }
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+  button{font:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;background:none;border:0;padding:0;touch-action:manipulation}
+  button:focus-visible{outline:3px solid #3681fb;outline-offset:3px}
+  svg{display:block;flex:none}
+  .wrap{width:min(1184px,93%);margin:0 auto}
+  header,.row,.tools,.title,.brand,.switcher,.right,.actions,.samples{display:flex;align-items:center}
+  header,.row{justify-content:space-between}
+  header{height:84px;border-bottom:1px solid var(--line)}
+  .brand{font:bold 25px/1 Arial,sans-serif;letter-spacing:-1.35px;gap:9px}
+  .brand svg{width:40px;height:30px}
+  h1{font-size:17px;letter-spacing:.03em;line-height:1.2;font-weight:500;margin:0 0 0 21px;padding:1px 0 1px 21px;border-left:1px solid var(--line)}
+  .theme{padding:8px 13px;border-radius:20px;font-size:13px;font-weight:500;background:var(--surface)}
+  .theme:hover{box-shadow:inset 0 0 0 1px var(--line)}
+  .theme svg{width:17px;height:17px}
+  .dark .moon,html:not(.dark) .sun{display:none}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 32%;gap:4.5%;padding:36px 0 30px}
+  .toolbar{height:40px;margin-bottom:14px}
+  .title{gap:10px}
+  h2,h3{font-size:19px;letter-spacing:.015em;margin:0;line-height:1.25}
+  .title small{font:13px/1.5 ui-monospace,monospace;color:var(--muted)}
+  .switcher{background:var(--surface);padding:4px;border-radius:11px;font-size:13px}
+  .switcher button{font-weight:500;padding:6px 13px;border-radius:8px;color:var(--muted)}
+  .switcher button[aria-pressed=true]{background:var(--active);color:var(--ink);box-shadow:0 1px 3px #00000013}
+  .grid{display:grid;grid-template-columns:repeat(5,1fr);column-gap:10px;row-gap:6px}
+  .tile{flex-direction:column;gap:6px;font-size:13px;position:relative;isolation:isolate;padding:12px 2px 10px;border-radius:18px;color:var(--muted);min-width:0}
+  .tile svg{width:clamp(68px,7.1vw,97px);height:auto}
+  .tile:hover,.nav button:hover{background:var(--hover)}
+  .tile[aria-pressed=true]{background:var(--selected);box-shadow:inset 0 0 0 1.6px var(--edge);color:var(--ink);font-weight:600}
+  .panel{background:var(--surface);border-radius:24px;padding:25px 29px 27px;align-self:start}
+  h3{font-size:23px}
+  .nav{display:flex;gap:8px}
+  .nav button{width:32px;height:32px;border:1px solid var(--line);border-radius:50%;background:var(--bg)}
+  .nav button:hover{border-color:var(--muted)}
+  .nav svg{width:16px;height:16px}
+  .stage{display:grid;place-items:center;padding:16px 0}
+  .stage svg{width:min(100%,clamp(184px,16.5vw,235px));height:auto}
+  .stage.safe svg{border-radius:50%;background:var(--bg);outline:1px dashed var(--line)}
+  .tools{justify-content:space-between;gap:10px;color:var(--muted);font-size:12px;height:40px}
+  .samples{gap:8px}
+  .samples svg{width:32px;height:32px}
+  .samples svg+svg{width:24px;height:24px}
+  .samples svg:last-of-type{width:16px;height:16px}
+  .safeSwitch{display:flex;align-items:center;gap:7px;cursor:pointer;user-select:none}
+  input[type=checkbox]{appearance:none;cursor:pointer;margin:0;position:relative;width:30px;height:18px;display:block;background:#a7a7a6;border-radius:10px}
+  input[type=checkbox]:after{content:"";position:absolute;inset:3px auto auto 3px;width:12px;height:12px;border-radius:50%;background:white}
+  input[type=checkbox]:checked{background:#149545}
+  input[type=checkbox]:checked:after{left:15px}
+  .palette{margin:14px 0 22px;padding-top:18px;border-top:1px solid var(--line)}
+  #colorName{font-weight:600}
+  #hex{color:var(--muted);font:13px/1.4 ui-monospace,monospace}
+  #swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:10px 3px;justify-items:center;margin:15px -7px 0}
+  .swatch{width:36px;height:36px;border-radius:50%}
+  .swatch span{width:26px;height:26px;border-radius:50%;background:var(--swatch)}
+  .swatch:hover{box-shadow:inset 0 0 0 1px var(--muted)}
+  .swatch[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--edge)}
+  .actions{gap:10px}
+  .actions button{height:46px;border-radius:12px;font-size:14px;flex:1;font-weight:600;border:1px solid var(--line);background:var(--bg)}
+  .actions svg{width:17px;height:17px}
+  .actions button:first-child{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+  .actions button:hover{opacity:.82}
+  .note{text-align:center;font-size:12px;margin:12px 0 0;color:var(--muted)}
+  @media(min-width:901px) and (max-height:825px){
+    header{height:68px} main{padding:24px 0} .stage svg{width:clamp(150px,24vh,198px)}
+    .panel{padding-block:20px}.tile svg{width:clamp(65px,min(7.1vw,11.5vh),94px)}
+    .palette{margin:10px 0 17px;padding-top:15px} .tile{padding:10px 2px 9px}
+    .stage{padding:12px 0}.grid{row-gap:4px} #swatches{gap:6px 2px}
+  }
+  @media(max-width:1080px){
+    main{gap:3%;grid-template-columns:minmax(0,1fr) 310px}.panel{padding-inline:21px}
+    .grid{column-gap:5px}.stage svg{width:180px}
+  }
+  @media(max-width:900px){
+    .wrap{width:min(94%,720px)}main{display:flex;flex-direction:column;gap:22px;padding-top:20px}
+    header{height:66px}.panel{display:grid;grid-template-columns:1fr 1fr;column-gap:24px;width:100%;padding:22px}
+    .pick{grid-column:1;grid-row:1}.palette{grid-column:2;grid-row:1/3;border:0;padding:0;margin:8px 0;align-self:center}
+    .stage{grid-column:1;grid-row:2}.stage svg{width:148px}.tools{grid-column:1;grid-row:3/5;height:auto}
+    .actions{grid-column:2;grid-row:3}.note{grid-column:2;grid-row:4}
+    .tile{padding:6px 0;gap:3px;border-radius:12px}.grid{gap:5px}.tile svg{width:clamp(44px,11vw,79px)}
+    .toolbar{margin-bottom:10px}
+  }
+  @media(max-width:590px){
+    .wrap{width:93%}header{height:60px}.brand{font-size:21px;gap:5px}.brand svg{width:32px}
+    h1{padding-left:10px;margin-left:10px;font-size:14px}.theme{padding:8px}.theme span{display:none}
+    main{padding:12px 0 22px;gap:14px}.title{gap:5px}h2{font-size:16px}.title small{font-size:11px}
+    .switcher button{font-size:12px;padding:5px 8px}.toolbar{margin-bottom:6px}
+    .tile svg{width:12vw}.tile{font-size:11px;gap:1px}.grid{gap:3px}
+    .panel{padding:16px;grid-template-columns:34% minmax(0,1fr);gap:10px 12px;border-radius:17px}
+    .pick{grid-column:1/-1;grid-row:1}h3{font-size:19px}.nav button{width:28px;height:28px}
+    .stage{grid-column:1;grid-row:2;padding:0}.stage svg{width:min(100%,120px)}
+    .palette{grid-column:2;grid-row:2;margin:0}#swatches{gap:4px 0;margin:9px -3px 0}
+    .swatch{width:clamp(24px,7.6vw,36px);height:auto;aspect-ratio:1}.swatch span{width:72%;height:72%}
+    #colorName,#hex{font-size:12px}.tools{grid-column:1/-1;grid-row:3}
+    .actions{grid-column:1/-1;grid-row:4}.actions button{height:40px}
+    .note{grid-column:1/-1;grid-row:5;margin:0;font-size:11px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="right">
+      <div class="brand">
+        <svg viewBox="343 399 342 270" aria-hidden="true">
+          <g fill="currentColor">
+            <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)"/>
+            <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)"/>
+          </g>
+          <g fill="#2ADB5C">
+            <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)"/>
+            <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)"/>
+          </g>
+        </svg>
+        QoderBot
+      </div>
+      <h1>几何头像</h1>
+    </div>
+    <button class="theme" id="theme" aria-label="深色背景" aria-pressed="false">
+      <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <span id="modeText">深色背景</span>
+    </button>
+  </header>
+  <main>
+    <section>
+      <div class="row toolbar">
+        <div class="title"><h2>全部造型</h2><small>20</small></div>
+        <div class="switcher" role="group" aria-label="配色方式">
+          <button id="curated" aria-pressed="true">推荐配色</button>
+          <button id="uniform" aria-pressed="false">统一试色</button>
+        </div>
+      </div>
+      <div class="grid" id="gallery" role="group" aria-label="头像造型"></div>
+    </section>
+    <aside class="panel" aria-label="头像预览与导出">
+      <div class="row pick">
+        <h3 id="name" aria-live="polite"></h3>
+        <div class="nav">
+          <button id="prev" aria-label="上一个造型"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+          <button id="next" aria-label="下一个造型"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+        </div>
+      </div>
+      <div class="stage" id="stage" aria-hidden="true"></div>
+      <div class="tools">
+        <div id="samples" class="samples" aria-label="32、24 和 16 像素预览"></div>
+        <label class="safeSwitch" title="多留一圈透明边距，适合平台圆形裁剪"><input type="checkbox" id="safe">适配圆形裁剪</label>
+      </div>
+      <div class="palette">
+        <div class="row"><span id="colorName" aria-live="polite"></span><span id="hex"></span></div>
+        <div id="swatches" role="group" aria-label="选择颜色"></div>
+      </div>
+      <div class="actions">
+        <button id="png"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M12 3v13M7 11l5 5 5-5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>下载 PNG</button>
+        <button id="svg"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M12 3v13M7 11l5 5 5-5M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>下载 SVG</button>
+      </div>
+      <p class="note" id="note" role="status">透明背景 · 1024 × 1024 px</p>
+    </aside>
+  </main>
+</div>
+<script>
+'use strict';
+
+// Palette order: main, light, dark, accent. The green matches assets/brand/icon.svg.
+const colors = {
+  green:   ['Qoder 绿', '#2ADB5C', '#A2F65B', '#00A765', '#067452'],
+  blue:    ['电光蓝', '#2456FF', '#83ACFF', '#1533CE', '#55DFFF'],
+  violet:  ['葡萄紫', '#7536F5', '#C3A2FF', '#4F18BE', '#FF9CDF'],
+  magenta: ['莓果粉', '#FF308F', '#FF94CD', '#C90C6C', '#FFBB65'],
+  red:     ['樱桃红', '#F92948', '#FF8490', '#BE0D45', '#FFBC40'],
+  orange:  ['柿子橙', '#FF761B', '#FFBE57', '#ED4520', '#FFE36B'],
+  yellow:  ['明黄', '#FFC508', '#FFE977', '#FF8C0A', '#FF6438'],
+  brown:   ['焦糖棕', '#B86436', '#FFAD56', '#7B3729', '#FFDB72'],
+  cyan:    ['湖水青', '#00BADE', '#76F2F3', '#0086CD', '#2456FF'],
+  aurora:  ['极光',   '#00DDBF', '#92FFD9', '#058EDB', '#2658FA'],
+  gray:    ['云雾灰', '#8592A6', '#C4D3E7', '#566180', '#C5FD6A'],
+  black:   ['墨黑',   '#32323F', '#9393B1', '#58586F', '#C6FF59'],
+};
+const aurora = [['0%', '#85FB72'], ['47%', '#00E1BC'], ['100%', '#2188FF']];
+
+// All silhouettes fit a transparent 100×100 square. Each coloured layer uses
+// one of the four palette slots. A paint path is cropped to its host silhouette.
+const shapes = {
+  squircle: {
+    name: '小卷', color: 'green', eyes: [51, 53, .138], curl: true,
+    body: 'M8 42C8 20 31 1 50 9L82 26Q92 31 92 45V85Q92 94 83 90L76 87Q62 97 50 91L18 74Q8 69 8 55Z',
+    paint: [[2, 'M6 50Q6 62 22 70L54 87Q65 93 76 87L86 91L78 105H4Z']],
+  },
+  star: {
+    name: '折星', color: 'blue', eyes: [53, 51, .126],
+    body: 'M43 10Q50 -1 58 10L70 27L89 31Q101 34 93 45L77 62L77 84Q77 96 65 91L47 82L26 90Q13 95 15 81L19 60L6 43Q-2 32 12 30L33 27Z',
+    paint: [[1, 'M38 88L81 59L90 100H40Z']],
+  },
+  hex: {
+    name: '六瓣', color: 'orange', eyes: [52, 51, .133],
+    body: 'M32 22C30 -3 72 -1 68 24C90 11 107 46 84 52C105 62 85 95 66 79C67 105 26 101 32 77C10 90 -6 54 16 48C-5 37 15 6 32 22Z',
+    paint: [[2, 'M-4 36Q-1 62 23 49Q4 71 32 77Q10 101 -3 82Z'], [1, 'M68 24Q88 23 89 46L103 22L70 6Z']],
+  },
+  ring: {
+    name: '星环', color: 'violet', eyes: [52, 43.5, .119],
+    under: [[2, 'M3.197 71.116A49.5 19.5 -19 0 1 96.803 38.884L96.95 39.5L90.15 41.9L89.995 41.229A42.3 10.3 -19 0 0 10.005 68.771L10.35 69.5L3.6 72Z']],
+    body: 'M86 50A36 36 0 1 1 14 50A36 36 0 1 1 86 50Z',
+    paint: [[2, 'M32 85Q81 74 83 38L96 39V94H32Z']],
+    over: [[1, 'M96.803 38.884A49.5 19.5 -19 0 1 3.197 71.116L10.005 68.771A42.3 10.3 -19 0 0 89.995 41.229Z']],
+  },
+  gumdrop: {
+    name: '角糖', color: 'yellow', eyes: [52, 60, .121], curl: true,
+    body: 'M31 20Q41 -1 56 17L91 62Q101 75 86 81L73 89H23Q3 89 10 70Z',
+    paint: [[1, 'M64 94V85Q64 71 77 71H102V97Z'],[2,'M64 89L95 71V92Z']],
+  },
+  whale: {
+    name: '浪鲸', color: 'cyan', eyes: [65, 55, .116],
+    under: [[2, 'M15 61C1 57 0 38 10 39Q14 39 17 46C24 33 37 46 22 56Q23 61 28 62L23 70Z'],
+            [0,'M52 22C42 22 35 19 36 14C37 5 49 7 52 22Z'],
+            [1,'M56 22C53 15 53 6 60 5C69 3 74 16 56 22Z']],
+    body: 'M30 59C31 39 43 26 62 26C80 26 95 40 95 60C95 78 81 91 59 91C37 91 14 81 14 55Q24 66 30 59Z',
+    paint: [[2, 'M10 55Q39 101 100 62V100H8Z'], [1,'M27 85Q61 74 97 79V100H27Z']],
+  },
+  plus: {
+    name: '加号', color: 'red', eyes: [51, 51, .119],
+    body: 'M36 32L40 14Q42 4 52 6L68 10Q78 12 76 22L72 40L88 44Q97 46 95 56L91 70Q89 80 79 78L63 74L59 89Q57 97 48 95L31 91Q21 89 24 79L28 65L12 61Q3 59 5 49L9 34Q11 26 20 28Z',
+    paint: [[2, 'M17 62L64 74L54 110H15Z'], [1, 'M69 7Q56 27 72 40L89 26L77 6Z']],
+  },
+  bunny: {
+    name: '垂耳', color: 'magenta', eyes: [55, 63, .129],
+    under: [[2, 'M48 40L61 15Q68 3 79 11L92 23C103 35 90 45 73 31L64 48Z'],
+            [0, 'M27 46L16 22C9 3 34 -3 39 15L45 42Z']],
+    body: 'M12 65C12 46 29 31 49 31C72 31 86 44 86 64C86 82 70 94 49 94C28 94 12 83 12 65Z',
+    paint: [[1, 'M6 43Q12 86 50 97H2Z']],
+    over: [[1,'M69 9Q74 7 80 11L92 23C103 35 90 45 73 31L67 26Q57 18 69 9Z']],
+  },
+  gem: {
+    name: '晶钻', color: 'violet', eyes: [52, 50, .124],
+    body: 'M43 8Q50 1 57 8L92 43Q99 50 92 57L57 92Q50 99 43 92L8 57Q1 50 8 43Z',
+    paint: [[1, 'M16 28H86L51 -2Z'],[2, 'M2 54L72 80L51 104Z'],[3, 'M49 71.457L72 80L50 98Z']],
+  },
+  wave: {
+    name: '双浪', color: 'aurora', eyes: [52, 40, .11],
+    body: 'M5 44C5 24 23 13 35 25Q50 10 65 25C78 13 96 24 96 44C96 60 80 69 66 55Q51 70 35 55C22 69 5 61 5 44Z',
+    under: [[2,'M7 62Q21 72 35 61Q50 73 66 61Q80 73 94 62C99 83 78 94 65 79Q50 94 35 79C21 94 2 83 7 62Z']],
+  },
+  kitty: {
+    name: '尖耳', color: 'orange', eyes: [54, 56, .139],
+    body: 'M12 42L15 18Q16 8 25 13L42 23Q50 21 59 23L77 12Q84 8 85 18L88 42C102 73 80 90 50 90C18 90 -1 70 12 42Z',
+    paint: [[2,'M11 13L32 28Q20 31 11 48Z'],[2,'M87 10L68 27Q82 32 89 46Z'],[1,'M35 16H44L43 33Q39 39 35 33Z M48 17H57L56 30Q52 36 48 30Z']],
+  },
+  pebbles: {
+    name: '叠石', color: 'blue', eyes: [52, 39, .111],
+    body: 'M15 28L42 12Q50 7 59 12L87 28Q100 36 87 45L60 62Q50 68 41 62L14 45Q1 37 15 28Z',
+    under: [[2,'M15 53L43 38Q51 33 59 38L86 54Q100 62 86 71L60 88Q51 94 41 88L14 71Q1 62 15 53Z'],
+            [1,'M15 40L43 25Q51 20 59 25L86 41Q100 49 86 58L60 75Q51 81 41 75L14 58Q1 49 15 40Z']],
+  },
+  moon: {
+    name: '弯月', color: 'yellow', eyes: [38.5, 55.5, .11],
+    body: 'M50 8C19 9 1 34 9 61C18 99 72 105 91 66Q95 58 86 59C60 62 48 38 56 16Q59 7 50 8Z',
+    paint: [[2, 'M3 33Q15 91 65 76Q84 71 98 54L82 97H8Z']],
+    over: [[3, 'M76 9C79 22 81 24 93 27C81 30 79 32 76 45C73 32 71 30 59 27C71 24 73 22 76 9Z']],
+  },
+  peanut: {
+    name: '花生', color: 'magenta', eyes: [50, 50, .122],
+    body: 'M13 38C7 12 38 -3 56 13Q64 19 67 28Q69 37 77 42C103 60 82 103 52 91Q39 87 34 74Q31 65 23 59Q14 52 13 38Z',
+    paint: [[1, 'M6 24Q25 46 53 21L79 1H1Z'],[2, 'M28 84Q55 58 89 68L90 97H34Z']],
+  },
+  beacon: {
+    name: '信标', color: 'gray', eyes: [53, 57, .137],
+    under: [[2, 'M33 32L27 15L34 13L42 32Z M18 42H12Q5 42 5 49V62Q5 69 12 69H18Z M82 42H88Q95 42 95 49V62Q95 69 88 69H82Z'],
+            [3, 'M38 14A9 9 0 1 1 20 14A9 9 0 1 1 38 14Z']],
+    body: 'M13 45Q13 27 31 27H69Q87 27 87 45V69Q87 87 69 87H31Q13 87 13 69Z',
+    paint: [[2,'M11 63Q19 78 34 78H90V92H10Z'],[1, 'M13 47Q25 35 45 35H91V19H9Z']],
+  },
+  saucer: {
+    name: '飞碟', color: 'violet', eyes: [48, 42.5, .113],
+    under: [[2,'M4 65C-1 51 87 27 95 44C103 57 78 77 55 82C32 87 9 81 4 65Z']],
+    body: 'M17 64Q10 23 43 18Q74 13 82 49Q62 71 17 64Z',
+    paint: [[2,'M13 58Q68 51 69 26L86 47V69H11Z']],
+    over: [[1,'M4 65Q2 58 16 50L16.6 62Q53 65 81.5 47L77.4 36Q95 35 96 44C100 63 8 86 4 65Z'],
+           [2,'M30 67A3.25 3.25 0 1 1 23.5 67A3.25 3.25 0 1 1 30 67M56 63A3.25 3.25 0 1 1 49.5 63A3.25 3.25 0 1 1 56 63M81 54A3.25 3.25 0 1 1 74.5 54A3.25 3.25 0 1 1 81 54']],
+  },
+  magnet: {
+    name: '磁力', color: 'red', eyes: [53, 66, .119],
+    body: 'M10 19Q10 12 17 12H34Q41 12 41 19V40A9 9 0 0 0 59 40V19Q59 12 66 12H83Q90 12 90 19V52A40 40 0 0 1 10 52Z',
+    paint: [[1,'M6 5H95V30H6Z'], [2, 'M6 41Q12 77 45 83C67 87 92 74 93 43V98H4Z']],
+    over: [[3,'M53 4L43 17H49L47 26L57 13H51Z']],
+  },
+  acorn: {
+    name: '橡果', color: 'brown', eyes: [52, 62, .123],
+    under: [[2,'M38 26L34 14Q31 6 39 5Q44 4 45 10L49 23Z']],
+    body: 'M19 39L82 33L84 50Q85 74 67 84Q60 87 57 93Q54 98 49 93L41 90Q20 85 18 59Z',
+    paint: [[1,'M10 48Q17 90 69 84L49 103L8 80Z']],
+    over: [[2,'M9 43C10 15 72 3 87 30Q94 42 81 44L20 53Q8 55 9 43Z'],[1, 'M23 36Q25 29 35 27Q40 27 38 31L28 39Q21 43 23 36Z']],
+  },
+  cushion: {
+    name: '折方', color: 'green', eyes: [52, 53, .135], curl: true,
+    body: 'M9 27Q7 14 20 12L68 6Q81 4 83 17L91 71Q93 84 80 86L32 93Q19 95 17 82Z',
+    paint: [[2,'M9 43L46 91L12 101Z'],[1,'M52 5L92 44V-3Z']],
+  },
+  zed: {
+    name: '犄角', color: 'black', eyes: [52, 55, .132],
+    under: [[1,'M29 49C9 48 -1 29 8 13Q11 8 13 15Q16 29 33 28Z M71 49C91 48 101 29 92 13Q89 8 87 15Q84 29 67 28Z']],
+    body: 'M14 49Q9 23 36 23H64Q91 23 86 49L80 69Q74 90 50 90Q26 90 20 69Z',
+    paint: [[2,'M12 61Q32 80 57 78Q77 76 89 54L71 98H29Z'],[3,'M35 19H58L44 34Z']],
+  },
+};
+
+
+
+// Ellipses and forelock in the coordinate system of assets/brand/icon.svg.
+// Move and scale the complete face together so the two pupils always agree.
+function face({eyes: [x, y, scale], curl}, color) {
+  const hair = curl ? `<path d="M380.444 337.413C439.37 416.894 534.611 415.744 582.574 354.762C606.554 324.273 579.148 273.91 551.055 302.688C514.651 339.98 566.815 415.524 642.87 425.116" fill="none" stroke="${color === 'black' ? '#FFFFFF' : '#000000'}" stroke-width="30"/>` : '';
+  return `<g transform="translate(${x} ${y}) scale(${scale}) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+    ${hair}
+  </g>`;
+}
+function draw(shape, color, id) {
+  const s = shapes[shape];
+  const [, primary, light, shadow, accent] = colors[color];
+  const gradient = color === 'aurora' ? `<linearGradient id="${id}g" x1="22" y1="7" x2="72" y2="92" gradientUnits="userSpaceOnUse">${aurora.map(([offset, value]) => `<stop offset="${offset}" stop-color="${value}"/>`).join('')}</linearGradient>` : '';
+  const ink = [gradient ? `url(#${id}g)` : primary, light, shadow, accent];
+  const layers = (paths = []) => paths.map(([tone, d]) => `<path fill="${ink[tone]}" d="${d}"/>`).join('\n');
+  const clip = s.paint ? `<clipPath id="${id}"><path d="${s.body}"/></clipPath>` : '';
+  return `<defs>${gradient}${clip}</defs>
+${layers(s.under)}
+<path d="${s.body}" fill="${ink[0]}"/>
+${s.paint ? `<g clip-path="url(#${id})">${layers(s.paint)}</g>` : ''}
+${layers(s.over)}
+${face(s, color)}`;
+}
+function svg(shape, color, safe = false, id = 'qb-' + shape + '-' + color) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${safe ? '-10 -10 120 120' : '0 0 100 100'}" width="1024" height="1024">
+${draw(shape, color, id)}
+</svg>`;
+}
+
+const $ = id => document.getElementById(id);
+const ids = Object.keys(shapes);
+const pressed = (element, on) => element.setAttribute('aria-pressed', String(on));
+let current = ids[0];
+let uniformColor = null;
+
+function render() {
+  const color = uniformColor || shapes[current].color;
+  const safe = $('safe').checked;
+  pressed($('curated'), !uniformColor);
+  pressed($('uniform'), !!uniformColor);
+  for (const button of $('gallery').children) {
+    const key = button.value;
+    const tone = uniformColor || shapes[key].color;
+    pressed(button, key === current);
+    if (button.dataset.tone !== tone) {
+      button.innerHTML = svg(key, tone, false, 'tile-' + key) + '<span>' + shapes[key].name + '</span>';
+      button.dataset.tone = tone;
+    }
+  }
+  for (const button of $('swatches').children) pressed(button, color === button.value);
+  $('name').textContent = shapes[current].name;
+  $('colorName').textContent = colors[color][0];
+  $('hex').textContent = color === 'aurora' ? '渐变' : colors[color][1];
+  $('stage').classList.toggle('safe', safe);
+  $('stage').innerHTML = svg(current, color, safe, 'large');
+  $('samples').innerHTML = [32, 24, 16].map(size => svg(current, color, safe, 'px' + size)).join('');
+  $('note').textContent = (safe ? '圆形安全边距 · ' : '') + '透明背景 · 1024 × 1024 px';
+}
+for (const key of ids) {
+  const btn = document.createElement('button');
+  btn.className = 'tile';
+  btn.value = key;
+  btn.onclick = () => { current = key; render(); };
+  $('gallery').append(btn);
+}
+for (const [key, [name, color]] of Object.entries(colors)) {
+  const btn = document.createElement('button');
+  btn.setAttribute('aria-label', name);
+  btn.title = name;
+  btn.innerHTML = '<span></span>';
+  btn.className = 'swatch';
+  btn.value = key;
+  btn.style.setProperty('--swatch', key === 'aurora'
+    ? 'linear-gradient(135deg,' + aurora.map(([pos, ink]) => ink + ' ' + pos).join(',') + ')' : color);
+  btn.onclick = () => { uniformColor = key; render(); };
+  $('swatches').append(btn);
+}
+function step(by) {
+  current = ids[(ids.indexOf(current) + ids.length + by) % ids.length];
+  render();
+}
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+$('safe').onchange = render;
+$('curated').onclick = () => { uniformColor = null; render(); };
+$('uniform').onclick = () => { uniformColor ||= shapes[current].color; render(); };
+$('theme').onclick = () => {
+  const dark = document.documentElement.classList.toggle('dark');
+  pressed($('theme'), dark);
+  $('modeText').textContent = dark ? '浅色背景' : '深色背景';
+};
+function save(file, name) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+async function download(format) {
+  const color = uniformColor || shapes[current].color;
+  const safe = $('safe').checked;
+  const name = current + '-' + color + (safe ? '-safe' : '') + '.' + format;
+  const vector = new Blob([svg(current, color, safe)], {type:'image/svg+xml;charset=utf-8'});
+  if (format === 'svg') return save(vector, name);
+  const source = URL.createObjectURL(vector);
+  try {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1024;
+    canvas.getContext('2d').drawImage(image, 0, 0, 1024, 1024);
+    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!png) throw Error();
+    save(png, name);
+  } catch {
+    $('note').textContent = 'PNG 导出失败，请下载 SVG 或换用其他浏览器。';
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+$('svg').onclick = () => download('svg');
+$('png').onclick = () => download('png');
+render();
+</script>
+</body>
+</html>

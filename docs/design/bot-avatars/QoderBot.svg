@@ -1,0 +1,302 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1280" viewBox="0 0 1600 1280">
+<g id="squircle-green" transform="translate(40 40) scale(2.4)">
+<defs><clipPath id="squircle"><path d="M8 42C8 20 31 1 50 9L82 26Q92 31 92 45V85Q92 94 83 90L76 87Q62 97 50 91L18 74Q8 69 8 55Z"/></clipPath></defs>
+
+<path d="M8 42C8 20 31 1 50 9L82 26Q92 31 92 45V85Q92 94 83 90L76 87Q62 97 50 91L18 74Q8 69 8 55Z" fill="#2ADB5C"/>
+<g clip-path="url(#squircle)"><path fill="#00A765" d="M6 50Q6 62 22 70L54 87Q65 93 76 87L86 91L78 105H4Z"/></g>
+
+<g transform="translate(51 53) scale(0.138) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+    <path d="M380.444 337.413C439.37 416.894 534.611 415.744 582.574 354.762C606.554 324.273 579.148 273.91 551.055 302.688C514.651 339.98 566.815 415.524 642.87 425.116" fill="none" stroke="#000000" stroke-width="30"/>
+  </g>
+</g>
+<g id="star-blue" transform="translate(360 40) scale(2.4)">
+<defs><clipPath id="star"><path d="M43 10Q50 -1 58 10L70 27L89 31Q101 34 93 45L77 62L77 84Q77 96 65 91L47 82L26 90Q13 95 15 81L19 60L6 43Q-2 32 12 30L33 27Z"/></clipPath></defs>
+
+<path d="M43 10Q50 -1 58 10L70 27L89 31Q101 34 93 45L77 62L77 84Q77 96 65 91L47 82L26 90Q13 95 15 81L19 60L6 43Q-2 32 12 30L33 27Z" fill="#2456FF"/>
+<g clip-path="url(#star)"><path fill="#83ACFF" d="M38 88L81 59L90 100H40Z"/></g>
+
+<g transform="translate(53 51) scale(0.126) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="hex-orange" transform="translate(680 40) scale(2.4)">
+<defs><clipPath id="hex"><path d="M32 22C30 -3 72 -1 68 24C90 11 107 46 84 52C105 62 85 95 66 79C67 105 26 101 32 77C10 90 -6 54 16 48C-5 37 15 6 32 22Z"/></clipPath></defs>
+
+<path d="M32 22C30 -3 72 -1 68 24C90 11 107 46 84 52C105 62 85 95 66 79C67 105 26 101 32 77C10 90 -6 54 16 48C-5 37 15 6 32 22Z" fill="#FF761B"/>
+<g clip-path="url(#hex)"><path fill="#ED4520" d="M-4 36Q-1 62 23 49Q4 71 32 77Q10 101 -3 82Z"/>
+<path fill="#FFBE57" d="M68 24Q88 23 89 46L103 22L70 6Z"/></g>
+
+<g transform="translate(52 51) scale(0.133) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="ring-violet" transform="translate(1000 40) scale(2.4)">
+<defs><clipPath id="ring"><path d="M86 50A36 36 0 1 1 14 50A36 36 0 1 1 86 50Z"/></clipPath></defs>
+<path fill="#4F18BE" d="M3.197 71.116A49.5 19.5 -19 0 1 96.803 38.884L96.95 39.5L90.15 41.9L89.995 41.229A42.3 10.3 -19 0 0 10.005 68.771L10.35 69.5L3.6 72Z"/>
+<path d="M86 50A36 36 0 1 1 14 50A36 36 0 1 1 86 50Z" fill="#7536F5"/>
+<g clip-path="url(#ring)"><path fill="#4F18BE" d="M32 85Q81 74 83 38L96 39V94H32Z"/></g>
+<path fill="#C3A2FF" d="M96.803 38.884A49.5 19.5 -19 0 1 3.197 71.116L10.005 68.771A42.3 10.3 -19 0 0 89.995 41.229Z"/>
+<g transform="translate(52 43.5) scale(0.119) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="gumdrop-yellow" transform="translate(1320 40) scale(2.4)">
+<defs><clipPath id="gumdrop"><path d="M31 20Q41 -1 56 17L91 62Q101 75 86 81L73 89H23Q3 89 10 70Z"/></clipPath></defs>
+
+<path d="M31 20Q41 -1 56 17L91 62Q101 75 86 81L73 89H23Q3 89 10 70Z" fill="#FFC508"/>
+<g clip-path="url(#gumdrop)"><path fill="#FFE977" d="M64 94V85Q64 71 77 71H102V97Z"/>
+<path fill="#FF8C0A" d="M64 89L95 71V92Z"/></g>
+
+<g transform="translate(52 60) scale(0.121) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+    <path d="M380.444 337.413C439.37 416.894 534.611 415.744 582.574 354.762C606.554 324.273 579.148 273.91 551.055 302.688C514.651 339.98 566.815 415.524 642.87 425.116" fill="none" stroke="#000000" stroke-width="30"/>
+  </g>
+</g>
+<g id="whale-cyan" transform="translate(40 360) scale(2.4)">
+<defs><clipPath id="whale"><path d="M30 59C31 39 43 26 62 26C80 26 95 40 95 60C95 78 81 91 59 91C37 91 14 81 14 55Q24 66 30 59Z"/></clipPath></defs>
+<path fill="#0086CD" d="M15 61C1 57 0 38 10 39Q14 39 17 46C24 33 37 46 22 56Q23 61 28 62L23 70Z"/>
+<path fill="#00BADE" d="M52 22C42 22 35 19 36 14C37 5 49 7 52 22Z"/>
+<path fill="#76F2F3" d="M56 22C53 15 53 6 60 5C69 3 74 16 56 22Z"/>
+<path d="M30 59C31 39 43 26 62 26C80 26 95 40 95 60C95 78 81 91 59 91C37 91 14 81 14 55Q24 66 30 59Z" fill="#00BADE"/>
+<g clip-path="url(#whale)"><path fill="#0086CD" d="M10 55Q39 101 100 62V100H8Z"/>
+<path fill="#76F2F3" d="M27 85Q61 74 97 79V100H27Z"/></g>
+
+<g transform="translate(65 55) scale(0.116) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="plus-red" transform="translate(360 360) scale(2.4)">
+<defs><clipPath id="plus"><path d="M36 32L40 14Q42 4 52 6L68 10Q78 12 76 22L72 40L88 44Q97 46 95 56L91 70Q89 80 79 78L63 74L59 89Q57 97 48 95L31 91Q21 89 24 79L28 65L12 61Q3 59 5 49L9 34Q11 26 20 28Z"/></clipPath></defs>
+
+<path d="M36 32L40 14Q42 4 52 6L68 10Q78 12 76 22L72 40L88 44Q97 46 95 56L91 70Q89 80 79 78L63 74L59 89Q57 97 48 95L31 91Q21 89 24 79L28 65L12 61Q3 59 5 49L9 34Q11 26 20 28Z" fill="#F92948"/>
+<g clip-path="url(#plus)"><path fill="#BE0D45" d="M17 62L64 74L54 110H15Z"/>
+<path fill="#FF8490" d="M69 7Q56 27 72 40L89 26L77 6Z"/></g>
+
+<g transform="translate(51 51) scale(0.119) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="bunny-magenta" transform="translate(680 360) scale(2.4)">
+<defs><clipPath id="bunny"><path d="M12 65C12 46 29 31 49 31C72 31 86 44 86 64C86 82 70 94 49 94C28 94 12 83 12 65Z"/></clipPath></defs>
+<path fill="#C90C6C" d="M48 40L61 15Q68 3 79 11L92 23C103 35 90 45 73 31L64 48Z"/>
+<path fill="#FF308F" d="M27 46L16 22C9 3 34 -3 39 15L45 42Z"/>
+<path d="M12 65C12 46 29 31 49 31C72 31 86 44 86 64C86 82 70 94 49 94C28 94 12 83 12 65Z" fill="#FF308F"/>
+<g clip-path="url(#bunny)"><path fill="#FF94CD" d="M6 43Q12 86 50 97H2Z"/></g>
+<path fill="#FF94CD" d="M69 9Q74 7 80 11L92 23C103 35 90 45 73 31L67 26Q57 18 69 9Z"/>
+<g transform="translate(55 63) scale(0.129) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="gem-violet" transform="translate(1000 360) scale(2.4)">
+<defs><clipPath id="gem"><path d="M43 8Q50 1 57 8L92 43Q99 50 92 57L57 92Q50 99 43 92L8 57Q1 50 8 43Z"/></clipPath></defs>
+
+<path d="M43 8Q50 1 57 8L92 43Q99 50 92 57L57 92Q50 99 43 92L8 57Q1 50 8 43Z" fill="#7536F5"/>
+<g clip-path="url(#gem)"><path fill="#C3A2FF" d="M16 28H86L51 -2Z"/>
+<path fill="#4F18BE" d="M2 54L72 80L51 104Z"/>
+<path fill="#FF9CDF" d="M49 71.457L72 80L50 98Z"/></g>
+
+<g transform="translate(52 50) scale(0.124) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="wave-aurora" transform="translate(1320 360) scale(2.4)">
+<defs><linearGradient id="waveg" x1="22" y1="7" x2="72" y2="92" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#85FB72"/><stop offset="47%" stop-color="#00E1BC"/><stop offset="100%" stop-color="#2188FF"/></linearGradient></defs>
+<path fill="#058EDB" d="M7 62Q21 72 35 61Q50 73 66 61Q80 73 94 62C99 83 78 94 65 79Q50 94 35 79C21 94 2 83 7 62Z"/>
+<path d="M5 44C5 24 23 13 35 25Q50 10 65 25C78 13 96 24 96 44C96 60 80 69 66 55Q51 70 35 55C22 69 5 61 5 44Z" fill="url(#waveg)"/>
+
+
+<g transform="translate(52 40) scale(0.11) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="kitty-orange" transform="translate(40 680) scale(2.4)">
+<defs><clipPath id="kitty"><path d="M12 42L15 18Q16 8 25 13L42 23Q50 21 59 23L77 12Q84 8 85 18L88 42C102 73 80 90 50 90C18 90 -1 70 12 42Z"/></clipPath></defs>
+
+<path d="M12 42L15 18Q16 8 25 13L42 23Q50 21 59 23L77 12Q84 8 85 18L88 42C102 73 80 90 50 90C18 90 -1 70 12 42Z" fill="#FF761B"/>
+<g clip-path="url(#kitty)"><path fill="#ED4520" d="M11 13L32 28Q20 31 11 48Z"/>
+<path fill="#ED4520" d="M87 10L68 27Q82 32 89 46Z"/>
+<path fill="#FFBE57" d="M35 16H44L43 33Q39 39 35 33Z M48 17H57L56 30Q52 36 48 30Z"/></g>
+
+<g transform="translate(54 56) scale(0.139) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="pebbles-blue" transform="translate(360 680) scale(2.4)">
+<defs></defs>
+<path fill="#1533CE" d="M15 53L43 38Q51 33 59 38L86 54Q100 62 86 71L60 88Q51 94 41 88L14 71Q1 62 15 53Z"/>
+<path fill="#83ACFF" d="M15 40L43 25Q51 20 59 25L86 41Q100 49 86 58L60 75Q51 81 41 75L14 58Q1 49 15 40Z"/>
+<path d="M15 28L42 12Q50 7 59 12L87 28Q100 36 87 45L60 62Q50 68 41 62L14 45Q1 37 15 28Z" fill="#2456FF"/>
+
+
+<g transform="translate(52 39) scale(0.111) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="moon-yellow" transform="translate(680 680) scale(2.4)">
+<defs><clipPath id="moon"><path d="M50 8C19 9 1 34 9 61C18 99 72 105 91 66Q95 58 86 59C60 62 48 38 56 16Q59 7 50 8Z"/></clipPath></defs>
+
+<path d="M50 8C19 9 1 34 9 61C18 99 72 105 91 66Q95 58 86 59C60 62 48 38 56 16Q59 7 50 8Z" fill="#FFC508"/>
+<g clip-path="url(#moon)"><path fill="#FF8C0A" d="M3 33Q15 91 65 76Q84 71 98 54L82 97H8Z"/></g>
+<path fill="#FF6438" d="M76 9C79 22 81 24 93 27C81 30 79 32 76 45C73 32 71 30 59 27C71 24 73 22 76 9Z"/>
+<g transform="translate(38.5 55.5) scale(0.11) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="peanut-magenta" transform="translate(1000 680) scale(2.4)">
+<defs><clipPath id="peanut"><path d="M13 38C7 12 38 -3 56 13Q64 19 67 28Q69 37 77 42C103 60 82 103 52 91Q39 87 34 74Q31 65 23 59Q14 52 13 38Z"/></clipPath></defs>
+
+<path d="M13 38C7 12 38 -3 56 13Q64 19 67 28Q69 37 77 42C103 60 82 103 52 91Q39 87 34 74Q31 65 23 59Q14 52 13 38Z" fill="#FF308F"/>
+<g clip-path="url(#peanut)"><path fill="#FF94CD" d="M6 24Q25 46 53 21L79 1H1Z"/>
+<path fill="#C90C6C" d="M28 84Q55 58 89 68L90 97H34Z"/></g>
+
+<g transform="translate(50 50) scale(0.122) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="beacon-gray" transform="translate(1320 680) scale(2.4)">
+<defs><clipPath id="beacon"><path d="M13 45Q13 27 31 27H69Q87 27 87 45V69Q87 87 69 87H31Q13 87 13 69Z"/></clipPath></defs>
+<path fill="#566180" d="M33 32L27 15L34 13L42 32Z M18 42H12Q5 42 5 49V62Q5 69 12 69H18Z M82 42H88Q95 42 95 49V62Q95 69 88 69H82Z"/>
+<path fill="#C5FD6A" d="M38 14A9 9 0 1 1 20 14A9 9 0 1 1 38 14Z"/>
+<path d="M13 45Q13 27 31 27H69Q87 27 87 45V69Q87 87 69 87H31Q13 87 13 69Z" fill="#8592A6"/>
+<g clip-path="url(#beacon)"><path fill="#566180" d="M11 63Q19 78 34 78H90V92H10Z"/>
+<path fill="#C4D3E7" d="M13 47Q25 35 45 35H91V19H9Z"/></g>
+
+<g transform="translate(53 57) scale(0.137) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="saucer-violet" transform="translate(40 1000) scale(2.4)">
+<defs><clipPath id="saucer"><path d="M17 64Q10 23 43 18Q74 13 82 49Q62 71 17 64Z"/></clipPath></defs>
+<path fill="#4F18BE" d="M4 65C-1 51 87 27 95 44C103 57 78 77 55 82C32 87 9 81 4 65Z"/>
+<path d="M17 64Q10 23 43 18Q74 13 82 49Q62 71 17 64Z" fill="#7536F5"/>
+<g clip-path="url(#saucer)"><path fill="#4F18BE" d="M13 58Q68 51 69 26L86 47V69H11Z"/></g>
+<path fill="#C3A2FF" d="M4 65Q2 58 16 50L16.6 62Q53 65 81.5 47L77.4 36Q95 35 96 44C100 63 8 86 4 65Z"/>
+<path fill="#4F18BE" d="M30 67A3.25 3.25 0 1 1 23.5 67A3.25 3.25 0 1 1 30 67M56 63A3.25 3.25 0 1 1 49.5 63A3.25 3.25 0 1 1 56 63M81 54A3.25 3.25 0 1 1 74.5 54A3.25 3.25 0 1 1 81 54"/>
+<g transform="translate(48 42.5) scale(0.113) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="magnet-red" transform="translate(360 1000) scale(2.4)">
+<defs><clipPath id="magnet"><path d="M10 19Q10 12 17 12H34Q41 12 41 19V40A9 9 0 0 0 59 40V19Q59 12 66 12H83Q90 12 90 19V52A40 40 0 0 1 10 52Z"/></clipPath></defs>
+
+<path d="M10 19Q10 12 17 12H34Q41 12 41 19V40A9 9 0 0 0 59 40V19Q59 12 66 12H83Q90 12 90 19V52A40 40 0 0 1 10 52Z" fill="#F92948"/>
+<g clip-path="url(#magnet)"><path fill="#FF8490" d="M6 5H95V30H6Z"/>
+<path fill="#BE0D45" d="M6 41Q12 77 45 83C67 87 92 74 93 43V98H4Z"/></g>
+<path fill="#FFBC40" d="M53 4L43 17H49L47 26L57 13H51Z"/>
+<g transform="translate(53 66) scale(0.119) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="acorn-brown" transform="translate(680 1000) scale(2.4)">
+<defs><clipPath id="acorn"><path d="M19 39L82 33L84 50Q85 74 67 84Q60 87 57 93Q54 98 49 93L41 90Q20 85 18 59Z"/></clipPath></defs>
+<path fill="#7B3729" d="M38 26L34 14Q31 6 39 5Q44 4 45 10L49 23Z"/>
+<path d="M19 39L82 33L84 50Q85 74 67 84Q60 87 57 93Q54 98 49 93L41 90Q20 85 18 59Z" fill="#B86436"/>
+<g clip-path="url(#acorn)"><path fill="#FFAD56" d="M10 48Q17 90 69 84L49 103L8 80Z"/></g>
+<path fill="#7B3729" d="M9 43C10 15 72 3 87 30Q94 42 81 44L20 53Q8 55 9 43Z"/>
+<path fill="#FFAD56" d="M23 36Q25 29 35 27Q40 27 38 31L28 39Q21 43 23 36Z"/>
+<g transform="translate(52 62) scale(0.123) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+<g id="cushion-green" transform="translate(1000 1000) scale(2.4)">
+<defs><clipPath id="cushion"><path d="M9 27Q7 14 20 12L68 6Q81 4 83 17L91 71Q93 84 80 86L32 93Q19 95 17 82Z"/></clipPath></defs>
+
+<path d="M9 27Q7 14 20 12L68 6Q81 4 83 17L91 71Q93 84 80 86L32 93Q19 95 17 82Z" fill="#2ADB5C"/>
+<g clip-path="url(#cushion)"><path fill="#00A765" d="M9 43L46 91L12 101Z"/>
+<path fill="#A2F65B" d="M52 5L92 44V-3Z"/></g>
+
+<g transform="translate(52 53) scale(0.135) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+    <path d="M380.444 337.413C439.37 416.894 534.611 415.744 582.574 354.762C606.554 324.273 579.148 273.91 551.055 302.688C514.651 339.98 566.815 415.524 642.87 425.116" fill="none" stroke="#000000" stroke-width="30"/>
+  </g>
+</g>
+<g id="zed-black" transform="translate(1320 1000) scale(2.4)">
+<defs><clipPath id="zed"><path d="M14 49Q9 23 36 23H64Q91 23 86 49L80 69Q74 90 50 90Q26 90 20 69Z"/></clipPath></defs>
+<path fill="#9393B1" d="M29 49C9 48 -1 29 8 13Q11 8 13 15Q16 29 33 28Z M71 49C91 48 101 29 92 13Q89 8 87 15Q84 29 67 28Z"/>
+<path d="M14 49Q9 23 36 23H64Q91 23 86 49L80 69Q74 90 50 90Q26 90 20 69Z" fill="#32323F"/>
+<g clip-path="url(#zed)"><path fill="#58586F" d="M12 61Q32 80 57 78Q77 76 89 54L71 98H29Z"/>
+<path fill="#C6FF59" d="M35 19H58L44 34Z"/></g>
+
+<g transform="translate(52 55) scale(0.132) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</g>
+</svg>

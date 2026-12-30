@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+<defs><clipPath id="qb-zed-blue"><path d="M14 49Q9 23 36 23H64Q91 23 86 49L80 69Q74 90 50 90Q26 90 20 69Z"/></clipPath></defs>
+<path fill="#83ACFF" d="M29 49C9 48 -1 29 8 13Q11 8 13 15Q16 29 33 28Z M71 49C91 48 101 29 92 13Q89 8 87 15Q84 29 67 28Z"/>
+<path d="M14 49Q9 23 36 23H64Q91 23 86 49L80 69Q74 90 50 90Q26 90 20 69Z" fill="#2456FF"/>
+<g clip-path="url(#qb-zed-blue)"><path fill="#1533CE" d="M12 61Q32 80 57 78Q77 76 89 54L71 98H29Z"/>
+<path fill="#55DFFF" d="M35 19H58L44 34Z"/></g>
+
+<g transform="translate(52 55) scale(0.132) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</svg>

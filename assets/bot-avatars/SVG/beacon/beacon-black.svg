@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+<defs><clipPath id="qb-beacon-black"><path d="M13 45Q13 27 31 27H69Q87 27 87 45V69Q87 87 69 87H31Q13 87 13 69Z"/></clipPath></defs>
+<path fill="#58586F" d="M33 32L27 15L34 13L42 32Z M18 42H12Q5 42 5 49V62Q5 69 12 69H18Z M82 42H88Q95 42 95 49V62Q95 69 88 69H82Z"/>
+<path fill="#C6FF59" d="M38 14A9 9 0 1 1 20 14A9 9 0 1 1 38 14Z"/>
+<path d="M13 45Q13 27 31 27H69Q87 27 87 45V69Q87 87 69 87H31Q13 87 13 69Z" fill="#32323F"/>
+<g clip-path="url(#qb-beacon-black)"><path fill="#58586F" d="M11 63Q19 78 34 78H90V92H10Z"/>
+<path fill="#9393B1" d="M13 47Q25 35 45 35H91V19H9Z"/></g>
+
+<g transform="translate(53 57) scale(0.137) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</svg>
