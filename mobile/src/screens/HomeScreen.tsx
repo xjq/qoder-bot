@@ -6,7 +6,7 @@ import { toUiError, unknownOutcome } from '../business/errors';
 import { buildSystemPrompt } from '../business/prompt';
 import type { Bot, BotGroup, CacheInfo, ErrorPayload } from '../business/types';
 import { BotMark } from '../ui/marks';
-import { ArchiveIcon, CheckIcon, ChevronDownIcon, CloseIcon, DotsIcon, EditIcon, FolderIcon, GearIcon, PeopleIcon, PlusIcon } from '../ui/icons';
+import { ArchiveIcon, CheckIcon, ChevronDownIcon, CloseIcon, EditIcon, FolderIcon, GearIcon, PeopleIcon, PlusIcon } from '../ui/icons';
 import { layout, radius, type, useTheme } from '../ui/tokens';
 import { CreateBotScreen, type CreateBotInput } from './CreateBotScreen';
 import { CreateGroupScreen, type CreateGroupInput } from './CreateGroupScreen';
@@ -177,8 +177,10 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
   };
 
   const openBot = (bot: Bot) => {
+    // Issue #141: the row is the only entry to management, so a Bot with an unconfirmed outcome opens the
+    // read-only check panel instead of a notice; it never enters the chat until the outcome is confirmed.
     if (pendingRef.current[bot.id]) {
-      setNotice('该 Bot 有结果待确认，请先核对云端状态');
+      setMenuBot(bot);
       return;
     }
     onOpenChat(bot);
@@ -448,27 +450,26 @@ export function HomeScreen({ owner, revision, onOpenChat, onOpenConfig }: HomeSc
           renderItem={({ item }) => {
             const blocked = Boolean(pending[item.id]);
             return (
-              <View style={[styles.row, { backgroundColor: p.sidebar }]}>
-                <Pressable accessibilityRole="button" accessibilityLabel={blocked ? `核对 ${item.name}（只读）` : `选择 ${item.name}`}
-                  onPress={() => openBot(item)} onLongPress={() => setMenuBot(item)} style={styles.select}>
-                  <BotMark bot={item} bots={bots} dark={dark} size={layout.rowAvatar} />
-                  <View style={{ flex: 1, gap: layout.rowTextGap }}>
-                    <View style={styles.nameRow}>
-                      <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flexShrink: 1 }]}>{item.name}</Text>
-                      {item.kind === 'group' ? (
-                        <Text style={[type.caption, { color: p.accent, backgroundColor: p.accentSoft, paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden' }]}>
-                          群聊{item.members ? ` · ${item.members.length} 成员` : ''}
-                        </Text>
-                      ) : null}
-                    </View>
-                    {blocked ? <Text style={[type.caption, { color: p.ink2 }]}>结果待确认，点击管理并核对</Text>
-                      : <Text numberOfLines={1} style={[type.rowPreview, { color: p.ink2 }]}>{previews[item.id] || '云端对话'}</Text>}
+              <Pressable accessibilityRole="button" accessibilityLabel={blocked ? `核对 ${item.name}（只读）` : `选择 ${item.name}`}
+                accessibilityHint={blocked ? '点按或长按核对云端状态' : '长按管理此 Bot'}
+                accessibilityActions={[{ name: 'longpress', label: blocked ? '核对云端状态' : '管理' }]}
+                onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') setMenuBot(item); }}
+                onPress={() => openBot(item)} onLongPress={() => setMenuBot(item)}
+                style={({ pressed }) => [styles.row, { backgroundColor: pressed ? p.hover : p.sidebar }]}>
+                <BotMark bot={item} bots={bots} dark={dark} size={layout.rowAvatar} />
+                <View style={{ flex: 1, gap: layout.rowTextGap }}>
+                  <View style={styles.nameRow}>
+                    <Text numberOfLines={1} style={[type.rowName, { color: p.ink, flexShrink: 1 }]}>{item.name}</Text>
+                    {item.kind === 'group' ? (
+                      <Text style={[type.caption, { color: p.accent, backgroundColor: p.accentSoft, paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.pill, overflow: 'hidden' }]}>
+                        群聊{item.members ? ` · ${item.members.length} 成员` : ''}
+                      </Text>
+                    ) : null}
                   </View>
-                </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={`管理 ${item.name}`} onPress={() => setMenuBot(item)} style={styles.more}>
-                  <DotsIcon size={20} color={p.ink3} />
-                </Pressable>
-              </View>
+                  {blocked ? <Text style={[type.caption, { color: p.ink2 }]}>结果待确认，点按或长按核对</Text>
+                    : <Text numberOfLines={1} style={[type.rowPreview, { color: p.ink2 }]}>{previews[item.id] || '云端对话'}</Text>}
+                </View>
+              </Pressable>
             );
           }}
           onEndReachedThreshold={0.4}
@@ -640,12 +641,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18, paddingTop: layout.groupGap, paddingBottom: 4,
   },
   groupCount: { fontVariant: ['tabular-nums'] },
-  row: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.card, marginHorizontal: 8, marginVertical: 2 },
-  select: {
-    flex: 1, minHeight: layout.rowMinHeight, flexDirection: 'row', alignItems: 'center',
-    gap: layout.avatarTextGap, paddingHorizontal: layout.rowHorizontalPadding, paddingVertical: layout.rowVerticalPadding,
+  // Issue #141: one full-width press target per row; no trailing menu button, placeholder or hidden hit area.
+  row: {
+    minHeight: layout.rowMinHeight, flexDirection: 'row', alignItems: 'center', gap: layout.avatarTextGap,
+    paddingHorizontal: layout.rowHorizontalPadding, paddingVertical: layout.rowVerticalPadding,
+    borderRadius: radius.card, marginHorizontal: 8, marginVertical: 2,
   },
-  more: { width: layout.touchTarget, minHeight: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', gap: 12, marginTop: 64 },
   sheetBody: { paddingHorizontal: 16, paddingTop: 4, gap: 12 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 4 },
