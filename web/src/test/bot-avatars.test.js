@@ -1,8 +1,35 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AVATAR_COLORS, AVATAR_SHAPES, DEFAULT_AVATAR, normalizeAvatar } from '../avatar.js';
 import { AURORA_STOPS, GEOMETRIC_COLORS, GEOMETRIC_SHAPES, geometricAvatarMarkup, geometricColorCss, geometricSilhouettePaths } from '../bot-avatars.js';
 
 const AURORA_CSS = 'linear-gradient(135deg,#85FB72 0%,#00E1BC 47%,#2188FF 100%)';
+
+// Issue #147: the mobile client (Android/iOS, Metro and Hermes) takes its Bot avatars from this
+// file through the re-export in mobile/src/ui/bot-avatars.js, the way it already takes the theme
+// core from theme/core.js. So the file may not start importing anything, loading JSON with import
+// attributes, or touching a platform global (same guard as theme-core.test.js), and the mobile
+// entry has to stay a re-export rather than a second copy of the tables.
+describe('跨端纯净度守卫（Issue #147）', () => {
+  it('bot-avatars.js 零 import、零 JSON 导入属性、零 DOM/Node/React Native 依赖', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/bot-avatars.js'), 'utf8');
+    expect(source).not.toMatch(/^\s*import\s/m);
+    expect(source).not.toMatch(/^\s*export\s+[^;\n]*\bfrom\s/m);
+    expect(source).not.toMatch(/with\s*\{\s*type/);
+    expect(source).not.toMatch(/\bdocument\b|\bwindow\b|\bprocess\b|\bBuffer\b|\bglobalThis\b|\brequire\s*\(|node:|react-native|\bfetch\b/);
+    // Only the seven documented exports leave the module.
+    const exported = [...source.matchAll(/^export\s+(?:const|function)\s+(\w+)/gm)].map(match => match[1]).sort();
+    expect(exported).toEqual(['AURORA_STOPS', 'GEOMETRIC_COLORS', 'GEOMETRIC_SHAPES', 'geometricAvatarMarkup', 'geometricColorCss', 'geometricSilhouettePaths'].sort());
+  });
+
+  it('移动端入口 bot-avatars.js 只是对本文件的重导出，不复制造型或配色表', () => {
+    const entry = readFileSync(resolve(process.cwd(), '../mobile/src/ui/bot-avatars.js'), 'utf8');
+    const statements = entry.split('\n').filter(line => line.trim() && !line.trim().startsWith('//'));
+    expect(statements).toEqual(["export * from '../../../web/src/bot-avatars.js';"]);
+    expect(entry).not.toMatch(/#2ADB5C|#2456FF|rotate\(10/);
+  });
+});
 
 describe('几何头像数据（Issue #138）', () => {
   it('沿用既有 20 个造型与 12 个配色的键名和顺序', () => {

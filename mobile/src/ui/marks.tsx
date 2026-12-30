@@ -1,19 +1,21 @@
-// Adapted from DS Bot d104d9ca18d69a35460f14e15dff4d553181433a.
-// Only local picker shapes/inks may reach the trusted SVG generator. No image URI.
+// Issue #147: a Bot's mark is the geometric avatar shared with the Web and desktop clients. The
+// vector data and the trusted SVG generator live in web/src/bot-avatars.js (re-exported by
+// ./bot-avatars.js); this file only wraps its markup for react-native-svg. Only whitelisted local
+// shapes and colors ever reach the generator. No image URI.
 import { useId, useMemo } from 'react';
 import { View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { computeGroupAvatarLayout, resolveGroupAvatarTiles } from '../../../server/group-avatar.mjs';
-import { characterMarkup, CHARACTER_COLORS, MASK_ID, PICKER_SHAPES, shapeOf } from '../visual/characters.js';
-import { INKS } from '../visual/inks.js';
+import { GEOMETRIC_COLORS, GEOMETRIC_SHAPES, geometricAvatarMarkup } from './bot-avatars.js';
 import { palette, useTheme } from '../ui/tokens';
 import { PeopleIcon } from '../ui/icons';
 import type { Avatar, Bot } from '../types';
 
+export const AVATAR_SHAPES: readonly string[] = Object.freeze(Object.keys(GEOMETRIC_SHAPES));
+export const AVATAR_COLORS: readonly string[] = Object.freeze(Object.keys(GEOMETRIC_COLORS));
 export const DEFAULT_AVATAR: Readonly<Avatar> = Object.freeze({ shape: 'star', color: 'blue' });
-const shapes = new Set<string>(PICKER_SHAPES);
-const colors = new Set<string>(CHARACTER_COLORS);
-const inks = INKS as Record<string, string[]>;
+const shapes = new Set<string>(AVATAR_SHAPES);
+const colors = new Set<string>(AVATAR_COLORS);
 export function normalizeAvatar(value: unknown): Avatar {
   const look = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
   return {
@@ -22,19 +24,18 @@ export function normalizeAvatar(value: unknown): Avatar {
   };
 }
 
-// The trusted SVG of one character. `maskId` scopes the mask and gradient ids to this one mark, so
-// two marks never resolve each other's definitions (Issue #136: every collage tile passes its own).
-function characterSvgXml(shape: string, color: string, dark: boolean, maskId: string): string {
-  const box = shapeOf(shape).size;
-  const inner = characterMarkup(shape, color).replaceAll(MASK_ID, maskId)
-    .replace(/var\(--bt-ink-(\w+)\)/g, (_match: string, name: string) => inks[name][dark ? 1 : 0]);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${box} ${box}">${inner}</svg>`;
+// The trusted SVG of one geometric avatar, character for character what the Web and desktop
+// clients draw. `maskId` scopes the clipPath and gradient ids to this one mark, so two marks never
+// resolve each other's definitions (Issue #136: every collage tile passes its own). The palettes
+// already hold up on light and dark surfaces, so the markup does not change with the scheme.
+export function geometricSvgXml(shape: string, color: string, maskId: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${geometricAvatarMarkup(shape, color, maskId)}</svg>`;
 }
 
-export function Mark({ look, dark, size = 24 }: { look: unknown; dark: boolean; size?: number }) {
+export function Mark({ look, size = 24 }: { look: unknown; dark?: boolean; size?: number }) {
   const id = `pm${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { shape, color } = normalizeAvatar(look);
-  const xml = useMemo(() => characterSvgXml(shape, color, dark, id), [shape, color, dark, id]);
+  const xml = useMemo(() => geometricSvgXml(shape, color, id), [shape, color, id]);
   const frame = Number.isFinite(size) && size > 0 ? size : 24;
   return <View style={{ width: frame, height: frame }} pointerEvents="none"><SvgXml xml={xml} width={frame} height={frame} /></View>;
 }
@@ -75,8 +76,8 @@ export function GroupMark({ members, bots, dark, size = 36, label = '' }: {
   // One SVG per tile, each with ids of its own; a tile without a usable avatar is a neutral block
   // and never reaches the SVG generator.
   const markup = useMemo(() => tiles.map((tile, index) => tile.avatar
-    ? characterSvgXml(tile.avatar.shape, tile.avatar.color, dark, `${baseId}_t${index}`)
-    : null), [tiles, dark, baseId]);
+    ? geometricSvgXml(tile.avatar.shape, tile.avatar.color, `${baseId}_t${index}`)
+    : null), [tiles, baseId]);
   const named = label.trim().length > 0;
   return (
     <View
