@@ -122,7 +122,7 @@ function shapesOf(mark) {
 const expectLocalDefinitions = container => {
   for (const svg of container.querySelectorAll('.qb-group-avatar-tile svg')) {
     const own = [...svg.querySelectorAll('[id]')].map(element => element.id);
-    const references = [...svg.querySelectorAll('[mask], [fill]')].flatMap(element => ['mask', 'fill']
+    const references = [...svg.querySelectorAll('[mask], [clip-path], [fill]')].flatMap(element => ['mask', 'clip-path', 'fill']
       .map(attribute => element.getAttribute(attribute))).filter(value => value?.startsWith('url(#'));
     for (const reference of references) expect(own).toContain(reference.slice(5, -1));
   }

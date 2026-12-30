@@ -324,6 +324,7 @@ body {
 .qb-model-retry { align-self: flex-start; min-height: 28px; padding: 4px 8px; font-size: 12px; }
 .bt-create-looks { border-color: var(--qb-color-border-subtle); background: var(--qb-color-surface-panel); }
 .bt-shape:hover, .bt-color:hover { background: var(--qb-color-state-hover); }
+.bt-color span { box-shadow: inset 0 0 0 1px var(--qb-color-border-subtle); }
 .bt-create-name { color: var(--qb-color-text-primary); }
 .bt-create-title { font-weight: 600; }
 
@@ -393,7 +394,7 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
 /* Issue #134: 群聊没有自选头像，由成员头像按 1–9 宫格拼接；空群显示群聊占位图标，缺失头像的成员显示中性占位点。 */
 .qb-group-avatar { display: inline-flex; position: relative; flex: none; border-radius: 22%; overflow: hidden; background: var(--qb-color-state-hover); box-shadow: inset 0 0 0 1px var(--qb-color-border-strong); color: var(--qb-color-text-secondary); }
 .qb-group-avatar-tile, .qb-group-avatar-fallback { position: absolute; line-height: 0; }
-.qb-group-avatar-tile svg { display: block; width: 100%; height: 100%; }
+.qb-group-avatar-tile svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .qb-group-avatar-fallback { border-radius: 30%; background: var(--qb-color-border-strong); }
 .qb-group-avatar-empty { margin: auto; width: 50%; height: 50%; display: grid; place-items: center; }
 .qb-group-avatar-empty svg { width: 100%; height: 100%; }

@@ -38,14 +38,14 @@ const tilesOf = mark => ({ count: mark.getAttribute('data-tiles'),
   drawn: mark.querySelectorAll('.qb-group-avatar-tile').length,
   placeholders: mark.querySelectorAll('.qb-group-avatar-fallback').length });
 
-// Every reference inside a tile's SVG must resolve to a definition of that same tile, and
-// no id may be shared by two tiles or two collages on the page.
+// Every reference inside a tile's SVG (its clipPath or aurora gradient) must resolve to a
+// definition of that same tile, and no id may be shared by two tiles or two collages on the page.
 function expectLocalDefinitions(container) {
   const all = ids(container);
   expect(new Set(all).size).toBe(all.length);
   for (const svg of container.querySelectorAll('.qb-group-avatar-tile svg')) {
     const own = [...svg.querySelectorAll('[id]')].map(element => element.id);
-    const references = [...svg.querySelectorAll('[mask], [fill]')].flatMap(element => ['mask', 'fill']
+    const references = [...svg.querySelectorAll('[mask], [clip-path], [fill]')].flatMap(element => ['mask', 'clip-path', 'fill']
       .map(attribute => element.getAttribute(attribute))).filter(value => value?.startsWith('url(#'));
     expect(references.length).toBeGreaterThan(0);
     for (const reference of references) expect(own).toContain(reference.slice(5, -1));
@@ -124,7 +124,7 @@ describe('GroupAvatar 组件', () => {
     expect(container.querySelectorAll('.qb-group-avatar[aria-hidden="true"]').length).toBe(1);
     const single = container.querySelector('.bt-mark');
     expect(single).toHaveAttribute('data-shape', 'gem');
-    expect(single.querySelector('mask')).not.toBeNull();
+    expect(single.querySelector('clipPath')).not.toBeNull();
     expect(container.querySelectorAll('.qb-group-avatar').length).toBe(2);
   });
 });
