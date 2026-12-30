@@ -10,7 +10,7 @@ import { AppError } from '../errors.mjs';
 
 const bot = { id: 'agent_demo', name: 'abc', avatar: { shape: 'star', color: 'blue' }, group: null, kind: 'chat' };
 const session = { id: 'sess_demo', botId: 'agent_demo', environmentId: 'env_demo', status: 'idle', archived: false, createdAt: null };
-const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null, speaker: null };
+const message = { id: 'evt_demo', sessionId: 'sess_demo', role: 'assistant', text: '你好', images: [], createdAt: null, speaker: null, sender: null };
 const syncedAt = '2026-05-18T15:27:11.187Z';
 const secret = 'TEST-ONLY-PAT-MUST-NEVER-REACH-SQLITE';
 async function withCache(fn) {
@@ -380,6 +380,37 @@ test('session createdAt keeps valid ISO strings and repairs missing or malformed
     }
     cache.savePage('session-created', { session: { ...session, createdAt } });
     assert.equal(cache.readPage('session-created').session.createdAt, createdAt);
+  });
+});
+
+test('Issue #148 message sender projects, legacy rows read null and an archived sender never hides the received history', async () => {
+  await withCache(async (cache) => {
+    const target = { id: 'agent_target', name: '小助手', avatar: { shape: 'star', color: 'blue' }, group: null, kind: 'chat' };
+    const session = { id: 'sess_t', botId: 'agent_target', environmentId: 'env_demo', status: 'idle', archived: false, createdAt: null };
+    cache.applyMetadata([{ id: 'agent_source', name: '来源', avatar: { shape: 'star', color: 'blue' }, group: null, kind: 'chat' }, target], [session], syncedAt);
+    const sender = { kind: 'bot', botId: 'agent_source', name: '来源', avatar: { shape: 'whale', color: 'cyan' }, archived: false };
+    cache.upsertMessages('sess_t', [
+      { id: 'evt_relay', sessionId: 'sess_t', role: 'user', text: '今晚8点同步进度', images: [], createdAt: null, speaker: null, sender },
+      { id: 'evt_legacy', sessionId: 'sess_t', role: 'user', text: '旧行', images: [], createdAt: null },
+      { id: 'evt_human', sessionId: 'sess_t', role: 'user', text: '人类消息', images: [], createdAt: null, speaker: null, sender: null },
+    ]);
+    const messages = cache.listMessages('sess_t');
+    assert.deepEqual(messages.find(m => m.id === 'evt_relay').sender, sender);
+    assert.equal(messages.find(m => m.id === 'evt_legacy').sender, null);
+    assert.equal(messages.find(m => m.id === 'evt_human').sender, null);
+    // Strict shape: only a Bot projection with the five known fields is stored.
+    for (const malformed of [{ botId: 'agent_x', name: 'n', avatar: null, archived: true }, { ...sender, kind: 'human' },
+      { ...sender, botId: '' }, { ...sender, archived: 'no' }, { ...sender, avatar: { shape: 'nope', color: 'blue' } }, { ...sender, extra: 1 }]) {
+      assert.throws(() => cache.upsertMessages('sess_t', [{ id: 'bad', sessionId: 'sess_t', role: 'user', text: 'x', speaker: null, sender: malformed }]), { code: 'CACHE_ERROR' });
+    }
+    // Archiving the source later keeps the target's timeline page and flags the sender.
+    cache.markBotArchived('agent_source', '2026-02-01T00:00:00Z');
+    cache.savePage('timeline-page', { items: [{ ...messages.find(m => m.id === 'evt_relay') }], nextPage: null });
+    const page = cache.readPage('timeline-page');
+    assert.equal(page.items.length, 1);
+    assert.deepEqual(page.items[0].sender, sender);
+    // The source's own rows are gone, as for any archived Bot.
+    assert.equal(cache.readBot('agent_source'), null);
   });
 });
 

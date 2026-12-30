@@ -6,7 +6,7 @@ import { SettingsMenu } from './SettingsMenu.jsx';
 import { relativeSyncTime } from '../sync-time.js';
 import { clampContextMenuPosition } from '../context-menu-position.js';
 
-export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup, onOpenMembers, onDelete, onMove, onOpenMove, onHome, onUpdatePat, onCheckUpdate, onDisconnect, configBusy = false, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], membersIds = [], groupRosters = {}, activeBusy = false, renaming, previews = {}, selectedPreview = null }) {
+export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup, onOpenMembers, onDelete, onMove, onOpenMove, onHome, onUpdatePat, onCheckUpdate, onDisconnect, configBusy = false, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], membersIds = [], groupRosters = {}, activeBusy = false, renaming, previews = {}, selectedPreview = null, unreadIds = [] }) {
   // 右键菜单位于视口坐标；折叠态（窄轨放不下菜单）或目标 Bot 已不在列表时视为关闭。
   const [menu, setMenu] = useState(null);
   const [menuStyle, setMenuStyle] = useState(null);
@@ -138,8 +138,11 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup
     return <div key={bot.id} className="qb-bot-row" data-kind={bot.kind === 'group' ? 'group' : undefined} draggable={canDrag(bot)}
       onDragStart={event => { if (!canDrag(bot)) { event.preventDefault(); return; } dragged.current = bot.id; setMenu(null); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('application/x-qoderbot-id', bot.id); }}
       onDragEnd={() => { dragged.current = null; setDropTarget(null); }}>
-      <Row ref={editor ? undefined : node => { if (node) rowButtons.current.set(bot.id, node); else rowButtons.current.delete(bot.id); }} type={editor ? undefined : 'button'} className="bt-row" aria-label={editor ? undefined : `打开 Bot ${bot.name}`} aria-current={selectedId === bot.id ? 'page' : undefined} onClick={editor ? undefined : () => onSelect(bot)} onContextMenu={contextMenu} onKeyDown={editor ? undefined : menuKeyShortcut}>
-        <EntityAvatar bot={bot} members={bot.kind === 'group' ? groupRosters[bot.id] ?? bot.members : null} bots={bots} label={`${bot.name}头像`} size={32} />{!collapsed && <span className="bt-row-body"><span className="bt-row-name">{editor
+      <Row ref={editor ? undefined : node => { if (node) rowButtons.current.set(bot.id, node); else rowButtons.current.delete(bot.id); }} type={editor ? undefined : 'button'} className="bt-row" aria-label={editor ? undefined : `打开 Bot ${bot.name}${unreadIds.includes(bot.id) ? '，有来自其他 Bot 的新消息' : ''}`} aria-current={selectedId === bot.id ? 'page' : undefined} onClick={editor ? undefined : () => onSelect(bot)} onContextMenu={contextMenu} onKeyDown={editor ? undefined : menuKeyShortcut}>
+        <EntityAvatar bot={bot} members={bot.kind === 'group' ? groupRosters[bot.id] ?? bot.members : null} bots={bots} label={`${bot.name}头像`} size={32} />
+        {/* v22: this view just delivered a message to this Bot on the user's behalf; cleared on open. */}
+        {unreadIds.includes(bot.id) && <span className="qb-unread-dot" role="img" aria-label="新收到的 Bot 消息" />}
+        {!collapsed && <span className="bt-row-body"><span className="bt-row-name">{editor
           ? <input ref={nameInput} className="qb-bot-name" aria-label={`重命名 Bot ${bot.name}`} aria-invalid={!!failure} aria-describedby={failure ? `rename-error-${bot.id}` : undefined} value={editor.name} onChange={event => renaming.change(event.target.value)}
             onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
             onKeyDown={event => {

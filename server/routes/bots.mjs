@@ -58,6 +58,11 @@ export function createBotsRouter({ business, botService, sessionService, runtime
     validateObject(req.body);
     res.json(await botService.deleteBot(req.context, req.params.botId));
   });
+  // Issue #148 (v22): read-only check of one relayed message; never writes or re-delivers.
+  router.post('/:botId/relay/check', business, async (req, res) => {
+    validateObject(req.body, ['operationId', 'targetBotId']);
+    res.json(await runtime.executeInContext('checkRelayDelivery', { botId: req.params.botId, ...req.body }, req.context));
+  });
   router.get('/:botId/session', business, async (req, res) => {
     res.json(await sessionService.findSession(req.context, req.params.botId));
   });

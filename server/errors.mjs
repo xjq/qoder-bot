@@ -18,6 +18,8 @@ const DEFINITIONS = Object.freeze({
   CONTEXT_WINDOW_UNSUPPORTED: [409, '所选模型不支持所需的上下文窗口'],
   BOT_ARCHIVED: [410, 'Bot 已归档'],
   GROUP_MEMBER_INVALID: [400, '群成员无效：须为当前账号下存在且未归档的普通 Bot，不能重复或嵌套群聊'],
+  RELAY_TURN_LIMIT: [409, '单轮最多向其他 Bot 发送 3 条消息'],
+  RELAY_HOP_LIMIT: [409, '来自其他 Bot 的消息不可再次转发，防止循环调用'],
   GROUP_NO_MEMBER_REPLY: [409, '本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试'],
   FILE_TOOLS_UNAVAILABLE: [409, '该 Bot 不支持文件读取'],
   VAULT_UNAVAILABLE: [409, 'Vault 不可用，请核对 Bot 的 Vault 绑定与云端状态'],

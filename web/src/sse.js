@@ -73,7 +73,14 @@ function checkedEvent(value, sessionId) {
         && typeof speaker.archived === 'boolean'
         && (speaker.avatar === null || (speaker.avatar && typeof speaker.avatar === 'object'
           && AVATAR_SHAPES.includes(speaker.avatar.shape) && AVATAR_COLORS.includes(speaker.avatar.color))));
-      if (message && string(message.id) && message.id.length && message.sessionId === sessionId && ['user', 'assistant'].includes(message.role) && string(message.text) && (message.createdAt === null || string(message.createdAt)) && imagesOk && speakerOk) return value;
+      // v22 sender: the Bot that relayed a user turn, or null. Same strictness as speaker.
+      const sender = message?.sender;
+      const senderOk = sender === undefined || sender === null || (sender && typeof sender === 'object' && !Array.isArray(sender)
+        && sender.kind === 'bot' && string(sender.botId) && sender.botId.length && string(sender.name)
+        && typeof sender.archived === 'boolean'
+        && (sender.avatar === null || (sender.avatar && typeof sender.avatar === 'object'
+          && AVATAR_SHAPES.includes(sender.avatar.shape) && AVATAR_COLORS.includes(sender.avatar.color))));
+      if (message && string(message.id) && message.id.length && message.sessionId === sessionId && ['user', 'assistant'].includes(message.role) && string(message.text) && (message.createdAt === null || string(message.createdAt)) && imagesOk && speakerOk && senderOk) return value;
       break;
     }
     case 'session.status':
@@ -86,6 +93,23 @@ function checkedEvent(value, sessionId) {
     case 'routine.result':
       if (string(value.eventId) && value.eventId.length && ['created', 'failed', 'unknown'].includes(value.status)) return value;
       break;
+    case 'bot_message.result': {
+      // v22: outcome of one cross-Bot message. `target` is null when the call was refused
+      // before the target could be resolved; the ids are null when nothing was delivered (yet).
+      const avatarOk = avatar => avatar === null || (avatar && typeof avatar === 'object' && !Array.isArray(avatar)
+        && AVATAR_SHAPES.includes(avatar.shape) && AVATAR_COLORS.includes(avatar.color));
+      const target = value.target;
+      const targetOk = target === null || (target && typeof target === 'object' && !Array.isArray(target)
+        && string(target.botId) && target.botId.length && string(target.name) && avatarOk(target.avatar));
+      const error = value.error;
+      if (string(value.eventId) && value.eventId.length && ['sent', 'failed', 'unknown'].includes(value.status) && targetOk
+        && (value.targetSessionId === null || string(value.targetSessionId) && value.targetSessionId.length > 0)
+        && (value.targetMessageId === null || string(value.targetMessageId) && value.targetMessageId.length > 0)
+        && string(value.preview)
+        && (error === null || (error && typeof error === 'object' && !Array.isArray(error)
+          && string(error.code) && error.code.length && string(error.message) && typeof error.retryable === 'boolean'))) return value;
+      break;
+    }
     case 'error':
       if (value.error && string(value.error.code) && string(value.error.message) && typeof value.error.retryable === 'boolean') return value;
       break;

@@ -5,6 +5,9 @@ export const MOVIE_WELCOME_REPLY = '你好，我是电影大师！你可以问�
 // C161: group scenarios seed an extra Coordinator + an archived member. The default `normal`
 // identity stays byte-identical so single-chat regressions keep their original fixture.
 export const GROUP_SCENARIOS = Object.freeze(['group-chat', 'group-no-reply', 'group-member-conflict', 'group-member-unknown', 'group-slow-reply']);
+// Issue #148: cross-Bot relay scenarios. `bot-relay` also seeds one earlier relayed turn in the
+// second Bot's history so its origin header is visible right after switching to it.
+export const RELAY_SCENARIOS = Object.freeze(['bot-relay', 'bot-relay-busy', 'bot-relay-unknown']);
 
 export function createIdentity(identity, scenario = 'normal') {
   const suffix = identity.toUpperCase();
@@ -87,6 +90,14 @@ export function createIdentity(identity, scenario = 'normal') {
       message(`evt_mock_${identity}_g_retired`, groupSession, 'assistant', '我也说一句：记得带水。', '2026-01-01T11:00:04.000Z', speaker(retiredId, retiredName, null, true)),
     ]);
   }
+  if (scenario === 'bot-relay') {
+    // v22: a user turn that arrived from another Bot carries an authoritative `sender`.
+    history.get(bunnySession).push(
+      { ...message(`evt_mock_${identity}_relay_in`, bunnySession, 'user', '请帮我汇总明天的日程安排', '2026-01-01T11:30:00.000Z'),
+        sender: { kind: 'bot', botId: starId, name: `星星助手 ${suffix}`, avatar: starLook, archived: false } },
+      message(`evt_mock_${identity}_relay_answer`, bunnySession, 'assistant', '好的，明天的日程我已记下，晚上给你汇总。', '2026-01-01T11:30:01.000Z'),
+    );
+  }
   if (scenario === 'empty') {
     bots.clear();
     sessions.clear();
@@ -152,6 +163,8 @@ export function createIdentity(identity, scenario = 'normal') {
     bots, sessions, history, vaults, vaultEntries, models, botModels, routines,
     environment: scenario === 'no-environment' ? null : { id: `env_mock_${identity}_default`, name: 'qoder-bot-env' },
     operations: new Map(), pages: new Map(), runs: new Map(), hiddenMessageIds: new Set(), syncedAt: MOCK_TIME,
+    // Issue #148: the relay whose delivery the mock reports as unknown, confirmed by the check route.
+    relayUnknown: null,
   };
 }
 

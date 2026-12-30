@@ -1,5 +1,6 @@
 import { AppError, asAppError, errorEnvelope } from './errors.mjs';
-import { cloudPage, collectPages, normalizeMessage } from './sync-service.mjs';
+import { cloudPage, collectPages, normalizeMessage, normalizeEventMessages } from './sync-service.mjs';
+import { hasRelayUserPrefix, parseRelayMetaEvent } from './bot-format.mjs';
 import { normalizeThreads, groupMessageContext } from './group-speakers.mjs';
 
 const encoder = new TextEncoder();
@@ -8,6 +9,11 @@ const byteLength = value => encoder.encode(value).byteLength;
 const BUFFER_LIMIT = 1024 * 1024;
 const HEARTBEAT_MS = 15000;
 const STATE_COUNT_LIMIT = 4096;
+// Issue #148: a relayed user.message is held this long for its adjacent system.message record.
+const RELAY_HOLD_MS = 100;
+// Identity, configuration and source-archive failures stop the stream; any other failure of a
+// client-executed tool is reported to the Bot as that tool's result.
+const TOOL_FATAL_CODES = ['CONFIG_CHANGED', 'PAT_INVALID', 'PAT_REQUIRED', 'BOT_ARCHIVED'];
 // Retain final IDs until resync so cache failures cannot resurrect late deltas.
 const checkStateLimit = (bytes, count) => {
   if (bytes > BUFFER_LIMIT || count > STATE_COUNT_LIMIT) throw new AppError('SYNC_FAILED');
@@ -126,14 +132,24 @@ function normalizeRawFrame(raw, sessionId, group = null) {
 }
 
 export async function runSessionStream(client, sessionId, cursor,
-  { context, botService, sessionService, routineService, skillService, rotationService, onEvent, onHeartbeat = () => {}, onOpen = () => {}, onInterrupt = () => {} }) {
-  let reader, upstreamBody, releaseStream, releaseRotation, timer, stopReason, finished = false;
+  { context, botService, sessionService, routineService, skillService, rotationService, botRelayService, onEvent, onHeartbeat = () => {}, onOpen = () => {}, onInterrupt = () => {} }) {
+  let reader, upstreamBody, releaseStream, releaseRotation, timer, stopReason, finished = false, pendingRead = null;
   let rotationExit = false;
   const discardBody = body => { try { Promise.resolve(body?.cancel()).catch(() => {}); } catch { /* Closed upstream. */ } };
   let buffering = false, pumpDone = true, bufferedBytes = 0, warning = false;
   let lastWrite = Date.now();
   const chunks = [], completeIds = new Set(), hiddenIds = new Set();
   let idBytes = 0;
+  // Issue #148: relay state. Custom tool calls the core answers itself pause the cloud turn
+  // until the result is returned; the idle frame the cloud emits meanwhile ("requires_action")
+  // is not a real end of turn and is folded into a cursor.
+  const handledCustomToolIds = new Set();
+  let currentTurnHop = null, turnRelayCount = 0;
+  let pendingRelay = null, relayTimer, relayDue, notifyRelayDue;
+  // A fresh, unresolved signal per held message; the hold timer resolves it.
+  const armRelaySignal = () => { relayDue = new Promise(resolve => { notifyRelayDue = resolve; }); };
+  armRelaySignal();
+  let flushPendingRelay = async () => {};
   const checkId = id => checkStateLimit(idBytes + byteLength(id), completeIds.size + hiddenIds.size + 1);
   const forgetHidden = id => { if (hiddenIds.delete(id)) idBytes -= byteLength(id); };
   const originalWarning = context.cacheWarning;
@@ -180,8 +196,15 @@ export async function runSessionStream(client, sessionId, cursor,
         timer = setTimeout(() => resolve({ heartbeat: true }), Math.max(0, HEARTBEAT_MS - (Date.now() - lastWrite)));
       });
       let result;
-      try { result = await wait(Promise.race([promise, heartbeat])); }
+      try { result = await wait(Promise.race([promise, heartbeat, ...(pendingRelay ? [relayDue] : [])])); }
       finally { clearTimeout(timer); timer = undefined; }
+      // The held user.message got no adjacent record in time: release it before waiting again.
+      if (result?.relay) {
+        check();
+        await flushPendingRelay();
+        lastWrite = Date.now();
+        continue;
+      }
       if (!result?.heartbeat) return result;
       check();
       if (await wait(Promise.resolve().then(() => onHeartbeat())) === false) throw new AppError('CONFIG_CHANGED');
@@ -261,21 +284,18 @@ export async function runSessionStream(client, sessionId, cursor,
         context.controller.abort();
       }).finally(() => { pumpDone = true; });
     }
-    const history = [];
+    const history = [], rawHistory = [];
     if (!cursor) {
       let page = null, historyBytes = 0, pageBytes = 0;
       const seen = new Set();
       do {
         const result = cloudPage(await wait(Promise.race([client.listEvents(sessionId, page), pumpFailure])));
         check();
+        // Raw events are collected whole: a relayed message and its record may sit on
+        // different pages, so pairing happens once, in chronological order, afterwards.
         for (const raw of result.data) {
           if (group) { markDirty(raw); await ensureThreads(); }
-          const normalized = normalizeCloudFrame({ id: null, data: JSON.stringify(raw) }, sessionId, groupContext);
-          if (normalized) {
-            historyBytes += byteLength(JSON.stringify(normalized));
-            checkStateLimit(historyBytes, history.length + 1);
-            history.push(normalized);
-          }
+          rawHistory.push(raw);
         }
         page = result.nextPage;
         if (page && seen.has(page)) throw cloudError();
@@ -285,8 +305,29 @@ export async function runSessionStream(client, sessionId, cursor,
           seen.add(page);
         }
       } while (page);
-      history.reverse();
+      rawHistory.reverse();
       buffering = false;
+      // Issue #148: a user.message counts as relayed only when the next event is its valid
+      // system.message record; the projection (stripped first line, authoritative sender)
+      // replaces the plain one before anything is cached or written.
+      const relayed = new Map();
+      if (!group) {
+        const withoutData = message => ({ ...message, images: message.images.map(image => ({ ...image, data: null })) });
+        const messages = normalizeEventMessages(rawHistory, sessionId, { cache: ctx.cache, cacheWarning: () => ctx.cacheWarning() });
+        for (const message of messages) if (message.sender) relayed.set(message.id, withoutData(message));
+        // The turn in progress when the stream opens decides whether a relay is allowed next.
+        const latest = messages.findLastIndex(message => message.role === 'user');
+        currentTurnHop = latest < 0 ? 0 : relayed.has(messages[latest].id) ? 1 : 0;
+      }
+      for (const raw of rawHistory) {
+        const normalized = normalizeCloudFrame({ id: null, data: JSON.stringify(raw) }, sessionId, groupContext);
+        if (!normalized) continue;
+        const override = normalized.event.type === 'message.complete' ? relayed.get(normalized.event.message.id) : null;
+        if (override) normalized.event = { type: 'message.complete', message: override };
+        historyBytes += byteLength(JSON.stringify(normalized));
+        checkStateLimit(historyBytes, history.length + 1);
+        history.push(normalized);
+      }
     }
     check();
     await wait(Promise.resolve().then(() => onOpen()));
@@ -310,6 +351,12 @@ export async function runSessionStream(client, sessionId, cursor,
       if (group && event.type === 'message.complete') {
         if (event.message.role === 'user') { group.turnActive = true; group.replies = 0; group.cancelledStop = false; }
         else group.replies++;
+      }
+      if (event.type === 'message.complete' && event.message.role === 'user' && !event.message.sender) {
+        // A message typed by the human user starts a new turn: per-turn relay bookkeeping restarts.
+        // (A relayed message, which carries a sender, is handled where it is paired.)
+        currentTurnHop = 0;
+        turnRelayCount = 0;
       }
       if (event.type === 'message.complete') {
         ctx.assertCurrent();
@@ -340,7 +387,13 @@ export async function runSessionStream(client, sessionId, cursor,
       if (frameId !== null) { completeIds.add(frameId); idBytes += byteLength(frameId); }
       await flushWarning();
       if (groupHint) await write({ type: 'error', sessionId, ...errorEnvelope(new AppError('GROUP_NO_MEMBER_REPLY')) });
-      if (event.type === 'session.status' && event.status === 'idle') rotationService?.noteIdle(ctx, session.botId, sessionId);
+      if (event.type === 'session.status' && event.status === 'idle') {
+        // A confirmed end of turn (never a tool pause, which never reaches here) closes the
+        // per-turn relay bookkeeping.
+        handledCustomToolIds.clear();
+        turnRelayCount = 0;
+        rotationService?.noteIdle(ctx, session.botId, sessionId);
+      }
       if (event.type === 'session.status' && (event.archived || event.status === 'unavailable')) {
         throw new AppError(event.archived ? 'BOT_ARCHIVED' : 'SESSION_UNAVAILABLE');
       }
@@ -402,6 +455,70 @@ export async function runSessionStream(client, sessionId, cursor,
       }
       return { type: 'skill.result', sessionId, eventId: id, status: outcome.status, skill: outcome.skill, error: outcome.error };
     };
+    const sendToolResult = async (id, text) => {
+      try { await ctx.client.sendCustomToolResult(sessionId, id, text); check(); return true; }
+      catch (error) {
+        check();
+        const safe = asAppError(error);
+        if (TOOL_FATAL_CODES.includes(safe.code)) throw safe;
+        return false;
+      }
+    };
+    const answerPeerListTool = async (raw, id) => {
+      let text;
+      try {
+        const peers = await botRelayService.listPeerBots(ctx, session.botId, { id, name: raw.name, input: raw.input });
+        text = peers.length
+          ? `可以接收消息的 Bot 列表（JSON 数组，每项含 botId、name、groupName）：${JSON.stringify(peers)}`
+          : '当前账号下没有其他可以接收消息的 Bot。';
+      } catch (error) {
+        check();
+        const safe = asAppError(error);
+        if (TOOL_FATAL_CODES.includes(safe.code)) throw safe;
+        text = `无法获取可联系的 Bot 列表：${safe.message}`;
+      }
+      await sendToolResult(id, text);
+      return { type: 'cursor', sessionId };
+    };
+    const answerPeerMessageTool = async (raw, id) => {
+      turnRelayCount += 1;
+      let outcome;
+      try {
+        outcome = await botRelayService.sendBotMessage(ctx, session.botId, sessionId, { id, name: raw.name, input: raw.input },
+          { turnHop: currentTurnHop, turnRelayCount });
+      } catch (error) {
+        check();
+        const safe = asAppError(error);
+        if (TOOL_FATAL_CODES.includes(safe.code)) throw safe;
+        outcome = { status: 'failed', target: null, targetSessionId: null, targetMessageId: null, preview: '', error: errorEnvelope(safe).error };
+      }
+      const targetName = outcome.target?.name || '目标 Bot';
+      const text = outcome.status === 'sent'
+        ? `已成功发送消息给「${targetName}」（消息 ID：${outcome.targetMessageId}）。请在当前对话中用一句话简短告知用户已发送。`
+        : outcome.status === 'failed'
+          ? `未能发送给「${targetName}」：${outcome.error.message}。请在当前对话中简短告知用户未发送及原因。`
+          : `发往「${targetName}」的结果待确认，请告知用户先核对目标对话，不要自动重试。`;
+      if (!await sendToolResult(id, text) && outcome.status === 'sent') {
+        // The target received the message but the source Bot was not told. The delivery is
+        // never repeated; the UI can confirm it read-only and the IDs are kept for that.
+        outcome = { ...outcome, status: 'unknown', error: errorEnvelope(new AppError('SEND_OUTCOME_UNKNOWN')).error };
+      }
+      return { type: 'bot_message.result', sessionId, eventId: id, status: outcome.status, target: outcome.target,
+        targetSessionId: outcome.targetSessionId, targetMessageId: outcome.targetMessageId, preview: outcome.preview, error: outcome.error };
+    };
+    const relayHoldDue = () => pendingRelay && relayTimer === undefined;
+    const relayText = raw => Array.isArray(raw.content)
+      ? raw.content.filter(block => object(block) && block.type === 'text').map(block => block.text).join('') : '';
+    // Releases a held user.message that got no adjacent record: it stays plain user text with
+    // no sender, exactly as typed.
+    flushPendingRelay = async () => {
+      const held = pendingRelay?.raw;
+      pendingRelay = null;
+      clearTimeout(relayTimer);
+      relayTimer = undefined;
+      if (!held) return;
+      await processFrame(normalizeRawFrame(held, sessionId, groupContext));
+    };
     const processChunk = async chunk => {
       if (chunk.byteLength > BUFFER_LIMIT) throw cloudError();
       parser.push(decoder.decode(chunk, { stream: true }));
@@ -414,10 +531,42 @@ export async function runSessionStream(client, sessionId, cursor,
           markDirty(raw);
           await ensureThreads();
         }
+        if (relayHoldDue()) await flushPendingRelay();
+        // Issue #148: pair a held user.message with the record that follows it. The two are
+        // one atomic batch upstream, so a real relay never waits for the hold timer.
+        if (pendingRelay && parseRelayMetaEvent(raw)) {
+          const held = pendingRelay.raw, meta = parseRelayMetaEvent(raw);
+          const userFrameId = eventId(held.id);
+          pendingRelay = null;
+          clearTimeout(relayTimer);
+          relayTimer = undefined;
+          const [message] = normalizeEventMessages([held, raw], sessionId, { cache: ctx.cache, cacheWarning: () => ctx.cacheWarning() });
+          check();
+          await processFrame({ event: { type: 'message.complete', sessionId,
+            message: { ...message, images: message.images.map(image => ({ ...image, data: null })) } }, frameId: userFrameId });
+          currentTurnHop = meta.hop;
+        } else if (pendingRelay) await flushPendingRelay();
+        if (!group && raw.type === 'user.message' && hasRelayUserPrefix(relayText(raw))) {
+          pendingRelay = { raw };
+          armRelaySignal();
+          relayTimer = setTimeout(() => { relayTimer = undefined; notifyRelayDue({ relay: true }); }, RELAY_HOLD_MS);
+          continue;
+        }
+        if (raw.type === 'session.status_idle' && raw.stop_reason?.type === 'requires_action'
+          && Array.isArray(raw.stop_reason.event_ids) && raw.stop_reason.event_ids.length > 0
+          && raw.stop_reason.event_ids.every(toolEventId => handledCustomToolIds.has(toolEventId))) {
+          // The turn only waits for a tool result this core is already returning: not an idle.
+          await processFrame({ event: { type: 'cursor', sessionId }, frameId: eventId(raw.id) });
+          continue;
+        }
         if (raw.type === 'agent.custom_tool_use' && typeof raw.name === 'string') {
           const answer = routineService && raw.name === routineService.toolName ? answerRoutineTool
-            : skillService && raw.name === skillService.toolName ? answerSkillTool : null;
+            : skillService && raw.name === skillService.toolName ? answerSkillTool
+              : botRelayService && raw.name === botRelayService.listToolName ? answerPeerListTool
+                : botRelayService && raw.name === botRelayService.sendToolName ? answerPeerMessageTool : null;
           if (answer) {
+            if (handledCustomToolIds.size >= STATE_COUNT_LIMIT) throw cloudError();
+            handledCustomToolIds.add(eventId(raw.id));
             const customToolId = eventId(raw.id);
             if (!completeIds.has(customToolId)) {
               await processFrame({ event: await answer(raw, customToolId), frameId: customToolId });
@@ -468,9 +617,14 @@ export async function runSessionStream(client, sessionId, cursor,
         continue;
       }
       if (!pumpDone) { await waitLive(pump); continue; }
-      const chunk = await waitLive(reader.read());
+      if (relayHoldDue()) await flushPendingRelay();
+      // One read in flight at a time: a relay hold that expires while waiting must not make
+      // this loop drop the chunk that read will deliver.
+      const chunk = await waitLive(pendingRead ??= reader.read());
       check();
+      pendingRead = null;
       if (chunk.done) {
+        await flushPendingRelay();
         parser.push(decoder.decode());
         parser.finish();
         break;
@@ -485,6 +639,10 @@ export async function runSessionStream(client, sessionId, cursor,
     finished = true;
     buffering = false;
     clearTimeout(timer);
+    clearTimeout(relayTimer);
+    relayTimer = undefined;
+    pendingRelay = null;
+    handledCustomToolIds.clear();
     context.signal.removeEventListener('abort', onAbort);
     releaseStream?.();
     releaseRotation?.();

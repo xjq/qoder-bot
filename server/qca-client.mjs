@@ -182,6 +182,16 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     },
     updateSessionMetadata: (id, metadata) => request('/sessions/' + segment(id),
       { operation: 'updateSession', resource: 'session', method: 'POST', input: { metadata } }),
+    // Issue #148 (probe 2026-12-30): an existing Session accepts a direct `agent.tools`
+    // replacement without the beta header; every tool is resent, so callers merge first.
+    updateSessionTools: (id, tools) => {
+      if (!Array.isArray(tools) || tools.some(tool => !tool || typeof tool !== 'object' || typeof tool.type !== 'string')) {
+        throw new AppError('INVALID_INPUT');
+      }
+      return request('/sessions/' + segment(id), { operation: 'updateSession', resource: 'session', method: 'POST', input: { agent: { tools } } });
+    },
+    updateAgentTools: async (id, tools, version) => request('/agents/' + segment(id),
+      { operation: 'updateAgent', resource: 'agent', method: 'POST', input: { tools, version } }),
     updateSessionModel: (id, model) => request('/sessions/' + segment(id),
       { operation: 'updateSession', resource: 'session', method: 'POST',
         extraHeaders: { 'x-qoder-beta': SESSION_AGENT_PATCH_BETA },
@@ -210,6 +220,10 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
       { operation: 'addSessionResource', resource: 'session', method: 'POST', input: { type: 'file', file_id: fileId }, timeoutMs: 120000 }),
     sendMessage: async (sessionId, content) => request('/sessions/' + segment(sessionId) + '/events', {
       operation: 'sendMessage', resource: 'session', method: 'POST', input: { events: [{ type: 'user.message', content }] } }),
+    // Issue #148: one atomic event batch on a Session (a relayed user.message immediately
+    // followed by its system.message record). Same outcome mapping as sendMessage.
+    sendEvents: async (sessionId, events) => request('/sessions/' + segment(sessionId) + '/events',
+      { operation: 'sendMessage', resource: 'session', method: 'POST', input: { events } }),
     cancelSession: async (sessionId) => request('/sessions/' + segment(sessionId) + '/cancel',
       { operation: 'cancelSession', resource: 'session', method: 'POST' }),
     sendCustomToolResult: async (sessionId, customToolUseId, text) => request('/sessions/' + segment(sessionId) + '/events', {

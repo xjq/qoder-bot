@@ -70,6 +70,21 @@ function projectSpeaker(value) {
   return { botId: value.botId, name: value.name,
     avatar: avatar === null ? null : { shape: avatar.shape, color: avatar.color }, archived: value.archived };
 }
+// Issue #148: nullable relay sender; legacy rows without it read null (no forced rebuild).
+// `kind` is always 'bot' for now and is part of the strict shape, so a later sender kind never
+// reads back as this one.
+function projectSender(value) {
+  if (value === null || value === undefined) return null;
+  if (!object(value) || value.kind !== 'bot' || Object.keys(value).some(key => !['kind', 'botId', 'name', 'avatar', 'archived'].includes(key))
+    || typeof value.botId !== 'string' || !value.botId
+    || typeof value.name !== 'string' || typeof value.archived !== 'boolean') throw new AppError('CACHE_ERROR');
+  const avatar = value.avatar;
+  if (avatar !== null && (!object(avatar) || !SHAPES.includes(avatar.shape) || !COLORS.includes(avatar.color))) {
+    throw new AppError('CACHE_ERROR');
+  }
+  return { kind: 'bot', botId: value.botId, name: value.name,
+    avatar: avatar === null ? null : { shape: avatar.shape, color: avatar.color }, archived: value.archived };
+}
 export function projectMessage(value) {
   if (!object(value) || !['user', 'assistant'].includes(value.role) || typeof value.text !== 'string') {
     throw new AppError('CACHE_ERROR');
@@ -81,7 +96,7 @@ export function projectMessage(value) {
       data: null,
     })) : [],
     createdAt: typeof value.createdAt === 'string' ? value.createdAt : null,
-    speaker: projectSpeaker(value.speaker) };
+    speaker: projectSpeaker(value.speaker), sender: projectSender(value.sender) };
 }
 function nullableString(value) {
   if (value !== null && typeof value !== 'string') throw new AppError('CACHE_ERROR');

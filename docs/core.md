@@ -22,6 +22,7 @@
 | [qca-client.mjs](../server/qca-client.mjs) | Managed 上游访问、认证、分页、超时及安全错误映射；生产固定基址，测试注入，不从 HTTP 输入读取任意 URL。 |
 | [bot-defaults.mjs](../server/bot-defaults.mjs)、[bot-format.mjs](../server/bot-format.mjs) | 默认模型、输入校验（含可选 `modelId`）、名字与白名单头像映射、模型目录校验与白名单投影、创建时所选模型解析。 |
 | [bot-service.mjs](../server/bot-service.mjs) | Bot 创建/列表/状态/归档、按 PAT 缓存标识与 botId 的共享操作守卫、Session 预占及本地流登记；群聊创建与成员增删/只读核对（C022）复用同一守卫范式。 |
+| [bot-relay-service.mjs](../server/bot-relay-service.mjs) | 跨 Session 单向投递（Issue #148，C002）：`listPeerBots` 全分页列出可联系的普通单聊 Bot 最小投影；`sendBotMessage` 校验输入与护栏后向目标 Session 原子提交 `[user.message, system.message]`，写入结果未知时只读核对、不重放；`checkRelayDelivery` 供只读核对路由使用。规则与取证见 [C002 归档](./features/2026-12-30-bot-cross-session-relay.md)。 |
 | [environment-service.mjs](../server/environment-service.mjs) | `ensureDefaultEnvironment` 分页查找并准备默认云环境，同 PAT 并发合并。 |
 | [session-service.mjs](../server/session-service.mjs) | `findSession`、`startSession`、`getHistory`、`getTimeline`、`getSessionState`、`sendMessage`、`cancelSession`；上下文作为参数传递，旧会话不迁移环境。 |
 | [timeline-service.mjs](../server/timeline-service.mjs) | Bot 级合并时间线纯模块：Session 最老排序、跨 Session 事件时间升序归并/真实事件 ID 去重、逐 Session 欢迎过滤、null 时间锚定与本地不透明续拉令牌编解码；不访问云或缓存，编排留在 session-service。 |
@@ -289,6 +290,18 @@ assert.equal(messagesAfter.length, messagesBefore.length);
 assert.equal(cancelCalls.length, 0);
 ```
 
+### 6.4 跨 Session 单向投递（Issue #148，C002）
+
+单聊 Bot A 向同一账号下另一个单聊 Bot B 的独立 Session 发消息，走 Managed Custom Tool：A 的 Agent 声明 `list_peer_bots` 与 `send_bot_message`，[stream.mjs](../server/stream.mjs) 在 A 的在线事件流里接管调用，[bot-relay-service.mjs](../server/bot-relay-service.mjs) 执行后回传 `user.custom_tool_result` 并发射 `bot_message.result` 帧。B 的回复只出现在 B 自己的 Session。
+
+投递是一条原子双事件：`user.message` 首行带 `[来自 Bot「…」的消息]` 前缀让目标模型知道发送者，紧随的 `system.message` 写 `[QODERBOT_RELAY_META]` JSON 记录（来源 Bot、操作 ID、跳数）。`system.message` 是人类聊天不会产生的事件类型，因此这条记录不可伪造；`normalizeEventMessages` 只在它紧邻其后时才把该 user 消息投影为带 `sender` 的消息并剥离前缀，否则按普通人类消息处理。历史、合并时间线与实时流共用同一条规则；实时流对带前缀的 `user.message` 暂存至多 100ms 以等待配对记录。
+
+护栏在 [bot-relay-service.mjs](../server/bot-relay-service.mjs) 中集中实现：禁止自发、禁止投递给群聊或非本账号管理的 Agent、目标须未归档；目标 Session 须空闲且无本地发送或取消锁（由 [session-service.mjs](../server/session-service.mjs) 的 `prepareRelaySession` 与 `withSessionSendLock` 保证），否则以 `SESSION_BUSY` 拒收；没有可用 Session 时静默创建不带欢迎语的新 Session。单轮最多 3 条（`RELAY_TURN_LIMIT`）；当前轮的入站消息本身来自另一 Bot 时拒绝再次投递（`RELAY_HOP_LIMIT`）；同一工具事件在同一 PAT 缓存与 revision 下只投递一次；写入结果未知时用新客户端只读查询目标 Session 最近事件，按记录中的操作 ID 确认，确认不到保持未知且不自动重发。
+
+云端在每次 `agent.custom_tool_use` 之后发出的 `requires_action` 空闲帧不是回合结束。stream 把事件 ID 全部属于已接管工具调用的空闲帧降级为 `cursor`，不发 `session.status: idle`，直到真正的回合结束。
+
+存量单聊 Bot 的工具补齐只在两个入口触发：向单聊 Bot 发送消息、显式新建会话。会话经 `updateSessionTools` 直接更新 `agent.tools`（不需要 Beta 头），云 Agent 经 [bot-service.mjs](../server/bot-service.mjs) 的 `ensureBotRelayTools` 在既有元数据互斥与 OCC 版本下更新。配置、启动恢复与元数据同步保持只读；补齐失败不阻断聊天。
+
 ## 8. 回归覆盖与验收证据
 
 下表只提供回归源码与实现关注点；功能接受标准按前述独立功能文档检索，不在这里维护副本。B1–B7 是历史功能代号，不是待执行任务或通过状态。测试入口统一位于 `server/test/`，其中 HTTP 装配与部署相关回归见[服务器版](./server.md)。
@@ -306,6 +319,7 @@ assert.equal(cancelCalls.length, 0);
 | 既有 Bot 改模（Issue #114） | [bot-model-migration.test.mjs](../server/test/bot-model-migration.test.mjs)、[bot-format.test.mjs](../server/test/bot-format.test.mjs)、[bots.test.mjs](../server/test/bots.test.mjs)、[group-bots.test.mjs](../server/test/group-bots.test.mjs)、[qca-client.test.mjs](../server/test/qca-client.test.mjs)、[transport-errors.test.mjs](../server/test/transport-errors.test.mjs)：默认目标按目录 id 或 display_name 解析（含真实目录复刻）、创建路径发送字面量目录 id、仅模型部分更新与字段保留核对、幂等跳过、冲突不重试、未知结果单次只读核对、跨页批量迁移与错误隔离。 |
 | 新建 Bot 的模型选择（Issue #120） | [models.test.mjs](../server/test/models.test.mjs)、[security.test.mjs](../server/test/security.test.mjs)：目录投影白名单/顺序/去重/过滤、默认模型缺失时 `defaultModelId` 为 null、所选模型的 1M 或最大档位、未知/禁用/无档位的 409 与零 Agent 写入、`modelId` 形状校验与原始上游字段拒绝、`GET /api/models` 的 PAT/revision 保护与查询参数拒绝、目录故障无 stale 回退、群聊创建不接受 `modelId`。 |
 | 群聊云端命名前缀（Issue #130） | [bot-format.test.mjs](../server/test/bot-format.test.mjs)、[group-bots.test.mjs](../server/test/group-bots.test.mjs)、[bot-list-filter.test.mjs](../server/test/bot-list-filter.test.mjs)、[sync-service.test.mjs](../server/test/sync-service.test.mjs)、[bot-model-migration.test.mjs](../server/test/bot-model-migration.test.mjs)：群聊创建/重命名写 `qoder-group_` 前缀且写体仅 `[name,version]`、单聊保持 `qoderbot_`、按类型单次剥离不级联、历史 `qoderbot_` 群聊列表/同步/迁移兼容且只读不改名、无群聊标记的 `qoder-group_` Agent 隐藏/不缓存/不拉取 Session/不迁移、成员资格拒绝群聊与外来 `qoder-group_` Agent、未知结果按精确前缀云名核对。 |
+| 跨 Session 单向投递（Issue #148） | [bot-relay.test.mjs](../server/test/bot-relay.test.mjs)、[cache-store.test.mjs](../server/test/cache-store.test.mjs)：工具定义与合并、relay 记录严格解析、相邻配对与手打前缀防伪造、`list_peer_bots` 全分页与最小投影、输入校验与护栏（自发、群聊、归档、外来 Agent、单轮配额、跳数限制）、未知结果只读核对且不重放、同一事件只投递一次与 PAT 缓存/revision 隔离、原子双事件投递与目标事件流呈现、`requires_action` 空闲帧过滤、工具挂起期间取消后恢复、静默创建 Session、存量会话与 Agent 无 Beta 头热更新、升级失败不阻断、`sender` 缓存投影与归档豁免。 |
 | 共享核心边界 | [core-boundary.test.mjs](../server/test/core-boundary.test.mjs)：显式纯文件清单守护纯核心不依赖 Node/Express/Buffer；新增 `server` 根级纯模块须同步清单。 |
 
 验收证据须注明实际日期、命令、环境与结果；本文保留的 2026-11-28 模型字段核查（§3.3）仅为历史，未提供本次的真实云、Docker 或平台通过证据。未运行项目按[开发指引](../AGENTS.md#开发规范)明确标为未验证。

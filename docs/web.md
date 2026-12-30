@@ -143,6 +143,18 @@
 - [useChatSession.js](../web/src/useChatSession.js) 组织首页/旧页加载、订阅与实时状态核对；[MessageList.jsx](../web/src/components/MessageList.jsx) 承接气泡 DOM、换行/折行、streaming 外形与底部跟随：`user` 消息仍是纯文本节点，`assistant` 消息自 U121 起经 [MarkdownView.jsx](../web/src/components/MarkdownView.jsx) 把 [markdown.js](../web/src/markdown.js) 解析出的 AST 渲染为白名单 React 元素（文本作为 children 自动转义，超预算或解析异常降级回纯文本），消息渲染不使用 `dangerouslySetInnerHTML`。受控头像 SVG 的实现不属于消息渲染路径。
 - 合并时间线（2026-12-08 C019，Issue #29）：进入时先取所连接 Session 云首页（游标/状态），再取 `GET /api/bots/:botId/messages` 合并快照，`timeline.loaded` 按共享 ID 归并跨 Session 消息且不改写 live 游标与 cache；`timelineReady` 后"加载更早"与 resync 走 Bot 级合并入口，SSE/发送/打断仍锚定所连接 Session。桌面承载经 `desktop-transport.js` 将同一路径映射到 `getTimeline` IPC。
 
+### 跨 Bot 单向投递呈现（Issue #148）
+
+**功能规则与验收：**[C002 / Issue #148 归档](./features/2026-12-30-bot-cross-session-relay.md)。帧与字段只见[接口契约](./api-contract.md) v22。
+
+**前端实施要点：**
+
+- [sse.js](../web/src/sse.js) 校验 `message.complete` 的可空 `message.sender` 与 `bot_message.result` 帧（三种状态、可空的目标与消息 ID、脱敏错误），通过后按完整事件 ID 推进游标；畸形帧按既有规则拒绝。
+- [chat-state.js](../web/src/chat-state.js) 以 `relayResults` 保存本次打开期间收到的投递结果，按事件 ID 去重，并锚定到当时的用户指令消息；[useChatSession.js](../web/src/useChatSession.js) 在收到结果时通知界面所有者，并提供 `checkRelay`：对结果待确认的投递调用只读核对接口，确认后原地改为已发送，绝不重新发送。
+- [MessageList.jsx](../web/src/components/MessageList.jsx) 在发送方对话的指令消息与 Bot 确认回复之间渲染紧凑状态条（成功含「查看对话」，失败显示原因，待确认含「核对结果」）；接收方对话里来自另一 Bot 的消息渲染为带「来自 <名字>」标头的独立气泡，仍按纯文本显示，发送方已归档时显示徽标。人类消息的行结构与排版不变。
+- [App.jsx](../web/src/App.jsx) 维护目标 Bot 的未读标记（本地内存，打开该 Bot 后清除，切换配置时清空），并实现「查看对话」：目标不在已加载列表中时按 ID 只读读取后再打开，已归档时给出提示。桌面承载下不提供「核对结果」。
+- 模拟服务的 `bot-relay`、`bot-relay-busy`、`bot-relay-unknown` 场景复现成功、目标忙碌与结果待确认三条路径。
+
 ### 发送、打断、重连与切换适配（A6）
 
 **功能规则与验收：**[SSE 聊天](./features/2026-11-29-sse-chat.md)、[打断当前轮](./features/2026-11-29-cancel-turn.md)、[Bot 切换](./features/2026-11-29-bot-list.md)、[异常隔离](./features/2026-11-29-error-isolation.md)。
@@ -213,6 +225,7 @@ npm --prefix web test -- --run src/test/api.test.js
 - 配置/创建：[App.test.jsx](../web/src/test/App.test.jsx)、[bot-prompt.test.js](../web/src/test/bot-prompt.test.js)、[avatar.test.jsx](../web/src/test/avatar.test.jsx)；删除：[delete-bot.test.jsx](../web/src/test/delete-bot.test.jsx)。
 - 顶部 Bot 属性入口：[bot-properties.test.jsx](../web/src/test/bot-properties.test.jsx)（浏览器端胶囊与属性面板）、[desktop-transport.test.js](../web/src/test/desktop-transport.test.js)（7 条属性路由与拒绝矩阵）、[desktop-properties.test.jsx](../web/src/test/desktop-properties.test.jsx)（真实 App + 真实 `preload.cjs` + 真实受限 IPC + 真实共享运行时 + 模拟 QCA：桌面端胶囊展开面板、切换模型与 Session 热同步、定时任务启停与未知结果只读核对、Esc 关闭并归还焦点、桥接能力不全时隐藏胶囊，全程零 HTTP）。
 - 流与状态：[sse.test.js](../web/src/test/sse.test.js)、[chat-state.test.js](../web/src/test/chat-state.test.js)、[useChatSession.test.jsx](../web/src/test/useChatSession.test.jsx)、[cancel-chat.test.jsx](../web/src/test/cancel-chat.test.jsx)。
+- 跨 Bot 单向投递（Issue #148）：[bot-relay.test.jsx](../web/src/test/bot-relay.test.jsx)（契约 v22 帧校验、投递结果的会话状态、发送方状态条、接收方来源标头与归档徽标，以及真实组件配合模拟服务的成功、忙碌与待确认闭环）；桌面受限桥的帧透传见[桌面端](./desktop.md)。
 - mock/生产隔离：[mock-boundary.test.mjs](../web/scripts/mock-boundary.test.mjs)；来源独立性与生成守卫：[reference.test.mjs](../web/scripts/reference.test.mjs)；视觉：[visual.test.jsx](../web/src/test/visual.test.jsx)、[components.spec.js](../web/visual/components.spec.js)、[playwright.config.js](../web/playwright.config.js)。
 - 桌面运行层与移动业务/界面回归分别见[桌面端](./desktop.md)、[移动端](./mobile.md)。
 - golden 路径及异常/IME/多行、删除未知结果、缓存告警和切 PAT 迟到响应分布在上述 App、创建/删除、hook/取消测试及视觉场景中。实际 Browser 核查定位控制台、请求路径/响应类型、消息 ID/顺序、草稿与状态；现有操作证据和未覆盖路径见第 10 节，预览操作纪律见 AGENTS。

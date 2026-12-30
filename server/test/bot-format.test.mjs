@@ -5,7 +5,7 @@ import { realCatalogEntry, QWEN4_MAX_ID } from './helpers.mjs';
 import { normalizeAgent, parseAvatarDescription, buildAgentBody, validateBotInput,
   validateDefaultModel, matchesAgentModel, SHAPES, COLORS, ROUTINE_TOOL, SKILL_TOOL,
   isManagedAgent, isGroupAgent, assertGroupMemberEligible, buildAgentNameUpdate, buildGroupAgentBody,
-  validateGroupBotInput, CHAT_NAME_PREFIX, GROUP_NAME_PREFIX } from '../bot-format.mjs';
+  validateGroupBotInput, CHAT_NAME_PREFIX, GROUP_NAME_PREFIX, LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL } from '../bot-format.mjs';
 
 const operationId = 'b936c5a0-5345-4a55-9d65-775466af1171';
 const draft = { name: ' abc ', system: 'TEST ONLY: name=abc',
@@ -17,11 +17,11 @@ test('creation maps the trimmed name, the resolved catalog model and the compact
   // The model sent upstream is exactly the catalog-resolved value: an opaque id with the 1M tier.
   assert.deepEqual(buildAgentBody(draft, { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 }), {
     name: 'qoderbot_abc', model: { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 },
-    system: 'TEST ONLY: name=abc', description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL],
+    system: 'TEST ONLY: name=abc', description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL, LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL],
   });
   assert.deepEqual(buildAgentBody({ name: 'abc', system: 'TEST ONLY' }, { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 }), {
     name: 'qoderbot_abc', system: 'TEST ONLY', model: { id: 'mode-6b51c5e2eee3482b95357e47b3509642', context_window: 1000000 },
-    description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL],
+    description: '{"shape":"star","color":"blue","group":null}', tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL, LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL],
   });
 });
 

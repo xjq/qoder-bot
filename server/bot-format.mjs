@@ -51,6 +51,90 @@ export const SKILL_TOOL = Object.freeze({
     additionalProperties: false,
   },
 });
+// Issue #148: cross-session Bot relay. Two client-executed custom tools let a single-chat Bot
+// list the account's other single-chat Bots and send one plain-text message to one of them.
+export const LIST_PEER_BOTS_TOOL_NAME = 'list_peer_bots';
+export const LIST_PEER_BOTS_TOOL = Object.freeze({
+  type: 'custom', name: LIST_PEER_BOTS_TOOL_NAME,
+  description: 'List other available single-chat bots under the current account that you can send a message to. Call this before send_bot_message to obtain the exact targetBotId.',
+  input_schema: { type: 'object', properties: {}, additionalProperties: false },
+});
+export const SEND_BOT_MESSAGE_TOOL_NAME = 'send_bot_message';
+export const SEND_BOT_MESSAGE_TOOL = Object.freeze({
+  type: 'custom', name: SEND_BOT_MESSAGE_TOOL_NAME,
+  description: 'Send a one-way text message to another single-chat bot independent session. Call ONLY when the user explicitly asks to send a message to another bot. You MUST call list_peer_bots first to get the exact targetBotId. If multiple bots share the same name and the user did not disambiguate, ask the user to clarify instead of guessing. Do not call recursively or forward messages received from another bot.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      targetBotId: { type: 'string', description: 'Exact botId returned by list_peer_bots.' },
+      message: { type: 'string', description: 'Plain text message to deliver (1-8000 Unicode characters).' },
+    },
+    required: ['targetBotId', 'message'],
+    additionalProperties: false,
+  },
+});
+export const RELAY_TOOLS = Object.freeze([LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL]);
+// A tool is declared when an entry of the same type and name is already present; everything
+// else in the list (built-in toolsets, other custom tools) is kept untouched and in order.
+const hasTool = (tools, tool) => tools.some(entry => object(entry) && entry.type === tool.type && entry.name === tool.name);
+export function missingRelayTools(tools) {
+  const list = Array.isArray(tools) ? tools : [];
+  return RELAY_TOOLS.filter(tool => !hasTool(list, tool));
+}
+export function mergeRelayTools(tools) {
+  const list = Array.isArray(tools) ? tools : [];
+  return [...list, ...missingRelayTools(list)];
+}
+// Layered origin marking of a relayed message (probe 2026-12-30, Issue #148): the
+// user.message carries a first line the target model can read, and the cloud itself stores an
+// adjacent system.message (a type a human chat never emits) holding the authoritative record.
+export const RELAY_META_PREFIX = '[QODERBOT_RELAY_META] ';
+const RELAY_USER_PREFIX = /^\[来自 Bot「[^\r\n]*」的消息\]\r?\n/;
+const plainObject = value => object(value) && !Array.isArray(value);
+export function formatRelayUserText(sourceName, message) {
+  return `[来自 Bot「${sourceName}」的消息]\n${message}`;
+}
+export function hasRelayUserPrefix(text) {
+  return typeof text === 'string' && RELAY_USER_PREFIX.test(text);
+}
+// Only called once the adjacent system.message has been verified: a hand-typed look-alike
+// first line stays visible as ordinary text. The name inside is not compared, so a renamed
+// source Bot does not break its own history.
+export function stripRelayUserPrefix(text) {
+  return text.replace(RELAY_USER_PREFIX, '');
+}
+export function formatRelayMetaText({ fromBotId, fromBotName, opId, hop }) {
+  return `${RELAY_META_PREFIX}${JSON.stringify({ v: 1, fromBotId, fromBotName, opId, hop })}`;
+}
+export function parseRelayMetaEvent(rawEvent) {
+  if (!plainObject(rawEvent) || rawEvent.type !== 'system.message' || !Array.isArray(rawEvent.content)) return null;
+  const blocks = rawEvent.content.filter(block => plainObject(block) && block.type === 'text');
+  if (!blocks.length || blocks.some(block => typeof block.text !== 'string')) return null;
+  const text = blocks.map(block => block.text).join('');
+  if (!text.startsWith(RELAY_META_PREFIX)) return null;
+  let meta;
+  try { meta = JSON.parse(text.slice(RELAY_META_PREFIX.length)); } catch { return null; }
+  // Exactly the five recorded fields: anything else is not a record this client wrote.
+  if (!plainObject(meta) || Object.keys(meta).length !== 5
+    || Object.keys(meta).some(key => !['v', 'fromBotId', 'fromBotName', 'opId', 'hop'].includes(key))
+    || meta.v !== 1 || typeof meta.fromBotId !== 'string' || !meta.fromBotId
+    || typeof meta.fromBotName !== 'string' || typeof meta.opId !== 'string' || !meta.opId
+    || !Number.isSafeInteger(meta.hop) || meta.hop < 1) return null;
+  return { v: 1, fromBotId: meta.fromBotId, fromBotName: meta.fromBotName, opId: meta.opId, hop: meta.hop };
+}
+// Authoritative sender projection. The live name and avatar come from the current PAT cache;
+// an archived source is flagged from the local archive index; an unknown source keeps only
+// what the cloud record itself carries.
+export function resolveRelaySender(meta, cache, cacheWarning = null) {
+  const fallback = { kind: 'bot', botId: meta.fromBotId, name: meta.fromBotName, avatar: null, archived: false };
+  if (!cache) return fallback;
+  try {
+    const cached = cache.readBot(meta.fromBotId);
+    if (cached) return { kind: 'bot', botId: meta.fromBotId, name: cached.name, avatar: cached.avatar, archived: false };
+    if (cache.isBotArchived(meta.fromBotId)) return { ...fallback, archived: true };
+  } catch { cacheWarning?.(); }
+  return fallback;
+}
 const INPUT_FIELDS = new Set(['name', 'system', 'avatar', 'operationId', 'modelId']);
 const defaultAvatar = () => ({ shape: 'star', color: 'blue' });
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -338,7 +422,7 @@ export function buildAgentBody(input, modelConfig = DEFAULT_AGENT_MODEL) {
   }
   return { name: CHAT_NAME_PREFIX + name, model: { id: modelConfig.id, context_window: modelConfig.context_window },
     system, description: JSON.stringify({ ...avatar, group: null }),
-    tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL] };
+    tools: [{ type: 'agent_toolset_20260401' }, ROUTINE_TOOL, SKILL_TOOL, LIST_PEER_BOTS_TOOL, SEND_BOT_MESSAGE_TOOL] };
 }
 
 export function matchesAgentModel(agentModel, targetModel = DEFAULT_AGENT_MODEL) {

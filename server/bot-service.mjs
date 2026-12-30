@@ -6,7 +6,8 @@ import { normalizeAgent, isManagedAgent, validateBotInput, validateDefaultModel,
   parseMemoryStorePointer, mergeMemoryStorePointer, validateMemoryStoreId, MEMORY_STORE_POINTER_KEY,
   parseVaultIds, mergeVaultIds, validateVaultIdsInput, VAULT_IDS_KEY, matchesAgentModel,
   projectModelCatalog, resolveBotModel,
-  parseAgentModel, validateBotModelInput, resolveModelChoice, sameAgentModel } from './bot-format.mjs';
+  parseAgentModel, validateBotModelInput, resolveModelChoice, sameAgentModel,
+  missingRelayTools, mergeRelayTools } from './bot-format.mjs';
 import { buildGroupSystemPrompt, groupPromptMemberIds } from './group-prompt.mjs';
 import { assertCurrent, collectPages, cloudPage, cacheGeneration, writeCache } from './sync-service.mjs';
 import { botPreviews } from './bot-preview.mjs';
@@ -921,10 +922,61 @@ export function createBotService() {
     }
     return summary;
   };
+  // Issue #148: bring an existing single-chat Bot's cloud Agent up to the relay tools so
+  // Sessions created afterwards inherit them. Called only from the send / explicit-start paths;
+  // configure, startup recovery and metadata sync stay read-only. Shares the metadata mutex
+  // (never blocks Session creation, sending or live streams) and the OCC version.
+  const ensureBotRelayTools = async (context, id) => {
+    assertCurrent(context);
+    if (archivedLocally(context, id)) return { status: 'skipped' };
+    const guard = guardFor(context, id);
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) return { status: 'skipped' };
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    try {
+      const raw = await getRawAgent(context, id);
+      assertCurrent(context);
+      if (raw.archived_at) { markArchived(context, id, raw.archived_at); return { status: 'skipped' }; }
+      if (archivedLocally(context, id) || isGroupAgent(raw) || !isManagedAgent(raw)) return { status: 'skipped' };
+      const missing = missingRelayTools(raw.tools);
+      if (!missing.length) return { status: 'skipped' };
+      if (!Number.isSafeInteger(raw.version) || raw.version <= 0) throw new AppError('CLOUD_ERROR');
+      const tools = mergeRelayTools(raw.tools);
+      const before = Array.isArray(raw.tools) ? raw.tools : [];
+      // The write may only add the missing tools: every earlier entry stays identical and in
+      // place, and the version moves exactly once.
+      const confirmed = agent => agent?.id === id && !agent.archived_at && Array.isArray(agent.tools)
+        && agent.tools.length === tools.length
+        && agent.tools.every((entry, index) => JSON.stringify(entry) === JSON.stringify(tools[index]))
+        && before.every((entry, index) => JSON.stringify(agent.tools[index]) === JSON.stringify(entry))
+        && Number.isSafeInteger(agent.version) && agent.version > raw.version;
+      let updated;
+      try {
+        updated = await context.client.updateAgentTools(id, tools, raw.version);
+        assertCurrent(context);
+        if (!confirmed(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      } catch (error) {
+        assertCurrent(context);
+        if (error.code !== 'UPDATE_OUTCOME_UNKNOWN') throw error;
+        try {
+          updated = context.withFreshClient
+            ? await context.withFreshClient(client => getRawAgent(context, id, client)) : await getRawAgent(context, id);
+          assertCurrent(context);
+        } catch (confirmationError) {
+          assertCurrent(context);
+          if (confirmationError.code === 'PAT_INVALID') throw confirmationError;
+          updated = null;
+        }
+        if (!confirmed(updated)) throw new AppError('UPDATE_OUTCOME_UNKNOWN');
+      }
+      try { context.cache.upsertBot(resolveMembers(context, normalizeAgent(updated))); } catch { context.cacheWarning?.(); }
+      return { status: 'updated', missing: missing.map(tool => tool.name) };
+    } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
+  };
   return {
     deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, listModels, getBotModel, setBotModel, checkBotModel, createBot,
     createGroupBot, getGroupMembers, updateGroupMembers, checkGroupMembers,
-    reserveSession, isSessionPending, updateBotModel, migrateBotModels,
+    reserveSession, isSessionPending, ensureBotRelayTools, updateBotModel, migrateBotModels,
     registerBotStream(context, id, stop) {
       if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
       const guard = guardFor(context, id);

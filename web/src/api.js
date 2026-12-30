@@ -25,6 +25,8 @@ const messages = {
   GROUP_MEMBER_INVALID: '群成员无效：须为当前账号下存在且未归档的普通 Bot，1–10 个且不重复、不能嵌套群聊',
   GROUP_NO_MEMBER_REPLY: '本轮没有群成员发言，请确认 @ 的成员在当前会话名录内，或新建会话后重试',
   VAULT_UNAVAILABLE: 'Vault 不可用，请核对 Bot 的 Vault 绑定与云端状态',
+  RELAY_TURN_LIMIT: '单轮最多向其他 Bot 发送 3 条消息',
+  RELAY_HOP_LIMIT: '来自其他 Bot 的消息不可再次转发，防止循环调用',
   UPDATE_OUTCOME_UNKNOWN: 'Bot 信息更新结果待确认，请先核对云端信息',
   CLOUD_RATE_LIMIT: '请求过于频繁，请稍后再试',
   CLOUD_ERROR: '服务暂时不可用',
