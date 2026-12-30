@@ -2,6 +2,35 @@
 
 本文件记录 QoderBot 每个正式版本的用户向变更。每次发版（推送 `v*` tag 发布 GitHub Release）时同步更新本文件，条目与对应 Release 正文保持一致。
 
+## [0.1.10] - 2026-12-30
+
+本版本精简了 Bot 列表的操作入口：桌面端三点按钮改为右键菜单，移动端移除三点按钮改为长按管理；Web 聊天界面的 Bot 回复改为与用户消息一致的独立气泡，并收录了一套新的几何头像素材（应用内暂未启用）。
+
+**✨ 新功能**
+
+- **桌面端 Bot 列表改用右键菜单**
+Web、Windows 与 macOS 的侧栏 Bot 行不再显示「…」按钮，右键点击 Bot 行（含 Ctrl+点击）在鼠标位置打开该 Bot 的操作菜单，菜单项保持不变（重命名、移动分组、群成员、归档等）。菜单靠近窗口边缘时自动翻转或挪动，不会被遮挡；右键不会切换当前正在聊天的 Bot。键盘用户也可以用菜单键或 Shift+F10 打开菜单（#142）。
+- **移动端 Bot 列表改为长按管理**
+Android 与 iOS 主界面 Bot 行右侧的「…」按钮移除，列表更简洁：点按进入对话，长按打开管理面板（重命名、移动分组、群成员、归档），读屏用户可通过长按操作到达同一面板。创建或更新结果待确认的 Bot，点按会直接打开只读核对面板，不会进入对话（#141）。
+- **Bot 回复显示为独立气泡（Web）**
+Web 聊天界面中每条 Bot 回复现在拥有与用户消息一致的气泡底色，圆角与内边距统一，并保留左右位置区分；深色主题与窄屏下的显示同步调整。移动端聊天排版暂保持不变（#140）。
+
+**📦 发布与更新**
+
+- Android 安装包 versionCode 递增至 11，`android-update.json` 更新清单同步更新。
+- 收录 20 款造型 × 12 组配色的 QoderBot 几何头像 SVG/PNG 素材与离线选色页。本版本仅合入素材，应用内头像渲染保持不变，Web 接入将在后续版本提供（#138、#139）。
+
+**⚠️ 已知限制**
+
+- 桌面右键菜单已通过 Web/Windows/macOS 的自动化回归与云端截图测试；真机上右键（含 Ctrl+点击）、窗口边缘自动翻转、深色主题与关闭动画模式下的显示尚未人工验证。
+- 移动端长按管理已通过单元测试与 Android 模拟器实测；iOS 模拟器因云端资源不足未能运行，iPhone 真机、读屏（TalkBack/VoiceOver）与长按和列表滚动的配合尚未人工验收。
+- Bot 回复气泡已在网页端与桌面端实测通过；iOS 模拟器启动失败未产出截图，iPhone 真机确认尚未执行。移动端按设计暂不启用回复气泡。
+- Windows 安装包未代码签名，首次运行或更新安装可能触发 SmartScreen 安全提示；macOS 包未签名未公证，首次打开需右键 → 打开，升级请手动下载新 zip。
+- Android 应用内更新的真机全链路验收尚未完成；此前安装测试签名包的设备需卸载后重装（卸载会清除本地数据）。本版本仍不提供 iOS 安装包。
+- 桌面端图片消息仍以占位卡片展示；Firefox 下侧栏滚动条静止时仍显示。
+
+**资产清单**：Windows NSIS 安装包（`.exe`）、`.exe.blockmap`、`latest.yml`；Android 正式签名 APK（`QoderBot-Android-0.1.10.apk`）、`android-update.json`；macOS universal zip（`QoderBot-0.1.10-mac.zip`）、`latest-mac.yml`。
+
 ## [0.1.9] - 2026-12-29
 
 本版本把群聊头像改为由成员头像自动拼接，覆盖 Web、Windows、macOS、Android 与 iOS 全部客户端，并按设计系统重构了移动端的面板视觉与交互路径。
@@ -363,3 +392,4 @@ SSE 增量输出、断线自动补齐、随时打断当前轮并在同会话继�
 [0.1.7]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.7
 [0.1.8]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.8
 [0.1.9]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.9
+[0.1.10]: https://github.com/xjq/qoder-bot/releases/tag/v0.1.10
