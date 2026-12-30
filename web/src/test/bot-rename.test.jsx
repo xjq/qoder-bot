@@ -54,7 +54,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function edit(name = '助手甲') {
   await screen.findByRole('button', { name: `打开 Bot ${name}` });
-  await userEvent.click(screen.getByRole('button', { name: `Bot ${name} 操作` }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot ${name}` }), { clientX: 160, clientY: 240 });
   await userEvent.click(screen.getByRole('menuitem', { name: '重命名' }));
   return screen.getByRole('textbox', { name: `重命名 Bot ${name}` });
 }
@@ -211,7 +211,7 @@ it.each(['network', 'proxy', 'unknown', 'malformed', 'incomplete', 'wrong-id', '
   await submit();
   expect(await screen.findByRole('alert')).toHaveTextContent(/待确认/);
   expect(screen.getByRole('button', { name: '打开 Bot 助手甲' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   expect(screen.getByRole('menuitem', { name: '重命名' })).toBeDisabled();
   expect(screen.getByRole('menuitem', { name: '移至…' })).toBeDisabled();
   expect(screen.getByRole('menuitem', { name: '删除 Bot' })).toBeDisabled();
@@ -238,7 +238,7 @@ it.each([
   await userEvent.click(await screen.findByRole('button', { name: '核对重命名' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(/未确认/);
   expect(screen.getByRole('button', { name: '打开 Bot 助手甲' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   expect(screen.getByRole('menuitem', { name: '重命名' })).toBeDisabled();
   expect(writes()).toHaveLength(1);
 });
@@ -304,7 +304,7 @@ it('ignores an old list arriving after concurrent rename and group successes', a
   list = () => pendingList.promise;
   await userEvent.click(screen.getByRole('button', { name: '刷新列表' }));
   group = () => pendingMove.promise;
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手乙 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手乙` }), { clientX: 160, clientY: 240 });
   await userEvent.click(screen.getByRole('menuitem', { name: '移至…' }));
   await userEvent.click(screen.getByRole('button', { name: '移至未分组' }));
   await userEvent.click(screen.getByRole('button', { name: '取消' }));
@@ -394,7 +394,7 @@ it('a failed check remains locked and allows only another explicit check', async
   await submit();
   await userEvent.click(await screen.findByRole('button', { name: '核对重命名' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(/无法核对/);
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   expect(screen.getByRole('menuitem', { name: '重命名' })).toBeDisabled();
   await userEvent.keyboard('{Escape}');
   check = () => json({ bot: { ...bots[0], name: '新名字' }, archived: false, confirmed: true });
@@ -409,7 +409,7 @@ it('pending rename disables move/archive and blocks drag even when dispatched di
   render(<App />);
   await submit();
   const source = screen.getByRole('button', { name: '打开 Bot 助手甲' });
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   expect(screen.getByRole('menuitem', { name: '移至…' })).toBeDisabled();
   expect(screen.getByRole('menuitem', { name: '删除 Bot' })).toBeDisabled();
   expect(screen.getByRole('menuitem', { name: '重命名' })).toBeDisabled();
@@ -423,7 +423,7 @@ it('pending rename disables move/archive and blocks drag even when dispatched di
 it.each(['group', 'archive'])('cannot rename while same Bot has unknown %s', async operation => {
   render(<App />);
   await screen.findByRole('button', { name: '打开 Bot 助手甲' });
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   if (operation === 'group') {
     group = () => json({ error: { code: 'UPDATE_OUTCOME_UNKNOWN' } }, 502);
     await userEvent.click(screen.getByRole('menuitem', { name: '移至…' }));
@@ -435,7 +435,7 @@ it.each(['group', 'archive'])('cannot rename while same Bot has unknown %s', asy
   }
   await screen.findByRole('alert');
   await userEvent.click(screen.getByRole('button', { name: '取消' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   expect(screen.getByRole('menuitem', { name: '重命名' })).toBeDisabled();
   expect(writes()).toHaveLength(0);
 });
@@ -444,11 +444,11 @@ it('cannot rename while the same Bot archive request is pending even after closi
   const pending = deferred(); detail = () => pending.promise;
   render(<App />);
   await screen.findByRole('button', { name: '打开 Bot 助手甲' });
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   await userEvent.click(screen.getByRole('menuitem', { name: '删除 Bot' }));
   await userEvent.click(screen.getByRole('button', { name: '确认删除' }));
   await userEvent.click(screen.getByRole('button', { name: '取消' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   expect(screen.getByRole('menuitem', { name: '重命名' })).toBeDisabled();
   await userEvent.keyboard('{Escape}');
   await act(async () => pending.resolve(json({ botId: 'a', archived: true })));
@@ -463,7 +463,7 @@ it.each(['__proto__', 'constructor', 'toString'])('opaque Bot id %s cannot alter
   fireEvent.change(input, { target: { value: '新名字' } });
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(await screen.findByRole('button', { name: '核对重命名' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   expect(screen.getByRole('menuitem', { name: '重命名' })).toBeDisabled();
   expect(writes()).toHaveLength(1);
 });

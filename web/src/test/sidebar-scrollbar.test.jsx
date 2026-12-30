@@ -31,7 +31,7 @@ describe('U172 侧栏滚动条活动驱动显隐', () => {
 
   it('滚动仍关闭已打开的 Bot 菜单', () => {
     const { container } = render(<BotSidebar {...baseProps()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
     expect(screen.getByRole('menu', { name: 'Bot 助手甲 菜单' })).toBeTruthy();
     fireEvent.scroll(container.querySelector('.dsb-side-list'));
     expect(screen.queryByRole('menu')).toBeNull();

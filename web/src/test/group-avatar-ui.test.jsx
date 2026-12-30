@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
@@ -257,7 +257,7 @@ describe('Issue #134 群聊拼接头像', () => {
     await user.click(screen.getByRole('button', { name: `打开 Bot ${groupName}` }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).toBeInTheDocument());
     await waitFor(() => expect(tilesOf(sidebarCollage())).toEqual({ count: '3', drawn: 3, placeholders: 0 }));
-    await user.click(screen.getByRole('button', { name: `Bot ${groupName} 操作` }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot ${groupName}` }), { clientX: 160, clientY: 240 });
     await user.click(screen.getByRole('menuitem', { name: '群成员…' }));
     const dialog = await screen.findByRole('dialog', { name: '群成员' });
     await within(dialog).findByLabelText(`保留成员 ${starName}`);

@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMockState, setScenario } from '../mocks/handlers.js';
@@ -14,7 +14,7 @@ const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync 
 const messageIds = () => [...screen.getByRole('log', { name: '聊天消息' }).querySelectorAll('[data-message-id]')].map(element => element.dataset.messageId);
 
 async function openDeleteDialog(events, bot) {
-  await events.click(screen.getByRole('button', { name: `Bot ${bot.name} 操作` }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot ${bot.name}` }), { clientX: 160, clientY: 240 });
   await events.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '删除 Bot', exact: true }));
 }
 

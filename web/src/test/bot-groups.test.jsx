@@ -44,7 +44,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 async function openMove(name = '助手甲') {
   await screen.findByRole('button', { name: `打开 Bot ${name}` });
-  await userEvent.click(screen.getByRole('button', { name: `Bot ${name} 操作` }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot ${name}` }), { clientX: 160, clientY: 240 });
   await userEvent.click(screen.getByRole('menuitem', { name: '移至…' }));
   return screen.getByRole('dialog', { name: '移至分组' });
 }
@@ -169,7 +169,7 @@ it('allows moving a running Bot while keeping its archive action disabled', asyn
   await waitFor(() => expect(screen.getByRole('textbox', { name: '消息' })).not.toBeDisabled());
   act(() => streamController.enqueue(new TextEncoder().encode('event: qoderbot\ndata: {"type":"session.status","sessionId":"s","status":"running","archived":false}\n\n')));
   await screen.findByRole('button', { name: '打断对话' });
-  await userEvent.click(screen.getByRole('button', { name: 'Bot 助手甲 操作' }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 助手甲` }), { clientX: 160, clientY: 240 });
   expect(screen.getByRole('menuitem', { name: '删除 Bot' })).toBeDisabled();
   expect(screen.getByRole('menuitem', { name: '移至…' })).not.toBeDisabled();
   await userEvent.click(screen.getByRole('menuitem', { name: '移至…' }));

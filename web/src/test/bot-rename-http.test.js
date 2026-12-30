@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import App from '../App.jsx';
@@ -66,7 +66,7 @@ it('App saves inline through the independent MSW route while keeping the live se
     await waitFor(() => expect(draft).not.toBeDisabled());
     await userEvent.type(draft, '保留的草稿');
     const stream = requests.find(request => request.path.endsWith('/stream'));
-    await userEvent.click(screen.getByRole('button', { name: 'Bot 星星助手 A 操作' }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: `打开 Bot 星星助手 A` }), { clientX: 160, clientY: 240 });
     await userEvent.click(screen.getByRole('menuitem', { name: '重命名' }));
     const input = screen.getByRole('textbox', { name: '重命名 Bot 星星助手 A' });
     await userEvent.clear(input);

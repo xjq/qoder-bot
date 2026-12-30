@@ -79,14 +79,8 @@ body {
 .qb-bot-name:focus { outline: 1px solid var(--qb-color-accent-base); }
 .qb-rename-feedback { padding: 0 8px 8px 48px; display: flex; flex-direction: column; gap: 4px; }
 .qb-rename-feedback .qb-secondary { align-self: flex-start; min-height: 28px; padding: 4px 8px; font-size: 12px; }
-/* 三点菜单默认低强调，悬停、键盘焦点、已展开或当前行时清晰。 */
-.qb-bot-menu { position: absolute; top: 50%; right: 6px; margin-top: -14px; width: 28px; height: 28px; border: 0; border-radius: 6px; padding: 6px; color: var(--qb-color-text-secondary); background: transparent; opacity: .35; cursor: pointer; transition: background-color var(--qb-duration-hover) var(--qb-ease-standard), color var(--qb-duration-hover) var(--qb-ease-standard), opacity var(--qb-duration-hover) var(--qb-ease-standard); }
-.qb-bot-menu svg { width: 16px; height: 16px; }
-.qb-bot-row:hover .qb-bot-menu, .qb-bot-row:focus-within .qb-bot-menu, .qb-bot-menu[aria-expanded="true"], .qb-bot-row:has(> .bt-row[aria-current="page"]) .qb-bot-menu { opacity: 1; color: var(--qb-color-text-primary); }
-.qb-bot-menu:hover, .qb-bot-menu[aria-expanded="true"] { background: var(--qb-color-state-hover); }
-@media (hover: none) { .qb-bot-menu { opacity: 1; } }
-.qb-bot-row .bt-row { padding-right: 34px; }
 
+/* Bot 行不设右侧按钮占位，展开态行内左右对称留白；操作菜单改由右键触发（Issue 142）。 */
 /* 分组：标题最小高度 28，分组间隔 16；右侧数量按已加载的归属数据计算。 */
 .qb-bot-group { display: flex; flex-direction: column; gap: 2px; width: 100%; border-radius: 8px; border: 1px solid transparent; }
 .dsb-side-list > .qb-bot-group + .qb-bot-group { margin-top: 16px; }
@@ -98,10 +92,14 @@ body {
 .qb-group-heading[aria-expanded="false"] .qb-group-chevron svg { transform: rotate(-90deg); }
 .qb-group-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qb-group-count { flex: none; margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
-.qb-bot-actions { position: relative; z-index: 2; margin: 0 8px 8px 40px; padding: 4px; border: 1px solid var(--qb-color-border-subtle); border-radius: 8px; background: var(--qb-color-surface-panel); box-shadow: var(--qb-shadow-popover); }
-.qb-bot-actions button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--qb-color-text-primary); text-align: left; font-family: inherit; font-size: 13px; line-height: 20px; cursor: pointer; }
-.qb-bot-actions button:hover, .qb-group-choice:hover { background: var(--qb-color-state-hover); }
-.qb-bot-actions button:disabled, .qb-group-choice:disabled { opacity: .5; }
+/* Bot 行操作菜单（Issue 142）：右键该行时在指针位置弹出的视口浮层，渲染在 body 下的 Portal 中（脱离侧栏滚动容器裁剪与窄窗抽屉 transform 影响）。层级高于侧栏抽屉与设置菜单、低于模态弹窗；颜色与动效只消费 --qb-* 语义变量，随浅/深色板与静态模式自动适配。 */
+.qb-bot-actions { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 1px; min-width: 160px; max-width: min(240px, calc(100vw - 16px)); margin: 0; padding: 4px; border: 1px solid var(--qb-color-border-subtle); border-radius: 10px; background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); box-shadow: var(--qb-shadow-popover); animation: qb-popover-in var(--qb-duration-popover) var(--qb-ease-standard); }
+.qb-bot-actions button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; font-family: inherit; font-size: 13px; line-height: 20px; white-space: nowrap; cursor: pointer; }
+.qb-bot-actions button:hover:not(:disabled), .qb-bot-actions button:focus-visible:not(:disabled) { background: var(--qb-color-state-hover); }
+.qb-bot-actions button:active:not(:disabled) { background: var(--qb-color-state-pressed); }
+.qb-bot-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.qb-group-choice:hover { background: var(--qb-color-state-hover); }
+.qb-group-choice:disabled { opacity: .5; }
 .qb-group-choices { display: flex; flex-direction: column; gap: 4px; }
 .qb-group-choice { display: flex; justify-content: space-between; gap: 12px; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--qb-color-text-primary); text-align: left; font-family: inherit; font-size: 13px; overflow-wrap: anywhere; cursor: pointer; }
 .qb-group-choice span { flex: none; color: var(--qb-color-text-secondary); font-size: 12px; }
