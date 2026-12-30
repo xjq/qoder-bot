@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+<defs><clipPath id="qb-magnet-black"><path d="M10 19Q10 12 17 12H34Q41 12 41 19V40A9 9 0 0 0 59 40V19Q59 12 66 12H83Q90 12 90 19V52A40 40 0 0 1 10 52Z"/></clipPath></defs>
+
+<path d="M10 19Q10 12 17 12H34Q41 12 41 19V40A9 9 0 0 0 59 40V19Q59 12 66 12H83Q90 12 90 19V52A40 40 0 0 1 10 52Z" fill="#32323F"/>
+<g clip-path="url(#qb-magnet-black)"><path fill="#9393B1" d="M6 5H95V30H6Z"/>
+<path fill="#58586F" d="M6 41Q12 77 45 83C67 87 92 74 93 43V98H4Z"/></g>
+<path fill="#C6FF59" d="M53 4L43 17H49L47 26L57 13H51Z"/>
+<g transform="translate(53 66) scale(0.119) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+<defs><linearGradient id="qb-ring-aurorag" x1="22" y1="7" x2="72" y2="92" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#85FB72"/><stop offset="47%" stop-color="#00E1BC"/><stop offset="100%" stop-color="#2188FF"/></linearGradient><clipPath id="qb-ring-aurora"><path d="M86 50A36 36 0 1 1 14 50A36 36 0 1 1 86 50Z"/></clipPath></defs>
+<path fill="#058EDB" d="M3.197 71.116A49.5 19.5 -19 0 1 96.803 38.884L96.95 39.5L90.15 41.9L89.995 41.229A42.3 10.3 -19 0 0 10.005 68.771L10.35 69.5L3.6 72Z"/>
+<path d="M86 50A36 36 0 1 1 14 50A36 36 0 1 1 86 50Z" fill="url(#qb-ring-aurorag)"/>
+<g clip-path="url(#qb-ring-aurora)"><path fill="#058EDB" d="M32 85Q81 74 83 38L96 39V94H32Z"/></g>
+<path fill="#92FFD9" d="M96.803 38.884A49.5 19.5 -19 0 1 3.197 71.116L10.005 68.771A42.3 10.3 -19 0 0 89.995 41.229Z"/>
+<g transform="translate(52 43.5) scale(0.119) translate(-513.2875 -533.09)">
+    <ellipse cx="433.889" cy="528.444" rx="79.4815" ry="116.481" transform="rotate(10 433.889 528.444)" fill="white"/>
+    <ellipse cx="476.837" cy="537.409" rx="35.6296" ry="65.7778" transform="rotate(10 476.837 537.409)" fill="black"/>
+    <ellipse cx="592.686" cy="537.736" rx="79.4815" ry="116.481" transform="rotate(10 592.686 537.736)" fill="white"/>
+    <ellipse cx="635.633" cy="546.7" rx="35.6296" ry="65.7778" transform="rotate(10 635.633 546.7)" fill="black"/>
+
+  </g>
+</svg>

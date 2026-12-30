@@ -13,6 +13,10 @@
 | `brand/icon.icns` | macOS 应用图标包（由 `icon.png` 派生） | `desktop/assets/icon.icns` |
 | `brand/mascot-blink.svg` | 工作区空态眨眼形象矢量源（去底板角色本体，参考 [docs/design-system.md](../docs/design-system.md)） | `web/src/assets/mascot-blink.svg`（Windows/macOS 复用同一 Web 产物；Android/iOS 待接入） |
 
+## Bot 几何头像
+
+[新版头像素材](bot-avatars/)包含 20 款造型、12 组配色及推荐款的圆形裁剪版。[设计预览与选色页](../docs/design/bot-avatars/)可用于核对造型和颜色。素材独立存放，不随应用图标同步。Web 接入进度见 [#138](https://github.com/xjq/qoder-bot/issues/138)。
+
 ## 更新与校验
 
 修改 `assets/brand/` 中的任意源文件后，在仓库根目录执行：
@@ -27,6 +31,6 @@ node scripts/sync-assets.mjs --check
 
 ## 不纳入本目录的资产
 
-- **Bot 20 形状头像与色板**（`web/src/dsbot-ui/characters.js`、`inks.js` 及 `mobile/src/visual/` 对应文件）：属于 DS-Bot 冻结移植源，绑定 `web/scripts/reference.test.mjs` 与第三方开源许可声明，不随品牌资产混放。
+- **原 DS-Bot 头像与色板**（`web/src/dsbot-ui/characters.js`、`inks.js` 及 `mobile/src/visual/` 对应文件）：属于 DS-Bot 冻结移植源，绑定 `web/scripts/reference.test.mjs` 与第三方开源许可声明，不随品牌资产混放。
 - **UI 线性小图标**：Web（DOM `<svg>`）与 Mobile（`react-native-svg`）渲染引擎不同，待跨平台设计系统（[docs/design-system.md](../docs/design-system.md)）接入时再按共享纯数据层统一规划。
 - **设计参考稿**（`docs/design/console.png`）：仅作布局视觉参考，不参与客户端打包。
