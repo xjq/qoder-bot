@@ -276,9 +276,12 @@ body {
 .dsb-composer-root { padding: 0 calc(24px + env(safe-area-inset-right, 0px)) calc(13px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px)); }
 .dsb-composer-wrap { max-width: min(848px, 100%); }
 
-/* 消息气泡：助手回复无底通透直接落在纯净画布上；用户气泡使用淡鼠尾草绿/暖炭灰底色。 */
-.bt-bubble { max-width: 100%; background: var(--qb-color-chat-assistant-background); color: var(--qb-color-chat-assistant-foreground); border-radius: 0; padding: 2px 0; }
-.bt-ububble { background: var(--qb-color-chat-user-background); color: var(--qb-color-chat-user-foreground); border-radius: 12px; padding: 8px 14px; }
+/* 消息气泡：助手回复与用户消息均使用独立圆角气泡（圆角 12px、内边距 8px 14px、最大宽 80%），
+   保留左（Bot）/右（用户）位置区分与柔和色差；覆盖冻结 chat.css 的连贯圆角缩减规则。 */
+.bt-bubble { max-width: calc(var(--bt-msg-w) * 100%); min-width: 0; background: var(--qb-color-chat-assistant-background); color: var(--qb-color-chat-assistant-foreground); border: 1px solid var(--qb-color-border-subtle); border-radius: 12px; padding: 8px 14px; }
+.bt-msg:not(:first-child) > .bt-msg-line > .bt-bubble,
+.bt-msg:not(:last-child) > .bt-msg-line > .bt-bubble { border-radius: 12px; }
+.bt-ububble { max-width: calc(var(--bt-msg-w) * 100%); min-width: 0; background: var(--qb-color-chat-user-background); color: var(--qb-color-chat-user-foreground); border-radius: 12px; padding: 8px 14px; }
 .bt-utime { color: var(--qb-color-text-secondary); }
 .md_markdown a { color: var(--qb-color-link-text); }
 .md_markdown blockquote { border-left-color: var(--qb-color-border-strong); color: var(--qb-color-text-secondary); }
@@ -286,6 +289,9 @@ body {
 .md_markdown :not(pre) > code { background: var(--qb-color-chat-code-background); }
 .md_markdown th, .md_markdown td { border-color: var(--qb-color-border-subtle); }
 .md-code pre { background: var(--qb-color-chat-code-background); color: var(--qb-color-chat-code-foreground); }
+/* 气泡内代码区：气泡底色与 chat.code.background 明度接近，改用画布底色加细描边以保持层次。 */
+.bt-bubble .md_markdown :not(pre) > code { background: color-mix(in srgb, var(--qb-color-text-primary) 7%, transparent); }
+.bt-bubble .md-code pre { background: var(--qb-color-surface-canvas); border: 1px solid var(--qb-color-border-subtle); }
 .md-copy { background: var(--qb-color-surface-panel); color: var(--qb-color-text-secondary); }
 
 /* 输入区：不透明面板底色、淡薄荷绿边框与柔和双层浮影；焦点时叠淡绿外环。单行胶囊、多行圆角卡片。 */
@@ -346,7 +352,7 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
   /* 内联展开后菜单项不再是整条目的高度中点：当前取值简写仍对齐其父菜单项。 */
   .qb-settings-entry:has(> .qb-settings-submenu) > .qb-settings-value { top: 16px; }
   .qb-chat-error { flex-direction: column; gap: 6px; }
-  .bt-bubble { max-width: 100%; }
+  .bt-bubble, .bt-ububble { max-width: 88%; }
   .dsb-chat .dsb-scroll { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); padding-top: calc(48px + env(safe-area-inset-top, 0px)); }
   .dsb-composer-root { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); }
   .qb-chat-error, .qb-group-note, .qb-group-notice { padding-inline: 16px; }

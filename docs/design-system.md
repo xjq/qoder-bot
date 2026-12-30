@@ -1,6 +1,6 @@
 # QoderBot 跨平台设计系统
 
-版本 `0.2.0` · 2026-12-26 · 统一设计基线（0.1.1：取消最左侧全局导航栏，改为双栏结构；0.1.2：取消工作区顶栏，主题设置移入设置，工作区空态仅保留眨眼形象；0.2.0：参考 QoderWork 收敛为固定暖中性浅/深色板，移除工作区流体光晕与多主色切换，助手回复改为无底通透排布）
+版本 `0.2.0` · 2026-12-26 · 统一设计基线（0.1.1：取消最左侧全局导航栏，改为双栏结构；0.1.2：取消工作区顶栏，主题设置移入设置，工作区空态仅保留眨眼形象；0.2.0：参考 QoderWork 收敛为固定暖中性浅/深色板，移除工作区流体光晕与多主色切换，助手回复改为无底通透排布；Issue #140：助手回复恢复为独立圆角气泡，与用户气泡几何一致并保留左右位置区分）
 
 适用 Windows、macOS、Android、iOS 四个独立客户端。服务器版 Web 与桌面客户端共用 React 表现层，因此也应消费同一套视觉语义。本文定义界面、主题、组件和动效的目标规范，数值来源为同目录的 [design-tokens.json](./design-tokens.json)。业务规则继续遵循各功能文档与[跨平台架构](./features/2026-11-30-multi-platform-architecture.md)。服务器 Web 已按本版接入主题解析与专注控制台布局（[实现记录](./features/2026-12-25-issue103-console-theme-web.md)），四个独立客户端尚未接入。
 
@@ -63,7 +63,7 @@
 
 ### 4.2 固定语义色值（参考 QoderWork）
 
-专注控制台（`console`）在浅色与经典暖炭深色下使用固定的暖中性表面、淡鼠尾草绿/暖炭用户气泡、无底通透助手回复与 Qoder 绿柔和描边输入框，完整数值定义在 `color.profiles.console`：
+专注控制台（`console`）在浅色与经典暖炭深色下使用固定的暖中性表面、淡鼠尾草绿/暖炭用户气泡、暖中性独立助手气泡与 Qoder 绿柔和描边输入框，完整数值定义在 `color.profiles.console`：
 
 | 语义角色 | Light（浅色） | Dark（经典暖炭深色） | 用途 |
 |---|---|---|---|
@@ -74,7 +74,7 @@
 | `text.placeholder` | `#8E8C8B` | `#7B7B74` | 输入框占位符 |
 | `border.subtle` / `strong` | `#E6E6E6` / `#DDDDDD` | `#292926` / `#3B3A35` | 分割线与非关键描边 |
 | `state.hover` / `selected` | `#F2F2F2` / `#EFEFEF` | `#22221F` / `#292926` | 克制中性悬停与选中态（选中项标题加粗） |
-| `chat.assistant.background` | `transparent` | `transparent` | 助手回复无底通透，直接排在纯净画布上 |
+| `chat.assistant.background` | `#F4F4F2` | `#1F1F1C` | 助手回复暖中性独立气泡（与用户气泡同为 12px 圆角、8px 14px 内边距），与纯净画布和用户气泡区分；Web 叠加 `border.subtle` 细描边 |
 | `chat.user.background` | `#EFF3F2` | `#22221F` | 用户消息气泡（淡鼠尾草绿 / 暖炭灰） |
 | `chat.code.background` | `#F5F5F4` | `#22221F` | 行内代码与代码块底色 |
 | `chat.composer.border` / `Hover` | `#CDEFD9` / `#B3E6C7` | `#335942` / `#407354` | 输入卡片淡薄荷绿边框与焦点外环 |

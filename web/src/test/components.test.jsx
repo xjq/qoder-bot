@@ -267,3 +267,122 @@ describe('视觉组件与操作边界', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 });
+
+// Issue #140：Bot 回复与用户消息一样使用独立气泡。jsdom 不做布局计算，几何一致性以样式源断言保证，
+// 包裹关系与左右归属以真实渲染出的 DOM 结构断言保证。
+// 覆盖规则取 styles.css 自身的最后一条同名规则；冻结 chat.css 经 @import 内联在前，不作断言对象。
+const appRules = appCss.replace(/\/\*[\s\S]*?\*\//g, '');
+const bubbleRule = selector => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\n/g, '\\s*');
+  const match = [...appRules.matchAll(new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`, 'g'))].pop();
+  expect(match, `缺少样式规则 ${selector}`).not.toBeNull();
+  return Object.fromEntries(match[1].split(';').map(part => part.split(':').map(side => side.trim())).filter(([name]) => name));
+};
+const geometry = rule => ['border-radius', 'padding', 'max-width', 'min-width'].map(name => rule[name]);
+
+describe('Issue #140 Bot 回复消息气泡', () => {
+  const messages = [
+    { id: 'u1', role: 'user', text: '你好', createdAt: null },
+    { id: 'a1', role: 'assistant', text: '第一条回复', createdAt: null },
+    { id: 'g1', role: 'assistant', text: '群聊回复', speaker: { id: 'm1', name: '成员甲', avatar: { shape: 'star', color: 'blue' } }, createdAt: null },
+  ];
+
+  it('Bot 气泡与用户气泡的圆角、内边距与最大宽度一致，并保留左右位置区分', () => {
+    const bot = bubbleRule('.bt-bubble');
+    const user = bubbleRule('.bt-ububble');
+    expect(geometry(bot)).toEqual(geometry(user));
+    expect(bot).toMatchObject({ 'border-radius': '12px', padding: '8px 14px', 'max-width': 'calc(var(--bt-msg-w) * 100%)', 'min-width': '0' });
+    expect(user).toMatchObject({ 'border-radius': '12px', padding: '8px 14px', 'max-width': 'calc(var(--bt-msg-w) * 100%)', 'min-width': '0' });
+    expect(bot.background).toBe('var(--qb-color-chat-assistant-background)');
+    expect(bot.color).toBe('var(--qb-color-chat-assistant-foreground)');
+    expect(bot.border).toBe('1px solid var(--qb-color-border-subtle)');
+    expect(user.background).toBe('var(--qb-color-chat-user-background)');
+    expect(user.border).toBeUndefined();
+    // Bot 左对齐、用户右对齐沿用冻结 chat.css 的排布规则。
+    expect(appCss).toMatch(/\.bt-astack\s*\{[^}]*align-items:\s*flex-start/);
+    expect(appCss).toMatch(/\.bt-urow\s*\{[^}]*align-items:\s*flex-end/);
+  });
+
+  it('群聊发言者头栏不会让 Bot 气泡顶角或底角被缩减为 6px', () => {
+    const first = bubbleRule('.bt-msg:not(:first-child) > .bt-msg-line > .bt-bubble,\n.bt-msg:not(:last-child) > .bt-msg-line > .bt-bubble');
+    expect(first['border-radius']).toBe('12px');
+    expect(appCss).not.toMatch(/\.bt-bubble\s*\{[^}]*border-radius:\s*0/);
+  });
+
+  it('窄屏下双方气泡同为 88% 最大宽度，不铺满整行', () => {
+    const narrow = appCss.slice(appCss.indexOf('@media (max-width: 768px)'));
+    expect(narrow).toContain('.bt-bubble, .bt-ububble { max-width: 88%; }');
+    expect(narrow).not.toContain('.bt-bubble { max-width: 100%; }');
+  });
+
+  it('气泡内代码区使用画布底色与细描边，与气泡底色保持层次', () => {
+    expect(bubbleRule('.bt-bubble .md-code pre')).toMatchObject({ background: 'var(--qb-color-surface-canvas)', border: '1px solid var(--qb-color-border-subtle)' });
+    expect(bubbleRule('.bt-bubble .md_markdown :not(pre) > code').background).toBe('color-mix(in srgb, var(--qb-color-text-primary) 7%, transparent)');
+    expect(appCss).toContain('.md_markdown pre { white-space: pre; overflow-wrap: normal; }');
+  });
+
+  it('每条回复由独立气泡包裹：Bot 在左、用户在右，群聊头栏位于气泡之外', () => {
+    render(<MessageList messages={messages} />);
+    const bot = screen.getByRole('log').querySelector('[data-message-id="a1"]');
+    expect(bot.matches('.bt-astack')).toBe(true);
+    expect(bot.querySelector(':scope > .bt-msg > .bt-msg-line > .bt-bubble > .md_markdown')?.textContent).toBe('第一条回复');
+    expect(bot.querySelector('.bt-ububble')).toBeNull();
+
+    const user = screen.getByRole('log').querySelector('[data-message-id="u1"]');
+    expect(user.matches('.bt-urow')).toBe(true);
+    expect(user.querySelector(':scope > .bt-ububble > .md_markdown')?.textContent).toBe('你好');
+    expect(user.querySelector('.bt-bubble')).toBeNull();
+
+    const group = screen.getByRole('log').querySelector('[data-message-id="g1"][data-speaker="member"]');
+    const line = group.querySelector(':scope > .bt-msg > .bt-msg-line');
+    expect(group.firstElementChild.matches('.qb-speaker')).toBe(true);
+    expect(group.lastElementChild.matches('.bt-msg')).toBe(true);
+    // 头栏占位使 .bt-msg 命中 :not(:first-child)（冻结样式的 6px 顶角规则随之生效），由 12px 覆写规则兜底。
+    expect(line.parentElement.matches('.bt-msg:not(:first-child)')).toBe(true);
+    expect(line.matches('.bt-msg:not(:first-child) > .bt-msg-line')).toBe(true);
+  });
+
+  it('每条回复的 .bt-msg 都是各自 .bt-astack 的独立子树，带发言者头栏时才命中首角缩减选择器', () => {
+    render(<MessageList messages={[messages[1], { ...messages[1], id: 'a2', text: '第二条回复' }, messages[2]]} />);
+    const rows = [...screen.getByRole('log').querySelectorAll('.bt-astack > .bt-msg')];
+    expect(rows).toHaveLength(3);
+    // 单聊：.bt-msg 是唯一子节点，冻结样式的 6px 首角/尾角规则均不命中。
+    // 群聊：头栏在前使 :not(:first-child) 命中，由 styles.css 的 12px 覆写规则抵消；
+    // :not(:last-child) 规则当前 DOM 不会命中，覆写仅作防御性保证。
+    expect(rows.map(row => row.matches('.bt-msg:not(:first-child)'))).toEqual([false, false, true]);
+    expect(rows.map(row => row.matches('.bt-msg:not(:last-child)'))).toEqual([false, false, false]);
+    expect(rows.map(row => row.matches('.bt-msg:has(> .bt-msg-line:only-child > .bt-bubble:only-child)'))).toEqual([true, true, true]);
+    const bubbling = rows.filter(row => row.querySelector('.bt-msg:not(:first-child) > .bt-msg-line > .bt-bubble'));
+    expect(bubbling.map(row => row.parentElement.dataset.messageId)).toEqual(['g1']);
+  });
+
+  it('长回复的段落、列表、引用、超长字符串与围栏代码全部位于同一个气泡内', () => {
+    const long = 'x'.repeat(2000);
+    const text = ['# 标题', '', `超长字符串 ${long}`, '', '- 项目一', '- 项目二', '', '> 引用', '', '```js', `const line = "${long}";`, '```'].join('\n');
+    const { container } = render(<MessageList messages={[{ id: 'long', role: 'assistant', text, createdAt: null }]} />);
+    const bubbles = container.querySelectorAll('[data-message-id="long"] .bt-bubble');
+    expect(bubbles).toHaveLength(1);
+    const bubble = bubbles[0];
+    expect(bubble.querySelector('h1, ul, ol, blockquote')).not.toBeNull();
+    expect(bubble.querySelector('p').textContent).toBe(`超长字符串 ${long}`);
+    expect(bubble.querySelector('.md-code pre code').textContent).toBe(`const line = "${long}";`);
+    // 流内所有正文与代码节点都必须落在气泡内，没有内容溢出到气泡之外。
+    const content = container.querySelectorAll('.dsb-flow h1, .dsb-flow p, .dsb-flow li, .dsb-flow blockquote, .dsb-flow pre');
+    expect(content.length).toBeGreaterThan(4);
+    expect([...content].every(node => bubble.contains(node))).toBe(true);
+  });
+
+  it('流式占位、增量内容与打断提示都在气泡内，空打断消息不渲染空气泡', () => {
+    const { rerender } = render(<MessageList messages={[{ id: 's', role: 'assistant', text: '', streaming: true }]} />);
+    let bubble = screen.getByRole('log').querySelector('[data-message-id="s"] .bt-bubble');
+    expect(bubble.getAttribute('aria-busy')).toBe('true');
+    expect(bubble.textContent).toBe('正在生成…');
+    rerender(<MessageList messages={[{ id: 's', role: 'assistant', text: '已生成的片段', streaming: true, interrupted: true }]} />);
+    bubble = screen.getByRole('log').querySelector('[data-message-id="s"] .bt-bubble');
+    expect(bubble.getAttribute('aria-busy')).toBe('true');
+    expect(bubble.querySelector('.md_markdown').textContent).toBe('已生成的片段');
+    expect(bubble.querySelector('.qb-interrupted').textContent).toBe('已打断（未确认完整消息）');
+    rerender(<MessageList messages={[{ id: 's', role: 'assistant', text: '', streaming: false, interrupted: true }]} />);
+    expect(screen.getByRole('log').querySelector('.bt-bubble')).toBeNull();
+  });
+});

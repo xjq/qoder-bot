@@ -43,7 +43,7 @@
           "actionPrimaryPressed": "#3A3A37",
           "actionDisabled": "#EBEBEB",
           "actionDisabledForeground": "#706F6E",
-          "assistantBubble": "transparent",
+          "assistantBubble": "#F4F4F2",
           "userBubble": "#EFF3F2",
           "codeSurface": "#F5F5F4"
         },
@@ -75,7 +75,7 @@
           "actionPrimaryPressed": "#DADAD5",
           "actionDisabled": "#292926",
           "actionDisabledForeground": "#85857D",
-          "assistantBubble": "transparent",
+          "assistantBubble": "#1F1F1C",
           "userBubble": "#22221F",
           "codeSurface": "#22221F"
         }

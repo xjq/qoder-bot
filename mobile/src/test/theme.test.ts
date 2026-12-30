@@ -50,7 +50,7 @@ describe('v0.2.0 固定色板与对比度', () => {
     expect(light.colors['surface.canvas']).toBe('#FFFFFF');
     expect(light.colors['surface.workspace']).toBe('#FFFFFF');
     expect(light.colors['surface.sidebar']).toBe('#F9F9F9');
-    expect(light.colors['chat.assistant.background']).toBe('transparent');
+    expect(light.colors['chat.assistant.background']).toBe('#F4F4F2');
     expect(light.colors['chat.user.background']).toBe('#EFF3F2');
     expect(light.colors['chat.code.background']).toBe('#F5F5F4');
     expect(light.colors['chat.composer.border']).toBe('#CDEFD9');
@@ -62,7 +62,7 @@ describe('v0.2.0 固定色板与对比度', () => {
     expect(dark.colors['surface.canvas']).toBe('#171716');
     expect(dark.colors['surface.workspace']).toBe('#171716');
     expect(dark.colors['surface.sidebar']).toBe('#121211');
-    expect(dark.colors['chat.assistant.background']).toBe('transparent');
+    expect(dark.colors['chat.assistant.background']).toBe('#1F1F1C');
     expect(dark.colors['chat.user.background']).toBe('#22221F');
     expect(dark.colors['chat.code.background']).toBe('#22221F');
     expect(dark.colors['chat.composer.border']).toBe('#335942');
@@ -73,11 +73,12 @@ describe('v0.2.0 固定色板与对比度', () => {
 
   test.each(['light', 'dark'] as const)('%s：正文/按钮 ≥4.5:1，焦点/控件边界 ≥3:1', appearance => {
     const { colors, status } = resolveTheme({ appearance });
-    const reading = ['surface.canvas', 'surface.workspace', 'surface.sidebar', 'surface.panel', 'state.selected', 'chat.code.background'].map(name => colors[name]);
+    // Issue #140：助手气泡为非透明底色，须作为阅读表面通过全部对比度检查（移动端气泡 UI 另行启用）。
+    const reading = ['surface.canvas', 'surface.workspace', 'surface.sidebar', 'surface.panel', 'state.selected', 'chat.code.background', 'chat.assistant.background'].map(name => colors[name]);
     for (const ink of ['text.primary', 'text.secondary', 'accent.ink', 'link.text']) {
       for (const surface of reading) expect(contrast(colors[ink], surface)).toBeGreaterThanOrEqual(4.5);
     }
-    for (const pair of [['action.primary.background', 'action.primary.foreground'], ['chat.user.background', 'chat.user.foreground'], ['chat.code.background', 'chat.code.foreground'], ['action.disabled.background', 'action.disabled.foreground']] as const) {
+    for (const pair of [['action.primary.background', 'action.primary.foreground'], ['chat.user.background', 'chat.user.foreground'], ['chat.assistant.background', 'chat.assistant.foreground'], ['chat.code.background', 'chat.code.foreground'], ['action.disabled.background', 'action.disabled.foreground']] as const) {
       const ratio = contrast(colors[pair[0]], colors[pair[1]]);
       expect(ratio).toBeGreaterThanOrEqual(pair[0] === 'action.disabled.background' ? 3 : 4.5);
     }
