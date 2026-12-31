@@ -977,6 +977,71 @@ describe('设置菜单（Issue 113）', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  // Issue #152：桌面折叠偏好只在宽屏生效；窄屏抽屉始终是完整列表，抽屉内的侧栏按钮改为关闭抽屉并归还焦点。
+  it('桌面折叠态缩窄后抽屉不渲染为图标列；抽屉内侧栏按钮关闭抽屉并归还焦点；恢复宽屏后保留折叠偏好', async () => {
+    const media = new Map();
+    const setNarrow = narrow => {
+      const entry = media.get('(max-width: 768px)');
+      entry.matches = narrow;
+      act(() => entry.listeners.forEach(listener => listener()));
+    };
+    // 媒体查询结果在模块内按查询缓存：换一份新的 App 模块实例，本用例的断点切换不影响其他用例。
+    vi.resetModules();
+    const FreshApp = (await import('../App.jsx')).default;
+    vi.stubGlobal('matchMedia', query => {
+      const entry = { matches: false, listeners: [], addEventListener(type, listener) { this.listeners.push(listener); }, removeEventListener(type, listener) { this.listeners = this.listeners.filter(item => item !== listener); } };
+      media.set(query, entry);
+      return entry;
+    });
+    render(<FreshApp />);
+    await connect();
+    const frame = document.querySelector('.dsb-frame');
+    const sidebar = () => document.querySelector('.dsb-side');
+    // 展开态才渲染品牌名与 Bot 名称；折叠态只剩头像图标列。
+    const expanded = () => Boolean(sidebar().querySelector('.qb-brand') && sidebar().querySelector('.bt-row-body'));
+    await userEvent.click(screen.getByRole('button', { name: '折叠或展开侧栏' }));
+    expect(frame).toHaveAttribute('data-rail');
+    expect(expanded()).toBe(false);
+
+    // 缩窄到抽屉断点：桌面折叠态不得带进 228px 抽屉，抽屉始终是完整列表。
+    setNarrow(true);
+    expect(frame).not.toHaveAttribute('data-rail');
+    const opener = screen.getByRole('button', { name: '打开侧栏' });
+    await userEvent.click(opener);
+    expect(frame).toHaveAttribute('data-drawer-open');
+    expect(frame).not.toHaveAttribute('data-rail');
+    expect(expanded()).toBe(true);
+
+    // 抽屉内的侧栏按钮不再切换折叠，而是关闭抽屉并把焦点还给「打开侧栏」按钮。
+    await userEvent.click(screen.getByRole('button', { name: '折叠或展开侧栏' }));
+    expect(frame).not.toHaveAttribute('data-drawer-open');
+    expect(frame).not.toHaveAttribute('data-rail');
+    // 按钮随抽屉收起重新挂载，按名称重新定位。
+    expect(screen.getByRole('button', { name: '打开侧栏' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: '打开侧栏' }));
+    expect(frame).toHaveAttribute('data-drawer-open');
+    expect(expanded()).toBe(true);
+
+    // Escape 与点击遮罩关闭抽屉时同样归还焦点。
+    await userEvent.keyboard('{Escape}');
+    expect(frame).not.toHaveAttribute('data-drawer-open');
+    expect(screen.getByRole('button', { name: '打开侧栏' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: '打开侧栏' }));
+    await userEvent.click(screen.getByRole('button', { name: '关闭侧栏' }));
+    expect(frame).not.toHaveAttribute('data-drawer-open');
+    expect(screen.getByRole('button', { name: '打开侧栏' })).toHaveFocus();
+
+    // 回到宽屏：桌面折叠偏好原样保留，之后仍可在桌面正常展开。
+    setNarrow(false);
+    expect(frame).not.toHaveAttribute('data-drawer-open');
+    expect(frame).toHaveAttribute('data-rail');
+    expect(screen.queryByRole('button', { name: '打开侧栏' })).toBeNull();
+    expect(expanded()).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: '折叠或展开侧栏' }));
+    expect(frame).not.toHaveAttribute('data-rail');
+    expect(expanded()).toBe(true);
+  });
+
   it('窄屏抽屉内按 Escape 只收起设置菜单，不关闭抽屉；再按一次才关闭抽屉', async () => {
     vi.stubGlobal('matchMedia', query => ({ media: query, matches: true, addEventListener() {}, removeEventListener() {} }));
     render(<App />);

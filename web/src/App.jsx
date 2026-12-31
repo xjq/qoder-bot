@@ -525,20 +525,26 @@ export default function App() {
           : { tone: 'neutral', text: '尚未建立会话', stale: false };
   const propertiesVisible = Boolean(propertiesSupported && config?.configured && selected && propsOpen);
 
-  // 窄屏抽屉：离开窄屏或选中 Bot 后自动收起；打开时把焦点移入侧栏，Escape 或点击遮罩关闭并归还焦点。
+  // 窄屏抽屉：离开窄屏或选中 Bot 后自动收起；打开时把焦点移入侧栏，Escape、点击遮罩或抽屉内的侧栏按钮关闭并归还焦点。
+  // 「打开侧栏」按钮只在抽屉收起后才挂载，所以焦点要等收起渲染完成后再归还，关闭当下它还不存在。
+  const returnFocus = useRef(false);
+  const closeDrawer = useCallback(() => { returnFocus.current = true; setDrawer(false); }, []);
   useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
+  useEffect(() => { if (returnFocus.current && narrow && !drawer) { returnFocus.current = false; sidebarOpener.current?.focus(); } }, [narrow, drawer]);
   useEffect(() => { if (selected) setDrawer(false); }, [selected]);
   useEffect(() => { if (narrow && drawer) document.querySelector('.dsb-side .qb-side-top button, .dsb-side .dsb-side-foot button')?.focus(); }, [narrow, drawer]);
 
+  // 窄屏抽屉永远是完整列表：桌面折叠偏好只在宽屏生效，不随 data-rail 带进 228px 抽屉（Issue #152）。
+  const rail = collapsed && !narrow;
   if (!config) return <div className="qb-boot" role="status">正在检查并自动恢复连接…</div>;
-  return <><main className="dsb-frame" data-rail={collapsed || undefined} data-drawer-open={narrow && drawer || undefined} data-props-open={propertiesVisible && !compactProps || undefined} inert={modal ? true : undefined} onKeyDown={event => {
-    if (event.key === 'Escape' && drawer) { setDrawer(false); sidebarOpener.current?.focus(); }
+  return <><main className="dsb-frame" data-rail={rail || undefined} data-drawer-open={narrow && drawer || undefined} data-props-open={propertiesVisible && !compactProps || undefined} inert={modal ? true : undefined} onKeyDown={event => {
+    if (event.key === 'Escape' && drawer) { closeDrawer(); }
     else if (event.key === 'Escape' && propertiesVisible) { closeProps(); }
   }}>
-    {config.configured && <BotSidebar key={config.revision} bots={bots} unreadIds={[...unreadBotIds]} groupRosters={groupRosters} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} inert={narrow && !drawer ? true : undefined} onUpdatePat={() => { setConfigError(null); setShowConfig(true); }} onCheckUpdate={() => setShowUpdate(true)} onDisconnect={() => void disconnect()} configBusy={configBusy} onToggle={() => setCollapsed(value => !value)} collapsed={collapsed} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
+    {config.configured && <BotSidebar key={config.revision} bots={bots} unreadIds={[...unreadBotIds]} groupRosters={groupRosters} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} inert={narrow && !drawer ? true : undefined} onUpdatePat={() => { setConfigError(null); setShowConfig(true); }} onCheckUpdate={() => setShowUpdate(true)} onDisconnect={() => void disconnect()} configBusy={configBusy} onToggle={() => { if (narrow) closeDrawer(); else setCollapsed(value => !value); }} collapsed={rail} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
     <section className="dsb-main" aria-label="聊天区域" data-bot-pill={propertiesSupported && selected ? true : undefined}>
       {narrow && !drawer && <button type="button" className="dsb-mobile-menu" aria-label="打开侧栏" ref={sidebarOpener} onClick={() => setDrawer(true)}><SidebarIcon /></button>}
-      {narrow && drawer && <button type="button" className="dsb-drawer-scrim" aria-label="关闭侧栏" tabIndex={-1} onClick={() => { setDrawer(false); sidebarOpener.current?.focus(); }} />}
+      {narrow && drawer && <button type="button" className="dsb-drawer-scrim" aria-label="关闭侧栏" tabIndex={-1} onClick={closeDrawer} />}
       {propertiesSupported && selected && <div className="qb-chat-head">
         <button type="button" ref={propsOpener} className="qb-bot-pill" aria-expanded={propertiesVisible} aria-controls="qb-bot-properties" aria-label={`${selected.name} 属性`} onClick={() => setPropsOpen(value => !value)}>
           <EntityAvatar bot={selected} members={groupRosters[selected.id] ?? selected.members} bots={bots} size={22} label="" />

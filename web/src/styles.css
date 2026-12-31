@@ -3,6 +3,8 @@
 @import './dsbot-ui/frame.css';
 
 html, body, #root { min-height: 100%; }
+/* 横向裁剪而非 hidden：不生成滚动容器，sticky/fixed 定位照常生效，窄屏内容不会撑出横向滚动或触发移动浏览器缩小视口。 */
+html, body { overflow-x: clip; }
 body { margin: 0; }
 * { box-sizing: border-box; }
 button, input, textarea { font-family: inherit; }
@@ -214,7 +216,7 @@ body {
 .qb-segment-option input:focus-visible + span { outline: 2px solid var(--qb-color-focus-ring); outline-offset: 2px; }
 
 /* 会话区：顶部悬浮 Bot 胶囊；离线缓存、异常与恢复提示仍为流式排布。 */
-.qb-chat-head { position: absolute; top: 0; left: 0; right: 0; z-index: 10; display: flex; justify-content: center; align-items: flex-start; padding: calc(10px + env(safe-area-inset-top, 0px)) 56px 0; pointer-events: none; }
+.qb-chat-head { position: absolute; top: 0; left: 0; right: 0; z-index: 10; display: flex; justify-content: center; align-items: flex-start; padding: calc(10px + env(safe-area-inset-top, 0px)) calc(56px + env(safe-area-inset-right, 0px)) 0 calc(56px + env(safe-area-inset-left, 0px)); pointer-events: none; }
 .qb-chat-head::before { content: ""; position: absolute; inset: 0 0 auto; height: calc(64px + env(safe-area-inset-top, 0px)); background: linear-gradient(to bottom, var(--qb-color-surface-workspace) 40%, transparent 100%); pointer-events: none; z-index: -1; }
 .qb-bot-pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; max-width: min(320px, 100%); height: 38px; padding: 4px 12px 4px 6px; border: 1px solid var(--qb-color-border-subtle); border-radius: 999px; background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); font-family: inherit; font-size: 13px; line-height: 20px; font-weight: 500; box-shadow: var(--qb-shadow-raised); cursor: pointer; transition: background-color var(--qb-duration-hover) var(--qb-ease-standard), border-color var(--qb-duration-hover) var(--qb-ease-standard), box-shadow var(--qb-duration-hover) var(--qb-ease-standard), transform var(--qb-duration-press) var(--qb-ease-standard); }
 .qb-bot-pill:hover { background: var(--qb-color-state-hover); border-color: var(--qb-color-border-strong); }
@@ -258,11 +260,12 @@ body {
 .qb-attach-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qb-attach-remove { border: none; background: transparent; cursor: pointer; color: inherit; font-size: 14px; line-height: 1; padding: 0 2px; }
 .qb-msg-images { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-.qb-msg-image { max-width: 240px; max-height: 240px; border-radius: 12px; display: block; }
+/* 图片附件：最宽 240，且不超出所在气泡；显式 auto 尺寸保证两轴约束下仍按原比例缩放。 */
+.qb-msg-image { max-width: min(240px, 100%); max-height: 240px; width: auto; height: auto; border-radius: 12px; display: block; }
 .qb-img-placeholder { padding: 6px 10px; border-radius: 12px; background: var(--qb-color-state-hover); font-size: 12px; color: var(--qb-color-text-secondary); }
 
 /* 控制台双栏 / 展开属性面板三栏：侧栏 228 / 折叠 56；右侧属性面板宽 320。 */
-.dsb-frame { grid-template-columns: 228px minmax(0, 1fr); transition: grid-template-columns var(--qb-duration-layout) var(--qb-ease-standard); }
+.dsb-frame { width: 100%; max-width: 100%; grid-template-columns: 228px minmax(0, 1fr); transition: grid-template-columns var(--qb-duration-layout) var(--qb-ease-standard); }
 .dsb-frame[data-rail] { grid-template-columns: 56px minmax(0, 1fr); }
 .dsb-frame[data-props-open] { grid-template-columns: 228px minmax(0, 1fr) 320px; }
 .dsb-frame[data-rail][data-props-open] { grid-template-columns: 56px minmax(0, 1fr) 320px; }
@@ -333,41 +336,6 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
 .dsb-frame[data-rail] .dsb-side { transition: background-color var(--qb-duration-theme) var(--qb-ease-theme); }
 .dsb-side .bt-row, .qb-segment-option span { transition: background-color var(--qb-duration-hover) var(--qb-ease-standard), color var(--qb-duration-hover) var(--qb-ease-standard); }
 
-@media (max-width: 768px) {
-  /* 窄窗口（与冻结 frame.css 的抽屉断点一致）：侧栏为浮层抽屉，遮罩沿用 overlay.scrim。 */
-  .dsb-frame, .dsb-frame[data-rail] { transition: none; }
-  .dsb-side { width: min(228px, 85vw); box-shadow: var(--qb-shadow-modal); border-right: 0; }
-  .dsb-drawer-scrim { border: 0; padding: 0; cursor: pointer; background: var(--qb-color-overlay-scrim); }
-  .dsb-mobile-menu { top: 8px; left: 12px; width: 32px; height: 32px; border: 1px solid var(--qb-color-border-subtle); border-radius: 8px; background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); box-shadow: var(--qb-shadow-popover); cursor: pointer; }
-  .qb-overlay { padding: 12px; }
-  .qb-dialog { max-height: calc(100dvh - 24px); }
-  .qb-dialog-body { padding: 18px; }
-  /* 抽屉宽度内一级菜单仍在齿轮正上方；二级菜单改为内联缩进，避免在窄屏右侧溢出。
-     折叠状态跨断点保留，抽屉内底栏恢复单行，使齿轮（及菜单的右对齐基准）留在抽屉右下角。 */
-  .dsb-frame[data-rail] .dsb-side-foot { flex-direction: row; }
-  .dsb-frame[data-rail] .qb-settings-menu { left: auto; right: 0; bottom: calc(100% + 8px); transform-origin: bottom right; }
-  .qb-settings-submenu { position: static; min-width: 0; margin: 2px 0 4px 12px; box-shadow: none; border: 0; border-left: 1px solid var(--qb-color-border-subtle); border-radius: 0; animation: none; }
-  .qb-settings-entry:has(> .qb-settings-submenu)::before { display: none; }
-  /* 内联展开后菜单项不再是整条目的高度中点：当前取值简写仍对齐其父菜单项。 */
-  .qb-settings-entry:has(> .qb-settings-submenu) > .qb-settings-value { top: 16px; }
-  .qb-chat-error { flex-direction: column; gap: 6px; }
-  .bt-bubble, .bt-ububble { max-width: 88%; }
-  .dsb-chat .dsb-scroll { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); padding-top: calc(48px + env(safe-area-inset-top, 0px)); }
-  .dsb-composer-root { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); }
-  .qb-chat-error, .qb-group-note, .qb-group-notice { padding-inline: 16px; }
-  /* 顶部流式提示避开左上角固定的侧栏抽屉按钮（left: 12px + 宽 32px）。 */
-  .qb-chat-stale { padding-inline: 56px 16px; }
-}
-@media (max-width: 768px) and (pointer: coarse) {
-  .qb-attach-btn { min-width: 40px; min-height: 40px; }
-  .qb-attach-item { min-height: 44px; }
-  .qb-settings-menu [role="menuitem"], .qb-settings-submenu [role="menuitemradio"] { min-height: 40px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0s !important; transition-duration: 0s !important; }
-}
-/* 静态模式（motion=off）：过渡、眨眼与入场动画立即停止。 */
-[data-qb-motion="off"] *, [data-qb-motion="off"] *::before, [data-qb-motion="off"] *::after { animation: none !important; transition-duration: 0s !important; }
 
 /* U172: 侧栏列表滚动条仅滚动活动期间显示；不改冻结源全局滚动条规则。 */
 .dsb-side-list.bt-list::-webkit-scrollbar-thumb{background-color:transparent}
@@ -506,8 +474,80 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
 .qb-props-member-row[data-archived] .qb-props-member-name { color: var(--qb-color-text-disabled); }
 .qb-props-avatar-fallback { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--qb-color-state-hover); color: var(--qb-color-text-secondary); display: inline-grid; place-items: center; font-size: 14px; }
 
-/* 中窄屏（≤1024px）：右侧属性面板切换为浮层抽屉，带背景遮罩。 */
+/* 响应式断点：先全局规则，再由宽到窄依次书写，窄屏规则总是后写、同优先级时胜出。 */
+/* 中窄屏（≤1024px）：右侧属性面板切换为浮层抽屉，带背景遮罩。
+   本段必须先于 ≤768px 段书写：后写的窄屏规则才能覆盖这里的同优先级规则。 */
 .qb-props-scrim { position: fixed; inset: 0; z-index: 35; border: 0; padding: 0; background: var(--qb-color-overlay-scrim); cursor: pointer; }
 @media (max-width: 1024px) {
   .qb-props { position: fixed; top: 0; right: 0; bottom: 0; z-index: 36; width: min(320px, 88vw); box-shadow: var(--qb-shadow-modal); }
+  /* 面板已是浮层，不再占用网格列：框架回到双栏（Issue #152）。 */
+  .dsb-frame[data-props-open] { grid-template-columns: 228px minmax(0, 1fr); }
+  .dsb-frame[data-rail][data-props-open] { grid-template-columns: 56px minmax(0, 1fr); }
+  /* 横屏刘海与底部 Home 指示条不遮挡面板标题行、关闭按钮和内容。 */
+  .qb-props-top { padding: calc(8px + env(safe-area-inset-top, 0px)) calc(10px + var(--dsb-buttons-w, 0px) + env(safe-area-inset-right, 0px)) 8px calc(16px + env(safe-area-inset-left, 0px)); }
+  .qb-props-scroll { padding: 4px calc(16px + env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) 16px; }
 }
+
+@media (max-width: 768px) {
+  /* 窄窗口（与冻结 frame.css 的抽屉断点一致）：侧栏为浮层抽屉，遮罩沿用 overlay.scrim。
+     主区域恢复单列满宽（Issue #152）：本文件全局的双栏/三栏网格优先级更高，必须在这里按同样的选择器逐个覆盖，
+     否则侧栏脱离网格后 .dsb-main 会被塞进固定的第一列（228px / 56px）。 */
+  .dsb-frame,
+  .dsb-frame[data-rail],
+  .dsb-frame[data-props-open],
+  .dsb-frame[data-rail][data-props-open] {
+    grid-template-columns: minmax(0, 1fr);
+    transition: none;
+  }
+  /* 抽屉：底部避开 Home 指示条，并恢复冻结 frame.css 的滑入过渡（全局过渡声明会覆盖它，需在此重申）。 */
+  .dsb-side,
+  .dsb-frame[data-rail] .dsb-side {
+    width: min(228px, 85vw);
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    box-shadow: none;
+    border-right: 0;
+    transition: transform var(--qb-duration-layout) var(--qb-ease-standard), background-color var(--qb-duration-theme) var(--qb-ease-theme);
+  }
+  /* 抽屉投影只在拉开时显示：收起的抽屉停在视口左侧之外，投影却仍会渗入聊天区，在左缘留下一条灰带。 */
+  .dsb-frame[data-drawer-open] .dsb-side { box-shadow: var(--qb-shadow-modal); }
+  .dsb-drawer-scrim { border: 0; padding: 0; cursor: pointer; background: var(--qb-color-overlay-scrim); }
+  /* 左上角侧栏按钮：避开刘海，并与顶部 Bot 胶囊的垂直中心对齐。 */
+  .dsb-mobile-menu { top: calc(10px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); width: 32px; height: 32px; border: 1px solid var(--qb-color-border-subtle); border-radius: 8px; background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); box-shadow: var(--qb-shadow-popover); cursor: pointer; }
+  .qb-overlay { padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px)); }
+  .qb-dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+  .qb-dialog-body { padding: 18px; }
+  /* 抽屉宽度内一级菜单仍在齿轮正上方；二级菜单改为内联缩进，避免在窄屏右侧溢出。
+     抽屉内底栏恢复单行，使齿轮（及菜单的右对齐基准）留在抽屉右下角。 */
+  .dsb-frame[data-rail] .dsb-side-foot { flex-direction: row; }
+  .dsb-frame[data-rail] .qb-settings-menu { left: auto; right: 0; bottom: calc(100% + 8px); transform-origin: bottom right; }
+  .qb-settings-submenu { position: static; min-width: 0; margin: 2px 0 4px 12px; box-shadow: none; border: 0; border-left: 1px solid var(--qb-color-border-subtle); border-radius: 0; animation: none; }
+  .qb-settings-entry:has(> .qb-settings-submenu)::before { display: none; }
+  /* 内联展开后菜单项不再是整条目的高度中点：当前取值简写仍对齐其父菜单项。 */
+  .qb-settings-entry:has(> .qb-settings-submenu) > .qb-settings-value { top: 16px; }
+  .qb-chat-error { flex-direction: column; gap: 6px; }
+  .bt-bubble, .bt-ububble { max-width: 88%; }
+  .qb-relay-strip, .qb-relay-in-bubble { max-width: 88%; }
+  /* 左右对称：抵消冻结 frame.css 为滚动条预留的 2px 右侧余量。 */
+  .dsb-chat .dsb-scroll { margin-right: 0; padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); padding-top: calc(48px + env(safe-area-inset-top, 0px)); }
+  .dsb-composer-root { padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); }
+  .qb-chat-error, .qb-group-note, .qb-group-notice { padding-inline: 16px; }
+  /* 顶部流式提示避开左上角固定的侧栏抽屉按钮与横屏刘海。 */
+  .qb-chat-stale { padding-inline: calc(56px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px)); }
+  /* 空态形象取设计 Token 的移动端尺寸（design-tokens.json size.workspaceMascot.mobile）。 */
+  .qb-mascot { width: 88px; height: 88px; }
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  /* 输入控件字号不小于 16px：iOS Safari 聚焦小于 16px 的输入框会自动放大页面且不回弹。 */
+  .bt-input, .qb-group-name input, .qb-bot-name { font-size: 16px; }
+  .qb-bot-name { height: auto; min-height: 24px; }
+  /* 触屏下按钮放大为 40×40：下移 1px，使中心线与顶部 38px 高的 Bot 胶囊（top: 10px）同处 29px。 */
+  .dsb-mobile-menu { top: calc(9px + env(safe-area-inset-top, 0px)); }
+  .qb-attach-btn { min-width: 40px; min-height: 40px; }
+  .qb-attach-item { min-height: 44px; }
+  .qb-settings-menu [role="menuitem"], .qb-settings-submenu [role="menuitemradio"] { min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0s !important; transition-duration: 0s !important; }
+}
+/* 静态模式（motion=off）：过渡、眨眼与入场动画立即停止。 */
+[data-qb-motion="off"] *, [data-qb-motion="off"] *::before, [data-qb-motion="off"] *::after { animation: none !important; transition-duration: 0s !important; }
