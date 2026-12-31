@@ -5,6 +5,7 @@
 类别：core
 范围：共享纯核心（`server/` 根）+ 服务器版 BFF 契约 v22 + Web 前端
 基线：`df6285d81aa1c8d247d3d32308f0ded1f0eb6cdd`（`origin/master`）
+合入：PR #151，merge `986f0c82455f9fffeb1075da09608b3f563c5c1c`（2026-12-30，变基合入）
 
 ## 1. 目标与结果
 
