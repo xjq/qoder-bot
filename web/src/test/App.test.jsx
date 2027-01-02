@@ -642,7 +642,8 @@ describe('完整前端流程', () => {
     await act(async () => release(json({ configured: true, revision: 'r2', sync: { status: 'ready', lastSyncedAt: null } })));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByRole('button', { name: '打开 Bot 新配置助手' })).toBeInTheDocument();
-    expect(revisions).toEqual(['r2', 'r2']);
+    // Issue #149: the MCP market reads its state once on the new revision as well.
+    expect(revisions).toEqual(['r2', 'r2', 'r2']);
     expect(posts).toBe(1);
     expect(checks).toBe(1);
   });
@@ -684,11 +685,12 @@ describe('完整前端流程', () => {
     await userEvent.type(screen.getByLabelText('Qoder PAT'), 'candidate');
     await userEvent.click(screen.getByRole('button', { name: '更新连接' }));
     act(() => emit({ type: 'error', error: { code: 'CONFIG_CHANGED', message: '配置变化', retryable: false } }));
-    await waitFor(() => expect(revisions).toEqual(['r2', 'r2']));
+    await waitFor(() => expect(revisions).toEqual(['r2', 'r2', 'r2']));
     await act(async () => release(json({ configured: true, revision: 'old-candidate', sync: { status: 'ready', lastSyncedAt: null } })));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('button', { name: '打开 Bot 核对后的助手' })).toBeInTheDocument();
-    expect(revisions).toEqual(['r2', 'r2']);
+    // Issue #149: the MCP market reads its state once on the new revision as well.
+    expect(revisions).toEqual(['r2', 'r2', 'r2']);
   });
   it('配置成功响应损坏先GET核对，不自动重发候选', async () => {
     const previousFetch = globalThis.fetch;

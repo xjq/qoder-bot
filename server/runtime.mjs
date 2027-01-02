@@ -8,6 +8,7 @@ import { createMemoryStoreService } from './memory-store-service.mjs';
 import { createVaultService } from './vault-service.mjs';
 import { createBotRelayService } from './bot-relay-service.mjs';
 import { createContextRotationService } from './context-rotation-service.mjs';
+import { createMcpService } from './mcp-service.mjs';
 import { ensureDefaultEnvironment } from './environment-service.mjs';
 import { syncMetadata, cloudPage } from './sync-service.mjs';
 import { validateObject, validateId, validatePage, validatePat, validateCursor } from './validation.mjs';
@@ -40,7 +41,7 @@ function attachmentParts(images, files) {
   return parts;
 }
 
-export function createBusinessRuntime({ credentials, openCache, clientFor, randomUUID, hashPrompt, rotationTiming = {} }) {
+export function createBusinessRuntime({ credentials, openCache, clientFor, randomUUID, hashPrompt, rotationTiming = {}, mcpTiming = {} }) {
   const configStore = createConfigStore(credentials, { randomUUID });
   const botService = createBotService();
   const memoryStoreService = createMemoryStoreService({ botService });
@@ -51,6 +52,9 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
   const botRelayService = createBotRelayService({ botService, sessionService });
   const rotationService = createContextRotationService({ botService, sessionService, memoryStoreService,
     createContext: ({ revision } = {}) => createContext({ revision }), timing: rotationTiming });
+  // Issue #149: MCP marketplace orchestration. Not part of the operation table below (no generic
+  // `execute` method): the server BFF routes call it directly with the request context.
+  const mcpService = createMcpService({ botService, rotationService, timing: mcpTiming });
   const environmentOwner = {};
   const configurationTasks = new Set(), subscriptions = new Set();
   let restoration, restorationError, configurationVersion = 0, manualCandidate, manualMethod, shutdownPromise, closed = false;
@@ -319,12 +323,12 @@ export function createBusinessRuntime({ credentials, openCache, clientFor, rando
     if (!shutdownPromise) {
       closed = true; ++configurationVersion; restorationError = null;
       const cleared = configStore.clear(undefined, { forget: false });
-      sessionService.shutdown(); botService.shutdown(); routineService.shutdown(); skillService.shutdown(); memoryStoreService.shutdown(); vaultService.shutdown(); botRelayService.shutdown();
+      sessionService.shutdown(); botService.shutdown(); routineService.shutdown(); skillService.shutdown(); memoryStoreService.shutdown(); vaultService.shutdown(); botRelayService.shutdown(); mcpService.shutdown();
       shutdownPromise = Promise.allSettled([cleared, rotationService.shutdown(), ...configurationTasks, ...subscriptions]).then(() => undefined);
     }
     return shutdownPromise;
   };
   restoreSavedConfig();
   return { execute, getRevision: () => configStore.snapshot().revision, subscribe, shutdown,
-    configStore, botService, sessionService, routineService, skillService, memoryStoreService, vaultService, rotationService, botRelayService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
+    configStore, botService, sessionService, routineService, skillService, memoryStoreService, vaultService, rotationService, botRelayService, mcpService, createContext, executeInContext, handleError, beginConfiguration, configure, disconnect, getConfig };
 }

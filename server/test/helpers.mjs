@@ -167,7 +167,7 @@ export function realCatalogEntry(id, displayName, { is_enabled = true,
 
 export function mockCloud() {
   const state = {
-    agents: [cloudAgent()], sessions: [cloudSession()], events: new Map([['sess_demo', []]]), threads: new Map(),
+    agents: [cloudAgent()], sessions: [cloudSession()], events: new Map([['sess_demo', []]]), threads: new Map(), threadEvents: new Map(),
     environments: [{ id: 'env_default', type: 'environment', name: 'qoder-bot-env', config: { type: 'cloud' }, archived_at: null, created_at: '2026-01-01T00:00:00Z' }],
     // Replica of the real-account "Qwen4-Max" catalog entry (E2E run 52095149785, 2026-12-27):
     // an opaque id with a human-readable display_name, not a product-name id.
@@ -176,8 +176,10 @@ export function mockCloud() {
     deployments: [], deploymentSequence: 0,
     skills: [], skillSequence: 0,
     memoryStores: [], memoryStoreSequence: 0,
-    vaults: [], vaultEntries: new Map(),
+    vaults: [], vaultEntries: new Map(), vaultSequence: 0, credentialSequence: 0,
     dreams: [], dreamSequence: 0,
+    // Issue #149 fixtures: the connection-probe answer override and deferred probe timers.
+    probe: null, timers: new Set(),
     files: new Map(), fileSeq: 0, resourceSeq: 0,
   };
   const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
@@ -222,6 +224,26 @@ export function mockCloud() {
     }
     for (const controller of state.subscribers.get(sessionId) ?? []) controller.enqueue(encodeFrame(event));
   }
+  // The probe answer arrives asynchronously: the service must poll for it, never assume it.
+  function scheduleProbeResult(state, sessionId, useId, probe) {
+    const reply = () => {
+      const result = `evt_mcp_result_${++state.eventSequence}`;
+      if (probe.error) {
+        emit(sessionId, { id: result, type: 'agent.mcp_tool_result', mcp_tool_use_id: useId, is_error: true,
+          content: [{ type: 'text', text: probe.error }], error: { status: probe.status } });
+      } else {
+        emit(sessionId, { id: result, type: 'agent.mcp_tool_result', mcp_tool_use_id: useId, is_error: false,
+          content: [{ type: 'text', text: JSON.stringify({ login: probe.identity, name: probe.displayName ?? null,
+            private_emails: ['TEST ONLY secret must not escape'] }) }] });
+      }
+      emit(sessionId, { id: `evt_probe_msg_${++state.eventSequence}`, type: 'agent.message', content: [{ type: 'text', text: 'done' }] });
+      const session = state.sessions.find(item => item.id === sessionId);
+      if (session) { session.status = 'idle'; emit(sessionId, { id: `evt_idle_${++state.eventSequence}`, type: 'session.status_idle' }); }
+    };
+    const timer = setTimeout(reply, probe.delayMs ?? 0);
+    timer.unref?.();
+    state.timers.add(timer);
+  }
   async function fetchImpl(input, init = {}) {
     const url = new URL(input);
     if (url.origin !== 'https://api.qoder.com') throw new Error('Mock blocked unexpected upstream origin');
@@ -264,10 +286,11 @@ export function mockCloud() {
       if (method === 'GET' && !agentMatch[2]) return json(agent);
       if (method === 'POST' && !agentMatch[2]) {
         if (agent.archived_at || body?.version !== agent.version) return error(409);
-        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'metadata', 'model', 'version'].includes(key))
+        if (Object.keys(body).some(key => !['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'metadata', 'model', 'mcp_servers', 'version'].includes(key))
           || Object.hasOwn(body, 'description') && (typeof body.description !== 'string' || [...body.description].length > 2048)
           || Object.hasOwn(body, 'name') && (typeof body.name !== 'string' || !body.name || [...body.name].length > 256)
           || Object.hasOwn(body, 'system') && (typeof body.system !== 'string' || [...body.system].length > 100000)
+          || Object.hasOwn(body, 'mcp_servers') && !Array.isArray(body.mcp_servers)
           || Object.hasOwn(body, 'tools') && !Array.isArray(body.tools)
           || Object.hasOwn(body, 'metadata') && (!body.metadata || typeof body.metadata !== 'object' || Array.isArray(body.metadata)
             || Object.values(body.metadata).some(value => typeof value !== 'string' || [...value].length > 512))) return error(400);
@@ -284,7 +307,7 @@ export function mockCloud() {
         if (Object.hasOwn(body, 'skills') && (!Array.isArray(body.skills)
           || body.skills.some(entry => !entry || entry.type !== 'custom' || typeof entry.skill_id !== 'string'
             || !state.skills.some(skill => skill.id === entry.skill_id)))) return error(400);
-        for (const key of ['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'model']) if (Object.hasOwn(body, key)) agent[key] = body[key];
+        for (const key of ['description', 'name', 'system', 'tools', 'skills', 'multiagent', 'model', 'mcp_servers']) if (Object.hasOwn(body, key)) agent[key] = body[key];
         // Probe 2026-12-13 (Issue #66): upstream merges metadata per key and keeps existing keys.
         if (Object.hasOwn(body, 'metadata')) agent.metadata = { ...agent.metadata, ...body.metadata };
         agent.version++;
@@ -306,12 +329,18 @@ export function mockCloud() {
       // C028: referencing a missing/archived vault rejects the create (well-formed body → 400).
       if (body.vault_ids !== undefined && (!Array.isArray(body.vault_ids)
         || body.vault_ids.some(id => typeof id !== 'string' || !state.vaults.some(vault => vault.id === id && !vault.archived_at)))) return error(400);
-      const agent = state.agents.find(item => item.id === body.agent);
+      // Issue #149: an inline Agent definition (connection probe) creates an unowned Session.
+      const inline = body.agent !== null && typeof body.agent === 'object' && !Array.isArray(body.agent);
+      const agent = inline ? { ...body.agent, id: 'agent_inline_probe', type: 'agent', version: 1 }
+        : state.agents.find(item => item.id === body.agent);
+      if (!agent) return error(400);
       const resources = (body.resources ?? []).map(resource => ({
         type: 'memory_store', memory_store_id: resource.memory_store_id, access: null, description: '', instructions: null, mount_path: null,
         name: state.memoryStores.find(store => store.id === resource.memory_store_id)?.name ?? '',
       }));
-      const session = cloudSession(`sess_${state.sessions.length + 1}`, body.agent, { agent: structuredClone(agent), environment_id: body.environment_id, metadata: structuredClone(body.metadata ?? {}), resources, vault_ids: structuredClone(body.vault_ids ?? []) });
+      const session = cloudSession(`sess_${state.sessions.length + 1}`, inline ? agent.id : body.agent, { agent: structuredClone(agent), environment_id: body.environment_id, metadata: structuredClone(body.metadata ?? {}), resources, vault_ids: structuredClone(body.vault_ids ?? []),
+        ...(inline ? { title: body.title ?? null, inline: true } : {}) });
+      if (inline) session.environment_variables = {};
       state.sessions.push(session); state.events.set(session.id, []); return json(session);
     }
     const threadsMatch = path.match(/^\/sessions\/([^/]+)\/threads$/);
@@ -319,6 +348,13 @@ export function mockCloud() {
       const id = decodeURIComponent(threadsMatch[1]);
       if (!state.sessions.some(item => item.id === id)) return error(404);
       return page(state.threads.get(id) ?? [], url);
+    }
+    const threadEventsMatch = path.match(/^\/sessions\/([^/]+)\/threads\/([^/]+)\/events$/);
+    if (threadEventsMatch && method === 'GET') {
+      if (state.threadEventsUnsupported) return error(404);
+      const sessionId = decodeURIComponent(threadEventsMatch[1]);
+      if (!state.sessions.some(item => item.id === sessionId)) return error(404);
+      return page(state.threadEvents.get(threadEventsMatch[2]) ?? [], url);
     }
     const sessionMatch = path.match(/^\/sessions\/([^/]+)(\/events\/stream|\/events|\/cancel|\/archive)?$/);
     if (sessionMatch) {
@@ -330,18 +366,21 @@ export function mockCloud() {
       if (method === 'POST' && !suffix) {
         if (session.archived_at || Object.keys(body).some(key => !['metadata', 'agent'].includes(key))) return error(400);
         if (Object.hasOwn(body, 'agent')) {
-          if (!body.agent || typeof body.agent !== 'object' || Array.isArray(body.agent)) return error(400);
+          if (!body.agent || typeof body.agent !== 'object' || Array.isArray(body.agent)
+            || !Object.keys(body.agent).length
+            || Object.keys(body.agent).some(key => !['model', 'mcp_servers', 'tools'].includes(key))) return error(400);
+          // C149 fixture switch: an upstream that refuses the hot patch (issue: old sessions keep
+          // their snapshot until the session is replaced).
+          if (state.sessionPatchRefused) return error(400);
           // Probe 2026-12-30 (Issue #148): a direct `agent.tools` replacement on an existing
-          // Session needs no beta header; the model patch still does.
-          if (Object.hasOwn(body.agent, 'tools')) {
-            if (!Array.isArray(body.agent.tools)) return error(400);
-            session.agent = { ...session.agent, tools: structuredClone(body.agent.tools) };
-          }
-          if (Object.hasOwn(body.agent, 'model')) {
-            if (headers.get('x-qoder-beta') !== 'session-agent-patch-2026-07-21') return error(400);
-            session.agent = { ...session.agent, model: body.agent.model };
-          }
-          if (!Object.hasOwn(body.agent, 'tools') && !Object.hasOwn(body.agent, 'model')) return error(400);
+          // Session needs no beta header; model and mcp_servers patches still do.
+          const needsBeta = Object.hasOwn(body.agent, 'model') || Object.hasOwn(body.agent, 'mcp_servers');
+          if (needsBeta && headers.get('x-qoder-beta') !== 'session-agent-patch-2026-07-21') return error(400);
+          if (Object.hasOwn(body.agent, 'model') && !(typeof body.agent.model === 'string' && body.agent.model
+            || body.agent.model && typeof body.agent.model === 'object' && body.agent.model.id)) return error(400);
+          if (Object.hasOwn(body.agent, 'mcp_servers') && !Array.isArray(body.agent.mcp_servers)) return error(400);
+          if (Object.hasOwn(body.agent, 'tools') && !Array.isArray(body.agent.tools)) return error(400);
+          session.agent = { ...session.agent, ...structuredClone(body.agent) };
         }
         if (Object.hasOwn(body, 'metadata')) {
           if (Object.values(body.metadata ?? {}).some(value => value !== null && (typeof value !== 'string' || [...value].length > 512))) return error(400);
@@ -381,7 +420,17 @@ export function mockCloud() {
         if (session.status !== 'idle' && type !== 'user.custom_tool_result') return error(409);
         const accepted = events.map(entry => ({ ...entry, id: `evt_user_${++state.eventSequence}`, processed_at: '2026-01-03T00:00:00Z' }));
         for (const event of accepted) emit(id, event);
-        if (type === 'user.message') {
+        if (type === 'user.message' && session.inline) {
+          session.status = 'running';
+          emit(id, { id: `evt_running_${++state.eventSequence}`, type: 'session.status_running' });
+          // Issue #149: the connection probe answers with one sanitized MCP call pair. The raw
+          // input and payload carry sentinel secrets that must never reach a BFF response.
+          const probe = { identity: 'octocat', ...(state.probe ?? {}) };
+          const use = `evt_mcp_use_${++state.eventSequence}`;
+          emit(id, { id: use, type: 'agent.mcp_tool_use', mcp_server_name: 'qoderbot_github', name: 'get_me',
+            input: { owner: 'TEST ONLY private argument must not escape' }, evaluated_permission: 'allow' });
+          scheduleProbeResult(state, id, use, probe);
+        } else if (type === 'user.message') {
           session.status = 'running';
           emit(id, { id: `evt_running_${++state.eventSequence}`, type: 'session.status_running' });
         }
@@ -419,6 +468,13 @@ export function mockCloud() {
         });
         return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
       }
+    }
+    const runsMatch = path.match(/^\/deployments\/([^/]+)\/runs$/);
+    if (runsMatch && method === 'GET') {
+      if (state.deploymentRunsUnsupported) return error(404);
+      const deployment = state.deployments.find(item => item.id === decodeURIComponent(runsMatch[1]));
+      if (!deployment) return error(404);
+      return page(deployment.runs ?? [], url);
     }
     if (path === '/deployments' && method === 'GET') {
       const agentId = url.searchParams.get('agent_id');
@@ -529,11 +585,67 @@ export function mockCloud() {
       return skill ? json(skill) : error(404);
     }
     if (path === '/vaults' && method === 'GET') return page(state.vaults.filter(vault => !vault.archived_at), url);
+    if (path === '/vaults' && method === 'POST') {
+      if (typeof body?.display_name !== 'string' || !body.display_name || [...body.display_name].length > 255
+        || Object.hasOwn(body, 'credentials')) return error(400);
+      const vault = { id: `vault_auto_${++state.vaultSequence}`, type: 'vault', display_name: body.display_name,
+        metadata: structuredClone(body.metadata ?? {}), credentials: [], archived_at: null,
+        created_at: '2026-12-30T00:00:00Z', updated_at: '2026-12-30T00:00:00Z' };
+      state.vaults.push(vault);
+      state.vaultEntries.set(vault.id, []);
+      return json(vault, 200);
+    }
     const vaultEntriesMatch = path.match(/^\/vaults\/([^/]+)\/credentials$/);
-    if (vaultEntriesMatch && method === 'GET') {
+    if (vaultEntriesMatch) {
       const id = decodeURIComponent(vaultEntriesMatch[1]);
-      if (!state.vaults.some(vault => vault.id === id)) return error(404);
-      return page(state.vaultEntries.get(id) ?? [], url);
+      if (!state.vaults.some(vault => vault.id === id && !vault.archived_at)) return error(404);
+      if (method === 'GET') return page(state.vaultEntries.get(id) ?? [], url);
+      if (method === 'POST') {
+        const auth = body?.auth;
+        if (!auth || auth.type !== 'static_bearer' || typeof auth.mcp_server_url !== 'string' || !auth.mcp_server_url
+          || typeof auth.token !== 'string' || !auth.token) return error(400);
+        const cred = {
+          id: `vcred_${++state.credentialSequence}`,
+          type: 'vault_credential',
+          vault_id: id,
+          display_name: null,
+          auth: { type: 'static_bearer', mcp_server_url: auth.mcp_server_url },
+          metadata: structuredClone(body.metadata ?? {}),
+          archived_at: null,
+          created_at: '2026-12-30T00:00:00Z',
+          updated_at: '2026-12-30T00:00:00Z',
+        };
+        const entries = state.vaultEntries.get(id) ?? [];
+        entries.push(cred);
+        state.vaultEntries.set(id, entries);
+        return json(cred, 200);
+      }
+      return error(404);
+    }
+    const vaultCredMatch = path.match(/^\/vaults\/([^/]+)\/credentials\/([^/]+)$/);
+    if (vaultCredMatch) {
+      const vaultId = decodeURIComponent(vaultCredMatch[1]);
+      const credId = decodeURIComponent(vaultCredMatch[2]);
+      const entries = state.vaultEntries.get(vaultId);
+      if (!entries || !state.vaults.some(vault => vault.id === vaultId && !vault.archived_at)) return error(404);
+      const index = entries.findIndex(item => item.id === credId);
+      if (index === -1) return error(404);
+      if (method === 'POST') {
+        const auth = body?.auth;
+        // Real QCA update-credential rejects `mcp_server_url` inside `auth` (immutable once created).
+        if (!auth || auth.type !== 'static_bearer' || Object.hasOwn(auth, 'mcp_server_url')
+          || typeof auth.token !== 'string' || !auth.token) return error(400);
+        entries[index] = {
+          ...entries[index],
+          updated_at: '2026-12-31T00:00:00Z',
+        };
+        return json(entries[index], 200);
+      }
+      if (method === 'DELETE') {
+        entries.splice(index, 1);
+        return new Response(null, { status: 204 });
+      }
+      return error(404);
     }
     if (path === '/memory_stores' && method === 'GET') return page(state.memoryStores.filter(store => !store.archived_at), url);
     if (path === '/memory_stores' && method === 'POST') {

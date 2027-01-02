@@ -19,6 +19,7 @@
 | [config-store.mjs](../server/config-store.mjs) | `snapshot`、`beginChange`、`activate`、`clear`、`registerAbort` 管理内存快照、操作代次、revision 和取消；凭据删除与单纯清内存须区分。 |
 | [cache-store.mjs](../server/cache-store.mjs) | `openPatCache`、元数据事务、归档标记、消息 upsert、查询页及 generation 失效；不接受 HTTP 输入指定文件路径。桌面只打包该缓存适配，不含 HTTP BFF。 |
 | [sync-service.mjs](../server/sync-service.mjs) | 完整分页、Bot/Session/Message 归一化、操作代次及缓存 generation 检查；不全账号预下载历史。 |
+| [mcp-catalog.mjs](../server/mcp-catalog.mjs)、[mcp-events.mjs](../server/mcp-events.mjs)、[mcp-service.mjs](../server/mcp-service.mjs) | MCP 市场的受信目录、事件脱敏与编排（Issue #149，见 3.7 与 6.4）；不读取 HTTP 输入中的任何服务配置。 |
 | [qca-client.mjs](../server/qca-client.mjs) | Managed 上游访问、认证、分页、超时及安全错误映射；生产固定基址，测试注入，不从 HTTP 输入读取任意 URL。 |
 | [bot-defaults.mjs](../server/bot-defaults.mjs)、[bot-format.mjs](../server/bot-format.mjs) | 默认模型、输入校验（含可选 `modelId`）、名字与白名单头像映射、模型目录校验与白名单投影、创建时所选模型解析。 |
 | [bot-service.mjs](../server/bot-service.mjs) | Bot 创建/列表/状态/归档、按 PAT 缓存标识与 botId 的共享操作守卫、Session 预占及本地流登记；群聊创建与成员增删/只读核对（C022）复用同一守卫范式。 |
@@ -140,6 +141,18 @@ assert.deepEqual(normalizeAgent(cloudAgent), {
 - 启动恢复、`configure` 与 `syncMetadata` 不调用上述方法：对 Agent 保持只读，零 `/models` 调用。
 
 回归入口：[bot-model-migration.test.mjs](../server/test/bot-model-migration.test.mjs)，覆盖创建默认模型与目录拒绝、仅模型写入与字段保留、名录含已归档成员的群聊、幂等跳过、只读计划、409 不重试、结果未知单次只读核对（含写入未落库、伴随其它字段变更、响应不可确认三种不确认情形）、元数据互斥、归档与非法目标、运行中会话不受影响、跨页批量与逐 Bot 错误隔离、`skipRunning`、账号级错误中止及无 HTTP 路由。真实云核实（2026-12-27，测试账号）：目录解析得到 `Qwen4-Max` → `mode-6b51c5e2eee3482b95357e47b3509642`、1000000；用解析结果创建探针 Agent 成功；对探针仅发送 `model` 与 `version` 的部分更新保持其余字段不变、旧 `version` 返回 409；只读迁移计划列出 9 个携带 `auto` 的普通 Bot。执行迁移（`--apply`）与群聊 Bot 的真实改模未执行。
+
+### 3.7 MCP 市场编排（Issue #149）
+
+共享纯模块 [mcp-catalog.mjs](../server/mcp-catalog.mjs)、[mcp-events.mjs](../server/mcp-events.mjs) 与 [mcp-service.mjs](../server/mcp-service.mjs) 实现 Web 自建 MCP 市场（首期 GitHub 只读），HTTP 入口在 [routes/mcp.mjs](../server/routes/mcp.mjs)，契约 v22。
+
+- **受信目录**：条目随产品内置并冻结，只按精确 ID 解析；请求采用字段白名单，不接受 URL、自定义头、令牌、服务名或工具列表。合并写入为全量合并，只增删本服务的 `mcp_servers` 项、`mcp_toolset` 项与对应 Vault 绑定（沿用 `qoderbot_vault_ids_v1` 编码及上限）。
+- **连接**：每次读取实时分页列出当前 PAT 的 Vault 与凭据元数据（[vault-service.mjs](../server/vault-service.mjs) 兼容 `auth.type` / `auth.mcp_server_url` 嵌套字段与历史平铺字段，白名单输出不变），仅复用端点地址精确匹配的 Vault，专用 Vault 优先。连接检查使用短生命周期 inline Agent 探针会话只读调用一次 `get_me`，结果仅在内存提取公开身份；探针会话随后归档，不进入任何 Bot 的会话或时间线。连接不自动启用任何 Bot。
+- **本地状态**：每个 PAT 独立缓存保存一条不含令牌的连接记录（`mcp_connections` 表，经 [cache-shape.mjs](../server/cache-shape.mjs) 的 `projectMcpConnection` 白名单投影；不具备该表的缓存适配降级为进程内映射）。记录与云端对账：Vault 消失降级为 `credential_missing`；空缓存但云端已有受管单聊 Bot 启用时自动识别为已连接（身份待重新核验）；显式断开不会被自动重连。
+- **按 Bot 启停**：仅未归档单聊 Bot，群聊一律拒绝，个人凭据不进入群聊或无人值守任务（[session-service.mjs](../server/session-service.mjs) 为群聊创建会话时不传 `vault_ids`）。Agent 写入复用 `bot-service` 的 `withMetadataMutation` 互斥与 OCC 版本：冲突时重读并重新合并一次，结果未知时经 `withFreshClient` 只读核对，不重放写入。
+- **既有会话**：开启时，已绑定该 Vault 的会话经 [qca-client.mjs](../server/qca-client.mjs) 的 `updateSessionAgent`（仅 `mcp_servers` 与 `tools`，不发送 `vault_ids`）热同步并回读；未绑定的会话经 [context-rotation-service.mjs](../server/context-rotation-service.mjs) 的 `requestVaultRotation` 在确认空闲后轮换。关闭时先热清空并回读，再对仍持有该 Vault 的会话登记空闲轮换（由流上的 `noteIdle` 或下一次市场读取时的 `flushVaultRotations` 完成）。无法回读确认的停用标记为「停用待确认」。
+- **固定版本对象与断开**：停用或断开前扫描引用了受影响 Bot 旧版本的群聊成员与定时任务、已打开的群会话（成员线程中的 MCP 调用）和运行中的任务；`sync-pinned` 把对象更新到最新版本并逐一回读。断开仅在全部回读确认后生效。
+- **上游适配**：`updateAgentMcp`、`updateSessionAgent`、`createInlineSession`、`listDeploymentRuns`、`listThreadEvents` 均无幂等键与隐式重试；未列入运行时通用操作表，桌面端与移动端不经 `execute` 触达。
 
 ## 4. SQLite 缓存、会话与历史实现
 
@@ -265,6 +278,15 @@ assert.equal(deltaNormalized.frameId, null);
 归属映射只读 `client.listSessionThreads`（`GET /sessions/{id}/threads`）建立 thread→agent.id；stream 在 `session.thread_created` 或收到未知 `from_session_thread_id` 时按需刷新一次，临时失败回退 `from_agent_name`（botId:null）不失败流，CONFIG_CHANGED/PAT 类致命错误照常传播。历史/时间线在 `getHistory`/`getTimeline` 内先取 thread 映射再归一化（`groupProjection`）。speaker 解析缓存活跃名/头像优先，归档成员标 `archived:true` 保留快照名，绝不从正文 `@` 猜身份。
 
 stream 跟踪活跃轮次（user.message 或 running 起、非取消 idle 止）：整轮零成员发言且非用户打断（`sessionService.isCanceling` 或子线程 `stop_reason:cancelled`）时，在 live 阶段 idle 帧后发射一次脱敏 `GROUP_NO_MEMBER_REPLY` error 帧；历史回放不重放旧提示。发送侧 `mentions` 经 `validateAndBuild` 去重校验、session-service 按 Session 名录判定合法性并追加 `[群聊点名]` botId 消歧附注；单聊非空 mentions 拒收。`cancelSession` 复用既有 ackEpoch + 真实 idle 核对（C001 实测 cancel 联动停止子线程），不另建逐线程取消。
+
+### 6.4 MCP 事件脱敏（Issue #149）
+
+[mcp-events.mjs](../server/mcp-events.mjs) 统一处理上游 `agent.mcp_tool_use` 与 `agent.mcp_tool_result`，供 [stream.mjs](../server/stream.mjs) 的实时流与 [session-service.mjs](../server/session-service.mjs) 的历史回放共用：
+
+- 实时：归一化为 `mcp.tool_use` / `mcp.tool_result` 帧并携带云事件 ID（推进游标，按已见 ID 去重，重连不重复）。工具入参、结果载荷与错误原文在归一化时丢弃。
+- 历史：`pairHistoryMcpActivities` 把同一页内的调用与结果按 ID 配对，记录每条活动紧邻的前一条可见消息 ID，随单会话历史响应返回 `mcpActivities` 并进入页面缓存。
+- 失败只归为三类：令牌失效（401、unauthorized、bad credentials 等）、仓库无权访问（403、404、forbidden、not accessible 等）、服务暂不可用（其余全部，含超时与限流）。
+- 群聊主会话流不投影 MCP 活动；成员线程的调用仅在停用/断开前的受影响核对中计数。
 
 ## 7. 活动检查、归档与缓存隐藏实现
 

@@ -108,7 +108,7 @@
 - [group-chat.js](../web/src/group-chat.js) 为表现层纯逻辑：`@` token 解析（仅开头或空白后触发、到空白/下一个 `@` 结束）、`@显示名 ` 插入、成员匹配、`mentionsForDraft`（只保留草稿中仍存在的已选成员，去重 ≤10）、成员集合比较与群名/候选校验。不复制共享核心的名录权威、归属解析或接力排序规则。
 - [CreateGroupDialog.jsx](../web/src/components/CreateGroupDialog.jsx) 复用 `Dialog` 与 `CreateBotDialog` 的受控表单、`operationId` 在途防重与未知结果只读核对模式，提交 `POST /api/bots/group`；候选只取已加载未归档普通 Bot（排除群聊），分页未完成提供「加载更多」而不断言未加载 Bot 不存在。群聊创建只返回 `{bot}`，[App.jsx](../web/src/App.jsx) 的 `createdGroup` 不写 `initializations`，因此走既有 `SessionStart` 显式开始路径而非欢迎恢复分支。
 - 群聊拼接头像（Issue #134）：群聊没有自选头像，由成员头像拼接呈现。[group-avatar.js](../web/src/group-avatar.js) 为表现层纯模块，与共享核心 [group-avatar.mjs](../server/group-avatar.mjs) 保持同一算法——`computeGroupAvatarLayout`（0–9 格归一化 0–100 坐标布局：0 格空态、1 格居中、2 格并排、3 格上一下二、4 格 2×2、5–9 格 3 列居中网格，坐标均在 `[8, 92]` 内）与 `resolveGroupAvatarTiles`（按名录顺序取前 9 个成员、按成员 ID 去重；仅白名单 `shape`/`color` 进入瓦片，列表摘要缺头像时回退已加载 Bot，仍缺失则为中性占位点，绝不伪造默认角色）。[GroupAvatar.jsx](../web/src/components/GroupAvatar.jsx) 导出 `GroupAvatar` 与按 Bot 类型分派的 `EntityAvatar`，每个瓦片经 `avatarMarkup` 取得独立 mask/gradient ID；新建群聊弹窗不再提供头像选择器且提交体不带 `avatar`，侧栏（展开/折叠）、顶部胶囊、属性面板头部与开始会话页的群聊头像均为拼接视图，历史云端旧头像不再渲染，单聊 Bot 及群内单个成员头像保持原单头像（[BotAvatar.jsx](../web/src/components/BotAvatar.jsx) 未改动）。[App.jsx](../web/src/App.jsx) 以受 `revision` 隔离的 `groupRosters` 缓存已读取的权威名录，成员写成功后清除对应缓存并刷新。
-- [BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 加号行为不变（仍只创建普通 Bot），并列新增独立「新建群聊」入口（展开态与折叠态各一）；群聊行以 `data-kind="group"` 与「群聊」徽记区分，与侧栏 Bot 分组正交，拖动/重命名/归档规则不变；群聊菜单新增「群成员…」。
+- [BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 顶部保留「新建群聊」「新建 Bot」两个独立按钮，浏览器服务器版在底栏设置按钮旁提供独立的「MCP 市场」入口（桌面壳不渲染该按钮）；群聊行以 `data-kind="group"` 与「群聊」徽记区分，与侧栏 Bot 分组正交，拖动/重命名/归档规则不变；群聊菜单新增「群成员…」。
 - [MessageList.jsx](../web/src/components/MessageList.jsx) 仅在 `message.speaker` 非 null 时于 assistant 气泡上方渲染发言者头栏（`BotAvatar` + 纯文本昵称 + 归档徽记）；`speaker:null`（user 与单聊 assistant）排版逐字不变。归属只来自权威投影，绝不从正文 `@` 字串推断。
 - [Composer.jsx](../web/src/components/Composer.jsx) 在群聊名录可用时提供 `@` 成员 listbox：上下移动、Enter/Tab 插入、Esc 关闭、点击插入，IME 组合期间不触发；[chat-state.js](../web/src/chat-state.js) 新增 `mentions` 草稿维度（随草稿清空），临时气泡显式 `speaker:null`。[useChatSession.js](../web/src/useChatSession.js) 发送时按草稿过滤已选成员并以 multipart `mentions` 字段提交，单聊恒不带。
 - [useGroupMembers.js](../web/src/useGroupMembers.js) 镜像 `useBotGroups` 的 revision/controller/代次隔离：打开时读取 `GET /api/bots/:botId/members` 权威名录，更新走声明式全量集合，`BOT_UPDATE_CONFLICT` 零自动重试，结果未知只走 `members/check`。[GroupMembersDialog.jsx](../web/src/components/GroupMembersDialog.jsx) 展示归档徽记；归档成员保留历史但不计入可提交集合，且「脏」判定需用户显式勾选，避免打开弹窗即被当作待移出。成员变更只对之后新建会话生效的快照语义在弹窗明示。
@@ -129,6 +129,19 @@
 - [DeleteBotDialog.jsx](../web/src/components/DeleteBotDialog.jsx) 接收目标 Bot、busy/error 与 confirm/check/close 回调；App 在执行前捕获目标 ID/revision，`deleteGuard` 同步防重复。modal 打开时主界面 inert，目标阻止状态传入 `ChatView`/`SessionStart`。
 - App 的 `deleteBot`/`checkDeletion` 共用目标结果处理：校验契约结果后失效旧列表 epoch/controller；仅目标是当前选择时调用 `select(null)`，由聊天卸载清理其请求、流与重连。未知结果使用 `blockedIds`/ref 保持目标级门禁，不重置其它聊天。
 - 配置激活清 `deleting`/旧身份阻止集合；归档确认、精确核对、迟到列表及当前/非当前/最后 Bot 的回归入口见 [delete-bot.test.jsx](../web/src/test/delete-bot.test.jsx)。归档抑制与缓存告警是否完整覆盖仍须按功能文档检查，源码定位不等于验收通过。
+
+### MCP 市场（Issue #149）
+
+**功能规则与验收：**见 [Web 自建 MCP 市场](./features/2026-12-30-issue149-web-mcp-marketplace.md)（契约 v23）；市场仅在浏览器服务器版提供，桌面壳没有对应桥接，也不回退到 HTTP。
+
+- [useMcpMarketplace.js](../web/src/useMcpMarketplace.js) 是市场页与 Bot 属性面板共用的状态源：按 `config.revision` 隔离，切换 PAT 或断开时中止在途请求并清空状态；重新打开市场只重新读取，不清除「待启用的 Bot」。
+- [BotSidebar.jsx](../web/src/components/BotSidebar.jsx) 保留原「新建 Bot」「新建群聊」两个独立按钮不折叠；仅在传入市场回调时（浏览器服务器版）于底栏设置按钮旁渲染独立的「MCP 市场」图标按钮（展开态与折叠窄轨均可用）；[SettingsMenu.jsx](../web/src/components/SettingsMenu.jsx) 不增加入口。
+- [McpMarketplaceDialog.jsx](../web/src/components/McpMarketplaceDialog.jsx) 固定尺寸弹窗（`720×560`、双列卡片网格），包含三个视图：首页（仅一张简洁 GitHub 卡片，展示名称、一句话说明、连接状态与「连接 GitHub」/「管理」按钮）、连接与管理（直接填入 GitHub PAT 即可自动创建/复用专用 QCA Vault 写入 `static_bearer` 凭据并完成连接检查、显示 GitHub 身份，支持原地「更换 PAT」与「重新检查连接」，无需跳转 OAuth 网页或手动建 Vault；接入 GitHub 官方完整读写端点 `https://api.githubcopilot.com/mcp/`，具体权限由 PAT 决定；支持逐 Bot 开关、会话生效态与停用待确认入口）、断开确认（受影响对象、Bot 停用 / 解除连接 / 在 GitHub 撤销令牌三层说明、可选的同步更新，以及未确认时的重试）。
+- [BotPropertiesPanel.jsx](../web/src/components/BotPropertiesPanel.jsx) 在「定时任务」之后为单聊 Bot 提供唯一的 GitHub 开关；未连接时点击开关打开市场并直接进入连接视图，检查通过后仅为发起操作的 Bot 开启。
+- [chat-state.js](../web/src/chat-state.js) 以 `mcpActivities` 按 `callId` 幂等合并历史页、实时帧与重放帧；[sse.js](../web/src/sse.js) 对两种 MCP 帧做字段与状态白名单校验并保留事件 ID 推进游标；[MessageList.jsx](../web/src/components/MessageList.jsx) 在所属消息轮次内显示状态条，令牌失效时可直达市场。
+- Mock：[handlers.js](../web/src/mocks/handlers.js) 提供 `/api/mcp/services*` 与 `/api/bots/:botId/mcp/*` 处理器，场景 `mcp-unavailable-vault`、`mcp-auth-failed`、`mcp-check-timeout`、`mcp-update-unknown`、`mcp-disable-pending`、`mcp-repo-forbidden`、`mcp-service-unavailable`。
+
+回归入口：[mcp-marketplace.test.jsx](../web/src/test/mcp-marketplace.test.jsx)、[mcp-chat-activity.test.jsx](../web/src/test/mcp-chat-activity.test.jsx)。
 
 ## 7. 历史、聊天流与控制状态（A5–A6）
 

@@ -1,8 +1,62 @@
 import { useEffect, useRef, useState } from 'react';
 import { BotAvatar } from './BotAvatar.jsx';
 import { EntityAvatar } from './GroupAvatar.jsx';
-import { CheckIcon, ChevronDownIcon, ClockIcon, CloseIcon } from '../dsbot-ui/icons.jsx';
+import { CheckIcon, ChevronDownIcon, ClockIcon, CloseIcon, PlugIcon } from '../dsbot-ui/icons.jsx';
 import { formatContextWindow, formatNextRun, formatRoutineSchedule } from '../routine-schedule.js';
+
+const MCP_STATE_LABELS = {
+  effective: '已开启 · 当前会话已生效',
+  rotated: '已开启 · 已切换到新会话并生效',
+  rotation_pending: '已开启 · 待当前会话空闲后自动切换',
+  no_session: '已开启 · 新会话生效',
+  not_effective: '已开启 · 当前会话未生效',
+  rotation_required: '已开启 · 当前会话未生效，请重试同步',
+  unconfirmed: '停用待确认',
+};
+// Issue #149: one GitHub switch per single-chat Bot, sharing the marketplace state.
+function McpSection({ mcp }) {
+  const { botName, connection, enabled, sessionSync, unknown, pendingDisable, busy, error, notice, pinnedCount, onToggle, onOpenMarketplace, onCheck, onRetrySync } = mcp;
+  // The cloud configuration has not reached a session yet: the user retries the switch (the
+  // Agent write is skipped as a no-op; only the session is synchronized).
+  const needsSync = pendingDisable === true || ['unconfirmed', 'rotation_required'].includes(sessionSync);
+  const connected = connection.state === 'connected';
+  // Per Bot: this Bot's own unconfirmed session or its own pending disable, never another Bot's.
+  const unconfirmed = sessionSync === 'unconfirmed' || pendingDisable === true;
+  const label = !connected
+    ? connection.state === 'credential_missing' ? '凭据异常，请在 MCP 市场重新连接' : '未连接，开启前需先在 MCP 市场连接 GitHub'
+    : unknown ? '更新结果待核对' : unconfirmed ? '停用待确认' : enabled ? (MCP_STATE_LABELS[sessionSync] ?? '已开启') : '已连接，未开启';
+  return <section className="qb-props-section" aria-label="MCP 服务">
+    <div className="qb-props-section-head">
+      <span className="qb-props-section-left"><span className="qb-props-section-label">MCP 服务</span></span>
+      <button type="button" className="qb-props-link" onClick={onOpenMarketplace}>MCP 市场</button>
+    </div>
+    <div className="qb-props-card">
+      <div className="qb-routine-item">
+        <div className="qb-routine-row">
+          <span className="qb-routine-icon" aria-hidden="true"><PlugIcon /></span>
+          <div className="qb-routine-info">
+            <span className="qb-routine-name">GitHub</span>
+            <span className="qb-routine-sub">{label}</span>
+          </div>
+          <button type="button" role="switch" className="qb-switch" aria-checked={enabled}
+            aria-label={`${enabled ? '关闭' : '开启'} ${botName} 的 GitHub 服务`}
+            disabled={busy || unknown} onClick={() => void onToggle(!enabled)}><span className="qb-switch-knob" /></button>
+        </div>
+      </div>
+    </div>
+    {error && <p className="qb-error" role="alert">{error.message}</p>}
+    {notice && <p className="qb-note" role="status">{notice}</p>}
+    {unknown && <button type="button" className="qb-secondary qb-props-action-btn" disabled={busy} onClick={() => void onCheck()}>{busy ? '核对中…' : '核对状态'}</button>}
+    {needsSync && !unknown && <div className="qb-routine-row-error">
+      <p className="qb-note" role="status">{sessionSync === 'rotation_required' ? '当前会话尚未生效，GitHub 服务暂不可用。' : '旧会话尚未与云端配置同步，仍可能使用 GitHub 服务。'}</p>
+      <button type="button" className="qb-secondary qb-props-action-btn" disabled={busy} onClick={() => void onRetrySync()}>{busy ? '正在同步…' : '重试同步'}</button>
+    </div>}
+    {unconfirmed && !unknown && <p className="qb-note" role="status"><button type="button" className="qb-props-link" onClick={onOpenMarketplace}>查看受影响对象</button></p>}
+    {sessionSync === 'rotation_pending' && <p className="qb-note" role="status">当前会话将在空闲后自动切换，届时 GitHub 服务生效。</p>}
+    {pinnedCount > 0 && !unconfirmed && <p className="qb-note" role="status">{pinnedCount} 个群聊或定时任务仍固定使用旧版本，可能继续使用 GitHub 服务。<button type="button" className="qb-props-link" onClick={onOpenMarketplace}>前往同步更新</button></p>}
+    <p className="qb-note">访问 GitHub 仓库、代码、Issue、PR 与提交（读写权限由 PAT 决定）。个人 GitHub 凭据不会带入群聊或定时任务。</p>
+  </section>;
+}
 
 export function BotPropertiesPanel({
   id = 'qb-bot-properties',
@@ -17,6 +71,7 @@ export function BotPropertiesPanel({
   membersLoading = false,
   onOpenMembers,
   membersDisabled = false,
+  mcp = null,
   onClose,
 }) {
   const [modelOpen, setModelOpen] = useState(false);
@@ -298,6 +353,9 @@ export function BotPropertiesPanel({
                 {routineNotice && <p className="qb-props-notice" data-tone="success" role="status">{routineNotice}</p>}
                 <p className="qb-note">在对话中用自然语言创建或修改定时任务；重新开启仅恢复后续计划，不补跑。</p>
               </section>
+
+              {/* Issue #149: after 定时任务, single-chat Bots only (a group never receives the credential). */}
+              {mcp && <McpSection mcp={mcp} />}
             </>
           )}
         </div>

@@ -18,8 +18,12 @@ export function projectVault(raw) {
 
 export function projectAuthEntry(raw) {
   if (!object(raw) || typeof raw.id !== 'string' || !raw.id) throw new AppError('CLOUD_ERROR');
+  // Issue #149: QCA's actual credential schema nests type and mcp_server_url under `auth`; the
+  // historical flat fields stay supported. Both are read, and nothing else is: a token,
+  // access_token, refresh_token, client_secret or raw payload on either level is dropped here.
+  const auth = object(raw.auth) ? raw.auth : {};
   return { id: raw.id, displayName: textOrNull(raw.display_name),
-    authKind: textOrNull(raw.auth_type), mcpServerUrl: textOrNull(raw.mcp_server_url) };
+    authKind: textOrNull(auth.type ?? raw.auth_type), mcpServerUrl: textOrNull(auth.mcp_server_url ?? raw.mcp_server_url) };
 }
 
 export function createVaultService() {

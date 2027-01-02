@@ -2,6 +2,7 @@ import { AppError, asAppError, errorEnvelope } from './errors.mjs';
 import { cloudPage, collectPages, normalizeMessage, normalizeEventMessages } from './sync-service.mjs';
 import { hasRelayUserPrefix, parseRelayMetaEvent } from './bot-format.mjs';
 import { normalizeThreads, groupMessageContext } from './group-speakers.mjs';
+import { projectMcpCall } from './mcp-events.mjs';
 
 const encoder = new TextEncoder();
 const byteLength = value => encoder.encode(value).byteLength;
@@ -91,11 +92,13 @@ function parseCloudFrame(frame) {
   return raw;
 }
 
-export function normalizeCloudFrame(frame, sessionId, group = null) {
-  return normalizeRawFrame(parseCloudFrame(frame), sessionId, group);
+// `mcpCalls` is the set of catalog MCP call ids already seen in this stream (or page): a
+// result frame is emitted only for one of them, so every mcp.tool_result carries a real callId.
+export function normalizeCloudFrame(frame, sessionId, group = null, mcpCalls = new Set()) {
+  return normalizeRawFrame(parseCloudFrame(frame), sessionId, group, mcpCalls);
 }
 
-function normalizeRawFrame(raw, sessionId, group = null) {
+function normalizeRawFrame(raw, sessionId, group = null, mcpCalls = new Set()) {
   const wrap = (event, frameId = null) => ({ event: { ...event, sessionId }, frameId });
   if (raw.type === 'event_start') {
     // C023: group chats never stream Coordinator incremental output; members arrive complete.
@@ -115,6 +118,16 @@ function normalizeRawFrame(raw, sessionId, group = null) {
     if (delta.content.type !== 'text') return null;
     if (typeof delta.content.text !== 'string') throw cloudError();
     return wrap({ type: 'message.delta', messageId, text: delta.content.text });
+  }
+  // Issue #149: MCP tool activity is emitted as a sanitized frame carrying the cloud event ID
+  // (cursor advance, idempotent replay). Raw tool input, result payloads and error text are
+  // dropped in mcp-events. Only a call to a catalog service and the result that matches it are
+  // frames; an orphan or unlinked result falls through to the cursor frame below, so a client
+  // never receives a frame it would reject and replay. Group main threads never surface member
+  // MCP activity (C023 scope).
+  if (!group) {
+    const mcp = projectMcpCall(raw, sessionId, mcpCalls);
+    if (mcp) return wrap(mcp, eventId(mcp.eventId));
   }
   const id = eventId(raw.id);
   const message = normalizeMessage(raw, sessionId, group);
@@ -138,7 +151,7 @@ export async function runSessionStream(client, sessionId, cursor,
   const discardBody = body => { try { Promise.resolve(body?.cancel()).catch(() => {}); } catch { /* Closed upstream. */ } };
   let buffering = false, pumpDone = true, bufferedBytes = 0, warning = false;
   let lastWrite = Date.now();
-  const chunks = [], completeIds = new Set(), hiddenIds = new Set();
+  const chunks = [], completeIds = new Set(), hiddenIds = new Set(), mcpCalls = new Set();
   let idBytes = 0;
   // Issue #148: relay state. Custom tool calls the core answers itself pause the cloud turn
   // until the result is returned; the idle frame the cloud emits meanwhile ("requires_action")
@@ -284,10 +297,10 @@ export async function runSessionStream(client, sessionId, cursor,
         context.controller.abort();
       }).finally(() => { pumpDone = true; });
     }
-    const history = [], rawHistory = [];
+    const history = [];
     if (!cursor) {
       let page = null, historyBytes = 0, pageBytes = 0;
-      const seen = new Set();
+      const seen = new Set(), rawHistory = [];
       do {
         const result = cloudPage(await wait(Promise.race([client.listEvents(sessionId, page), pumpFailure])));
         check();
@@ -305,6 +318,8 @@ export async function runSessionStream(client, sessionId, cursor,
           seen.add(page);
         }
       } while (page);
+      // Cloud pages run newest-first. Reverse once to chronological order so both relay pairing
+      // (Issue #148) and catalog MCP call/result pairing (Issue #149) see events in order.
       rawHistory.reverse();
       buffering = false;
       // Issue #148: a user.message counts as relayed only when the next event is its valid
@@ -320,7 +335,7 @@ export async function runSessionStream(client, sessionId, cursor,
         currentTurnHop = latest < 0 ? 0 : relayed.has(messages[latest].id) ? 1 : 0;
       }
       for (const raw of rawHistory) {
-        const normalized = normalizeCloudFrame({ id: null, data: JSON.stringify(raw) }, sessionId, groupContext);
+        const normalized = normalizeCloudFrame({ id: null, data: JSON.stringify(raw) }, sessionId, groupContext, mcpCalls);
         if (!normalized) continue;
         const override = normalized.event.type === 'message.complete' ? relayed.get(normalized.event.message.id) : null;
         if (override) normalized.event = { type: 'message.complete', message: override };
@@ -574,7 +589,7 @@ export async function runSessionStream(client, sessionId, cursor,
             continue;
           }
         }
-        const normalized = normalizeRawFrame(raw, sessionId, groupContext);
+        const normalized = normalizeRawFrame(raw, sessionId, groupContext, mcpCalls);
         if (raw.type === 'event_start' && raw.event.type !== 'agent.message'
           && !completeIds.has(raw.event.id) && !hiddenIds.has(raw.event.id)) {
           checkId(raw.event.id);

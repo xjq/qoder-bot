@@ -11,6 +11,9 @@ export const SCENARIOS = Object.freeze([
   'model-update-conflict', 'model-update-unknown', 'model-session-sync-failed', 'routine-toggle-unknown',
   // Issue #148: cross-Bot relay (sent / target busy / outcome unknown, confirmed by a read-only check).
   'bot-relay', 'bot-relay-busy', 'bot-relay-unknown',
+  // Issue #149: MCP market (GitHub read-only).
+  'mcp-unavailable-vault', 'mcp-auth-failed', 'mcp-check-timeout', 'mcp-update-unknown', 'mcp-disable-pending',
+  'mcp-repo-forbidden', 'mcp-service-unavailable', 'mcp-check-unconfirmed',
 ]);
 
 let currentScenario = 'normal';

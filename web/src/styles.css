@@ -474,6 +474,55 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
 .qb-props-member-row[data-archived] .qb-props-member-name { color: var(--qb-color-text-disabled); }
 .qb-props-avatar-fallback { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--qb-color-state-hover); color: var(--qb-color-text-secondary); display: inline-grid; place-items: center; font-size: 14px; }
 
+/* Issue #149: MCP market dialog, Bot panel switch and chat activity rows (qb-* section). */
+/* 市场弹窗固定尺寸，不随当前卡片数量收缩，预留多 MCP 卡片网格空间。 */
+.qb-mcp-dialog { width: min(720px, 100%); height: min(560px, calc(100dvh - 48px)); display: flex; flex-direction: column; overflow: hidden; }
+.qb-mcp-dialog .qb-dialog-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.qb-mcp-market { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-content: start; }
+.qb-mcp-span { grid-column: 1 / -1; }
+.qb-mcp-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--qb-color-border-subtle); border-radius: 12px; background: var(--qb-color-surface-panel); }
+.qb-mcp-card-head { display: flex; align-items: center; gap: 12px; }
+.qb-mcp-card-head h3 { margin: 0; font-size: 16px; line-height: 22px; }
+.qb-mcp-card-icon { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--qb-color-accent-soft); color: var(--qb-color-accent-base); flex: none; }
+.qb-mcp-tag { padding: 0 6px; min-height: 18px; line-height: 18px; border-radius: 999px; background: var(--qb-color-state-hover); color: var(--qb-color-text-secondary); font-size: 11px; }
+.qb-mcp-desc { margin: 0; font-size: 13px; line-height: 20px; color: var(--qb-color-text-secondary); }
+.qb-mcp-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 2px; }
+.qb-mcp-status { margin: 0; font-size: 12px; line-height: 18px; font-weight: 500; }
+.qb-mcp-status[data-state="success"] { color: var(--qb-color-status-success-text, var(--qb-color-text-primary)); }
+.qb-mcp-status[data-state="warning"] { color: var(--qb-color-status-warning-text); }
+.qb-mcp-card-actions { display: flex; justify-content: flex-end; }
+.qb-mcp-manage, .qb-mcp-disconnect { display: flex; flex-direction: column; gap: 16px; }
+.qb-mcp-manage h3, .qb-mcp-disconnect h3 { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; }
+.qb-mcp-block { display: flex; flex-direction: column; gap: 8px; }
+.qb-mcp-block-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.qb-mcp-identity { margin: 0; font-size: 13px; line-height: 20px; }
+.qb-mcp-connect-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qb-mcp-pat-form { display: flex; flex-direction: column; gap: 10px; }
+.qb-mcp-pat-row { display: flex; align-items: center; gap: 8px; }
+.qb-mcp-pat-row input { flex: 1 1 auto; min-width: 0; }
+.qb-mcp-bots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow-y: auto; }
+.qb-mcp-bot { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 6px 2px; border-radius: 8px; }
+.qb-mcp-bot[data-enabled] { background: var(--qb-color-accent-soft); }
+.qb-mcp-bot-name { font-size: 13px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qb-mcp-bot-state { font-size: 12px; line-height: 18px; color: var(--qb-color-text-secondary); text-align: right; }
+.qb-mcp-bot-feedback { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.qb-mcp-bot-feedback p { margin: 0; }
+.qb-mcp-empty { font-size: 13px; line-height: 20px; color: var(--qb-color-text-secondary); padding: 6px 2px; }
+.qb-mcp-note { margin: 0; font-size: 12px; line-height: 18px; color: var(--qb-color-text-secondary); }
+.qb-mcp-note[data-tone="danger"] { color: var(--qb-color-status-danger-text, var(--qb-color-text-primary)); }
+.qb-mcp-note[data-tone="warning"] { color: var(--qb-color-status-warning-text); }
+.qb-mcp-feedback { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.qb-mcp-feedback p { margin: 0; }
+.qb-mcp-impact { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; background: var(--qb-color-state-hover); }
+.qb-mcp-impact ul { margin: 0; padding-left: 20px; font-size: 13px; line-height: 20px; display: flex; flex-direction: column; gap: 2px; }
+.qb-mcp-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 20px; }
+.qb-mcp-check input { margin-top: 4px; flex: none; }
+.qb-mcp-link { color: var(--qb-color-link-text); text-decoration: underline; overflow-wrap: anywhere; }
+.qb-mcp-activity { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px 14px; }
+.qb-mcp-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--qb-color-border-subtle); background: var(--qb-color-surface-panel); color: var(--qb-color-text-secondary); font-size: 12px; line-height: 18px; }
+.qb-mcp-chip[data-status="running"], .qb-mcp-chip[data-status="pending_confirmation"] { color: var(--qb-color-text-primary); }
+.qb-mcp-chip[data-status="failed"] { color: var(--qb-color-status-warning-text); border-color: color-mix(in srgb, var(--qb-color-status-warning-icon) 30%, transparent); }
+
 /* 响应式断点：先全局规则，再由宽到窄依次书写，窄屏规则总是后写、同优先级时胜出。 */
 /* 中窄屏（≤1024px）：右侧属性面板切换为浮层抽屉，带背景遮罩。
    本段必须先于 ≤768px 段书写：后写的窄屏规则才能覆盖这里的同优先级规则。 */
@@ -515,6 +564,8 @@ body, .dsb-side, .dsb-main, .bt-bubble, .bt-ububble, .qb-dialog, .qb-bot-actions
   .dsb-mobile-menu { top: calc(10px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); width: 32px; height: 32px; border: 1px solid var(--qb-color-border-subtle); border-radius: 8px; background: var(--qb-color-surface-panel); color: var(--qb-color-text-primary); box-shadow: var(--qb-shadow-popover); cursor: pointer; }
   .qb-overlay { padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px)); }
   .qb-dialog { max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+  .qb-mcp-dialog { height: min(560px, calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))); }
+  .qb-mcp-market { grid-template-columns: minmax(0, 1fr); }
   .qb-dialog-body { padding: 18px; }
   /* 抽屉宽度内一级菜单仍在齿轮正上方；二级菜单改为内联缩进，避免在窄屏右侧溢出。
      抽屉内底栏恢复单行，使齿轮（及菜单的右对齐基准）留在抽屉右下角。 */

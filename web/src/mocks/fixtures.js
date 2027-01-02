@@ -159,8 +159,18 @@ export function createIdentity(identity, scenario = 'normal') {
     ]],
     [bunnyId, []],
   ]);
+  // Issue #149/v22: MCP market state per identity. `mcp.enabled` maps the single-chat Bots that
+  // use GitHub; the connection record is token-free like the real BFF projection.
+  const mcp = {
+    state: 'disconnected', identity: null, enabled: new Map(),
+    // Bots whose sessions the read-only check found out of sync with the cloud configuration.
+    unsynced: new Set(),
+    vaults: scenario === 'mcp-unavailable-vault' ? [] : [
+      { vaultId: `vault_mock_${identity}_github`, displayName: `GitHub 只读 ${suffix}`, authKind: 'pat', dedicated: true },
+    ],
+  };
   return {
-    bots, sessions, history, vaults, vaultEntries, models, botModels, routines,
+    bots, sessions, history, vaults, vaultEntries, models, botModels, routines, mcp,
     environment: scenario === 'no-environment' ? null : { id: `env_mock_${identity}_default`, name: 'qoder-bot-env' },
     operations: new Map(), pages: new Map(), runs: new Map(), hiddenMessageIds: new Set(), syncedAt: MOCK_TIME,
     // Issue #148: the relay whose delivery the mock reports as unknown, confirmed by the check route.

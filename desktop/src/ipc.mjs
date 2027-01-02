@@ -154,6 +154,9 @@ function normalizedFrame(value, sessionId) {
     // Issue #148 (v22): the cross-Bot relay result. Carried and validated so a relay never
     // breaks the desktop stream; no desktop UI is added for it in this issue.
     'bot_message.result': ['type', 'sessionId', 'eventId', 'status', 'target', 'targetSessionId', 'targetMessageId', 'preview', 'error'],
+    // Issue #149 (v23): sanitized MCP call status (the same account's sessions may be used from Web).
+    'mcp.tool_use': ['type', 'sessionId', 'eventId', 'callId', 'serviceId', 'serverName', 'toolName', 'status', 'createdAt'],
+    'mcp.tool_result': ['type', 'sessionId', 'eventId', 'callId', 'serviceId', 'status', 'errorCategory', 'createdAt'],
     error: ['type', 'sessionId', 'error'],
   };
   if (!event || !Object.hasOwn(fields, event.type)) invalid();
@@ -199,6 +202,21 @@ function normalizedFrame(value, sessionId) {
         if (!SHAPES.includes(speaker.avatar.shape) || !COLORS.includes(speaker.avatar.color)) invalid();
       }
     }
+  }
+  // v22 MCP frames carry only a fixed status vocabulary: no tool input, payload or error text.
+  if (event.type === 'mcp.tool_use') {
+    text(event.eventId); cursor(event.eventId); text(event.callId); cursor(event.callId);
+    if (!['running', 'pending_confirmation'].includes(event.status)
+      || event.serviceId !== null && (typeof event.serviceId !== 'string' || !event.serviceId)
+      || event.serverName !== null && (typeof event.serverName !== 'string' || !event.serverName)
+      || event.toolName !== null && (typeof event.toolName !== 'string' || !event.toolName)) invalid();
+    if (event.createdAt !== null) text(event.createdAt);
+  }
+  if (event.type === 'mcp.tool_result') {
+    text(event.eventId); cursor(event.eventId); text(event.callId); cursor(event.callId);
+    if (!['completed', 'failed'].includes(event.status) || event.serviceId !== null
+      || event.errorCategory !== null && !['auth_invalid', 'repo_forbidden', 'service_unavailable'].includes(event.errorCategory)) invalid();
+    if (event.createdAt !== null) text(event.createdAt);
   }
   if (event.type === 'session.status' && (!['idle', 'running', 'canceling', 'unavailable'].includes(event.status) || typeof event.archived !== 'boolean')) invalid();
   if (event.type === 'session.rotated') {

@@ -5,6 +5,7 @@ import { orderSessions, mergeMessages, encodeTimelineToken, decodeTimelineToken 
 import { validateAndBuild, fileNote, buildContent, hasFileTools } from './attachments.mjs';
 import { groupRosterIds, parseAgentModel, sameAgentModel, missingRelayTools, mergeRelayTools } from './bot-format.mjs';
 import { normalizeThreads, groupMessageContext } from './group-speakers.mjs';
+import { pairHistoryMcpActivities } from './mcp-events.mjs';
 
 const defaultHashPrompt = async text => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -255,7 +256,7 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
           // reuse above never rebuilds or re-injects anything.
           const created = await context.client.createSession(botId, environment.id, isGroup ? {} : {
             qoderbot_welcome_v1: JSON.stringify({ status: 'pending', messageId: null }), qoderbot_welcome_name: bot.name,
-          }, [{ type: 'memory_store', memory_store_id: storeId }], bot.vaultIds);
+          }, [{ type: 'memory_store', memory_store_id: storeId }], isGroup ? undefined : bot.vaultIds);
           assertCurrent(context);
           try { session = normalizeSession(created); } catch { throw new AppError('CREATE_OUTCOME_UNKNOWN'); }
           if (session.botId !== botId || session.environmentId !== environment.id
@@ -302,6 +303,11 @@ export function createSessionService({ botService, ensureDefaultEnvironment = de
       const result = { items, nextPage: raw.nextPage,
         latestEventId: page === null && typeof raw.data[0]?.id === 'string' ? raw.data[0].id : null,
         session, cache: { source: 'cloud', syncedAt: new Date().toISOString(), stale: false } };
+      if (!group) {
+        // Issue #149: sanitized MCP call pairs anchored to their message turn (history replay
+        // and reconnect). Group member threads stay out of the main-session history projection.
+        result.mcpActivities = pairHistoryMcpActivities(raw.data, id, { isHidden: eventId => eventId === session.welcome?.messageId });
+      }
       writeCache(context, generation, cache => {
         saveSession(cache, session, bot);
         cache.upsertMessages(id, items);

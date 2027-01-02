@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { readPageParameter } from '../security.mjs';
 import { validateObject } from '../validation.mjs';
+import { AppError } from '../errors.mjs';
 
-export function createBotsRouter({ business, botService, sessionService, runtime }) {
+export function createBotsRouter({ business, botService, sessionService, runtime, mcpService }) {
   const router = Router();
   router.get('/', business, async (req, res) => {
     res.json(await botService.listBots(req.context, readPageParameter(req)));
@@ -53,6 +54,17 @@ export function createBotsRouter({ business, botService, sessionService, runtime
   router.post('/:botId/model/check', business, async (req, res) => {
     validateObject(req.body, ['modelId']);
     res.json(await runtime.executeInContext('checkBotModel', { botId: req.params.botId, modelId: req.body.modelId }, req.context));
+  });
+  // Issue #149: single-Bot MCP switch (same core and state as the marketplace page).
+  router.post('/:botId/mcp/:serviceId', business, async (req, res) => {
+    validateObject(req.body, ['enabled']);
+    if (typeof req.body.enabled !== 'boolean') throw new AppError('INVALID_INPUT');
+    res.json(await mcpService.setBotMcp(req.context, req.params.serviceId, req.params.botId, req.body.enabled));
+  });
+  router.post('/:botId/mcp/:serviceId/check', business, async (req, res) => {
+    validateObject(req.body, ['enabled']);
+    if (typeof req.body.enabled !== 'boolean') throw new AppError('INVALID_INPUT');
+    res.json(await mcpService.checkBotMcp(req.context, req.params.serviceId, req.params.botId, req.body));
   });
   router.delete('/:botId', business, async (req, res) => {
     validateObject(req.body);

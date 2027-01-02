@@ -34,6 +34,12 @@ const faults = {
   SEND_OUTCOME_UNKNOWN: [502, '发送结果待确认', false],
   CANCEL_OUTCOME_UNKNOWN: [502, '取消结果待确认', false],
   CACHE_ERROR: [503, '本地缓存异常', false],
+  // Issue #149/v23
+  MCP_SERVICE_NOT_FOUND: [404, 'MCP 市场中不存在该服务', false],
+  MCP_NOT_CONNECTED: [409, '请先在 MCP 市场连接 GitHub', false],
+  MCP_AUTH_FAILED: [409, 'GitHub 授权已失效或无权访问，请重新授权登录', false],
+  MCP_OAUTH_UNAVAILABLE: [409, '当前服务暂无法发起网页授权登录，请确认已配置 OAuth 应用或稍后重试', false],
+  MCP_CHECK_TIMEOUT: [504, 'GitHub 连接检查未在限定时间内完成，请稍后重试', true],
 };
 class MockFault extends Error {
   constructor(code) { super(code); this.code = code; }
@@ -343,6 +349,42 @@ function startGroupRun(store, session, run, mentions) {
     }
   }, run.timers);
 }
+// Issue #149/v22: the MCP market is a small state machine over the identity's Bots. The mock
+// mirrors the BFF contract (token-free projections only); fault scenarios are selected by name.
+const MCP_SERVICE_ID = 'github';
+const MCP_SERVICE = Object.freeze({
+  id: MCP_SERVICE_ID, name: 'GitHub', provider: 'GitHub 官方', accessMode: 'readwrite',
+  description: '连接 GitHub 仓库、代码、Issue 与 PR，支持读写操作（具体权限由 PAT 决定）。',
+  scopesSummary: ['读取与修改有权限访问的仓库元数据与文件', '搜索、创建与评论 Issue 与 Pull Request', '读取提交记录、评审评论并管理分支与 PR', '实际可执行范围受所填 PAT 的权限约束'],
+  guidance: {
+    steps: ['在 GitHub「Settings → Developer settings → Personal access tokens」创建一个按需授权的令牌。',
+      '在下方直接填入该 PAT 并点击「连接 GitHub」，QoderBot 将自动创建专用 QCA Vault 写入凭据并完成连接检查。'],
+    revokeUrl: 'https://github.com/settings/tokens',
+  },
+});
+const chatBotsOf = store => [...store.bots.values()].map(record => record.bot).filter(bot => bot.kind !== 'group');
+function mcpService(store) {
+  const mcp = store.mcp;
+  const scenario = getScenario();
+  const pending = scenario === 'mcp-disable-pending';
+  const enabledBots = chatBotsOf(store).filter(bot => mcp.enabled.has(bot.id)).map(bot => ({ botId: bot.id, name: bot.name, avatar: bot.avatar, enabled: true,
+    sessionSync: mcp.unsynced.has(bot.id) || pending && bot === chatBotsOf(store)[0] ? 'unconfirmed' : 'effective' }));
+  const pendingDisableBots = chatBotsOf(store).filter(bot => mcp.unsynced.has(bot.id) || pending && bot === chatBotsOf(store)[0])
+    .filter(bot => !mcp.enabled.has(bot.id)).map(bot => bot.id);
+  return { ...MCP_SERVICE,
+    connection: { state: mcp.state, identity: mcp.identity, verifiedAt: mcp.state === 'connected' ? MOCK_TIME : null,
+      vault: mcp.state === 'connected' && mcp.vaults[0] ? { id: mcp.vaults[0].vaultId, displayName: mcp.vaults[0].displayName, dedicated: mcp.vaults[0].dedicated } : null,
+      pendingDisableBots },
+    enabledBots, botCount: enabledBots.length, detectedVaults: mcp.vaults.map(vault => ({ ...vault })),
+    unconfirmed: pendingDisableBots.length > 0 || enabledBots.some(bot => bot.sessionSync === 'unconfirmed') };
+}
+const MCP_DISCLOSURE = {
+  botDisable: '停用 Bot：关闭 GitHub 服务后，该 Bot 的新会话不再能访问 GitHub；仍开启的 Bot 不受影响。',
+  disconnect: '解除连接：QoderBot 忘记此 GitHub 身份，并停用所有正在使用它的 Bot。QCA Vault 与其中的凭据不会被删除。',
+  revoke: '在 GitHub 撤销令牌：只有撤销令牌才会让已泄露或不再需要的凭据彻底失效。请前往 GitHub 的令牌设置页操作，QoderBot 不会代为撤销。',
+};
+const MCP_PATH = '/api/mcp/services/github';
+const isMcpService = url => url.pathname === MCP_PATH || url.pathname.startsWith(`${MCP_PATH}/`);
 function startRun(store, session, text, welcome = false, images = [], mentions = null) {
   const userMessage = { id: opaque('evt'), sessionId: session.id, role: 'user', text, images, createdAt: MOCK_TIME, speaker: null };
   if (welcome) {
@@ -363,6 +405,21 @@ function startRun(store, session, text, welcome = false, images = [], mentions =
   const replyDelay = relayPeer ? 70 : 0;
   schedule((30 + replyDelay) * factor, () => emit(store, session.id, { type: 'message.start', sessionId: session.id, messageId: run.messageId }), run.timers);
   const name = store.bots.get(session.botId).bot.name;
+  // Issue #149: a Bot that uses GitHub answers a GitHub question with one sanitized call pair.
+  if (store.mcp.enabled.has(session.botId) && /github|仓库|pull request|\bpr\b|issue/i.test(text) && !isGroup(store.bots.get(session.botId))) {
+    const scenario = getScenario();
+    const callId = opaque('mcp');
+    emit(store, session.id, { type: 'mcp.tool_use', sessionId: session.id, eventId: callId, callId, serviceId: MCP_SERVICE_ID,
+      serverName: 'qoderbot_github', toolName: 'search_issues', status: 'running', createdAt: MOCK_TIME }, callId);
+    const outcome = ['mcp-repo-forbidden', 'mcp-service-unavailable'].includes(scenario);
+    schedule(90 * factor, () => {
+      const resultId = opaque('mcp');
+      emit(store, session.id, { type: 'mcp.tool_result', sessionId: session.id, eventId: resultId, callId, serviceId: null,
+        status: outcome ? 'failed' : 'completed',
+        errorCategory: scenario === 'mcp-repo-forbidden' ? 'repo_forbidden' : scenario === 'mcp-service-unavailable' ? 'service_unavailable' : null,
+        createdAt: MOCK_TIME }, resultId);
+    }, run.timers);
+  }
   const relayReply = relayPeer ? {
     'bot-relay': `已发送「${text}」给${relayPeer.bot.name}。`,
     'bot-relay-busy': `未能发送给${relayPeer.bot.name}：会话正在运行，请稍后再试。`,
@@ -907,6 +964,96 @@ export const handlers = [
   parameterRoute('get', '/api/vaults/[^/?]+/entries', ({ id, store, revision }) => {
     if (!store.vaults.some(vault => vault.id === id)) reject('VAULT_UNAVAILABLE');
     return reply({ authEntries: (store.vaultEntries.get(id) ?? []).map(entry => ({ ...entry })), nextPage: null }, 200, revision);
+  }),
+  // Issue #149/v23: MCP market (GitHub read-only). Bodies are whitelisted to `vaultId`, `token`,
+  // `botIds`, `targets`, `syncPinned` and `enabled`: a URL, header or tool list is an invalid
+  // request, and any other service id is unknown.
+  route('get', '/api/mcp/services', ({ url, store, revision }) => {
+    if ([...url.searchParams.keys()].length) reject('INVALID_INPUT');
+    return reply({ services: [mcpService(store)] }, 200, revision);
+  }),
+  route('post', '/api/mcp/services/github/connect', async ({ request, url, store, revision }) => {
+    const body = await jsonBody(request, ['vaultId', 'token']);
+    if (!isMcpService(url)) reject('MCP_SERVICE_NOT_FOUND');
+    if (body.vaultId !== undefined && body.token !== undefined) reject('INVALID_INPUT');
+    if (body.token !== undefined) {
+      if (typeof body.token !== 'string' || !body.token.trim() || /[\r\n\0]/.test(body.token)) reject('INVALID_INPUT');
+      if (getScenario() === 'mcp-auth-failed' || body.token.trim() === 'invalid-pat') reject('MCP_AUTH_FAILED');
+      if (getScenario() === 'mcp-check-timeout') reject('MCP_CHECK_TIMEOUT');
+      if (!store.mcp.vaults.length) {
+        store.mcp.vaults = [{ vaultId: opaque('vault'), displayName: 'QoderBot · GitHub', authKind: 'static_bearer', dedicated: true }];
+      }
+      store.mcp.state = 'connected';
+      store.mcp.identity = { login: 'octocat', displayName: 'The Octocat' };
+      return reply({ status: 'connected', service: MCP_SERVICE, verification: { identity: store.mcp.identity, verifiedAt: MOCK_TIME },
+        vault: { ...store.mcp.vaults[0] } }, 200, revision);
+    }
+    if (!store.mcp.vaults.length) reject('VAULT_UNAVAILABLE');
+    if (body.vaultId !== undefined && !store.mcp.vaults.some(vault => vault.vaultId === body.vaultId)) reject('VAULT_UNAVAILABLE');
+    if (getScenario() === 'mcp-auth-failed') reject('MCP_AUTH_FAILED');
+    if (getScenario() === 'mcp-check-timeout') reject('MCP_CHECK_TIMEOUT');
+    store.mcp.state = 'connected';
+    store.mcp.identity = { login: 'octocat', displayName: 'The Octocat' };
+    return reply({ status: 'connected', service: MCP_SERVICE, verification: { identity: store.mcp.identity, verifiedAt: MOCK_TIME },
+      vault: { ...store.mcp.vaults[0] } }, 200, revision);
+  }),
+  route('post', '/api/mcp/services/github/bots', async ({ request, url, store, revision }) => {
+    const body = await jsonBody(request, ['botIds']);
+    if (!isMcpService(url)) reject('MCP_SERVICE_NOT_FOUND');
+    if (!Array.isArray(body.botIds) || body.botIds.some(botId => !store.bots.has(botId) || isGroup(store.bots.get(botId)))) reject('INVALID_INPUT');
+    for (const bot of chatBotsOf(store)) {
+      if (body.botIds.includes(bot.id)) store.mcp.enabled.set(bot.id, true); else store.mcp.enabled.delete(bot.id);
+    }
+    return reply({ service: MCP_SERVICE, results: body.botIds.map(botId => ({ botId, status: 'updated', enabled: true, sessionSync: 'effective', code: null })) }, 200, revision);
+  }),
+  route('get', '/api/mcp/services/github/impact', ({ url, store, revision }) => {
+    if (!isMcpService(url)) reject('MCP_SERVICE_NOT_FOUND');
+    const scenario = getScenario();
+    const pinned = scenario === 'mcp-disable-pending' && store.mcp.state === 'connected';
+    return reply({ enabledBots: mcpService(store).enabledBots, openGroupSessions: [],
+      pinnedGroups: pinned ? [{ groupId: 'group_mock', groupName: `研发群 ${store === stores.get('a') ? 'A' : 'B'}`, botId: chatBotsOf(store)[0].id, pinnedVersion: 1, latestVersion: 3 }] : [],
+      pinnedRoutines: pinned ? [{ routineId: `dep_mock_${store === stores.get('a') ? 'a' : 'b'}_daily`, botId: chatBotsOf(store)[0].id, name: '每日早报', pinnedVersion: 1, latestVersion: 3, vaultBound: false }] : [],
+      runningRuns: 0, runningRunsStatus: 'confirmed', disclosure: MCP_DISCLOSURE }, 200, revision);
+  }),
+  route('post', '/api/mcp/services/github/sync-pinned', async ({ request, url, store, revision }) => {
+    const body = await jsonBody(request, ['targets']);
+    if (!isMcpService(url)) reject('MCP_SERVICE_NOT_FOUND');
+    if (!Array.isArray(body.targets)) reject('INVALID_INPUT');
+    store.mcp.pinnedSynced = true;
+    return reply({ results: body.targets.map(target => ({ ...target, status: 'confirmed', error: null })), service: MCP_SERVICE }, 200, revision);
+  }),
+  route('post', '/api/mcp/services/github/disconnect', async ({ request, url, store, revision }) => {
+    const body = await jsonBody(request, ['syncPinned']);
+    if (!isMcpService(url)) reject('MCP_SERVICE_NOT_FOUND');
+    store.mcp.enabled.clear();
+    store.mcp.state = 'disconnected';
+    store.mcp.identity = null;
+    return reply({ status: 'disconnected', results: [], pinnedObjects: body.syncPinned ? [] : null,
+      impact: { enabledBots: [], openGroupSessions: [], pinnedGroups: [], pinnedRoutines: [] }, service: MCP_SERVICE }, 200, revision);
+  }),
+  // Issue #149/v22: single-Bot MCP switch and its read-only check.
+  parameterRoute('post', '/api/bots/[^/?]+/mcp/[^/?]+', async ({ request, url, id, store, revision }) => {
+    const body = await jsonBody(request, ['enabled']);
+    const record = findBot(store, id);
+    if (url.pathname.split('/')[5] !== MCP_SERVICE_ID) reject('MCP_SERVICE_NOT_FOUND');
+    if (isGroup(record)) reject('INVALID_INPUT');
+    if (body.enabled && store.mcp.state !== 'connected') reject('MCP_NOT_CONNECTED');
+    if (getScenario() === 'mcp-update-unknown') reject('UPDATE_OUTCOME_UNKNOWN');
+    if (body.enabled) store.mcp.enabled.set(record.bot.id, true); else store.mcp.enabled.delete(record.bot.id);
+    store.mcp.unsynced.delete(record.bot.id);
+    return reply({ bot: record.bot, serviceId: MCP_SERVICE_ID, enabled: body.enabled, sessionSync: 'effective',
+      disableStatus: body.enabled ? null : 'disabled', pinnedObjects: { pinnedGroups: [], pinnedRoutines: [] } }, 200, revision, true);
+  }),
+  parameterRoute('post', '/api/bots/[^/?]+/mcp/[^/?]+/check', async ({ request, url, id, store, revision }) => {
+    const body = await jsonBody(request, ['enabled']);
+    const record = findBot(store, id);
+    if (url.pathname.split('/')[5] !== MCP_SERVICE_ID) reject('MCP_SERVICE_NOT_FOUND');
+    const enabled = store.mcp.enabled.has(record.bot.id);
+    // `mcp-check-unconfirmed`: the Agent holds the requested state but an old session does not.
+    if (getScenario() === 'mcp-check-unconfirmed') store.mcp.unsynced.add(record.bot.id);
+    const unsynced = store.mcp.unsynced.has(record.bot.id);
+    return reply({ bot: record.bot, archived: false, confirmed: enabled === body.enabled && !unsynced, enabled, sessionSync: unsynced ? 'unconfirmed' : 'effective',
+      pinnedObjects: { pinnedGroups: [], pinnedRoutines: [] } }, 200, revision);
   }),
   parameterRoute('get', '/api/bots/[^/?]+/model', ({ id, store, revision }) => {
     const record = findBot(store, id, true);
