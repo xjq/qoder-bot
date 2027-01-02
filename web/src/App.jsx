@@ -13,6 +13,8 @@ import { UpdateDialog } from './components/UpdateDialog.jsx';
 import { CreateBotDialog } from './components/CreateBotDialog.jsx';
 import { CreateGroupDialog } from './components/CreateGroupDialog.jsx';
 import { GroupMembersDialog } from './components/GroupMembersDialog.jsx';
+import { McpMarketplaceDialog } from './components/McpMarketplaceDialog.jsx';
+import { useMcpMarketplace, MCP_SERVICE_ID } from './useMcpMarketplace.js';
 import { DeleteBotDialog } from './components/DeleteBotDialog.jsx';
 import { MoveBotDialog } from './components/MoveBotDialog.jsx';
 import { useBotGroups } from './useBotGroups.js';
@@ -56,7 +58,7 @@ function WelcomeRecovery({ status, error, busy, blocked, onRecover }) {
   </div>;
 }
 
-function ChatView({ session, revision, bot, onError, onBusy, onPreview, onConnection, onRoutineChanged, onBotMessageResult, onViewBot, blocked, initializationError, recovering, onRecover, onWelcome, onRotated, restoreDraft, onRestoreDone, members }) {
+function ChatView({ session, revision, bot, onError, onBusy, onPreview, onConnection, onRoutineChanged, onBotMessageResult, onViewBot, blocked, initializationError, recovering, onRecover, onWelcome, onRotated, restoreDraft, onRestoreDone, members, onOpenMcp = null }) {
   const chat = useChatSession(session, revision, blocked, {
     onRotated: newSessionId => onRotated?.(newSessionId, chat.draft), restoreDraft, onRestoreDone, onRoutineChanged, onBotMessageResult,
   });
@@ -88,7 +90,7 @@ function ChatView({ session, revision, bot, onError, onBusy, onPreview, onConnec
       if (retry && result.initializationError && result.session?.welcome?.status === 'pending') chat.confirmWelcome(result.session.welcome);
       await chat.resync();
     }} />}
-    <div className="dsb-chat qb-page"><MessageList messages={chat.messages} nextPage={chat.nextPage} onLoadOlder={chat.loadOlder} relayResults={chat.relayResults} onViewBot={onViewBot} onCheckRelay={chat.checkRelay} /><Composer draft={chat.draft} onDraft={chat.setDraft} members={members || []} mentions={chat.mentions} onMentions={chat.setMentions} onSend={chat.send} onCancel={chat.cancel} ready={chat.connection === 'ready' && !blocked && !welcomeBlocked && !recovering && chat.status !== 'unavailable'} busy={busy} canceling={chat.canceling} attachments={chat.attachments} onAttach={files => chat.setAttachments([...chat.attachments, ...files.map(makeAttachment)])} onRemoveAttachment={id => { const target = chat.attachments.find(attachment => attachment.id === id); if (target) releaseAttachment(target); chat.setAttachments(chat.attachments.filter(attachment => attachment.id !== id)); }} attachError={attachmentsError(chat.attachments)} /></div>
+    <div className="dsb-chat qb-page"><MessageList messages={chat.messages} nextPage={chat.nextPage} onLoadOlder={chat.loadOlder} mcpActivities={chat.mcpActivities} onOpenMcp={onOpenMcp} relayResults={chat.relayResults} onViewBot={onViewBot} onCheckRelay={chat.checkRelay} /><Composer draft={chat.draft} onDraft={chat.setDraft} members={members || []} mentions={chat.mentions} onMentions={chat.setMentions} onSend={chat.send} onCancel={chat.cancel} ready={chat.connection === 'ready' && !blocked && !welcomeBlocked && !recovering && chat.status !== 'unavailable'} busy={busy} canceling={chat.canceling} attachments={chat.attachments} onAttach={files => chat.setAttachments([...chat.attachments, ...files.map(makeAttachment)])} onRemoveAttachment={id => { const target = chat.attachments.find(attachment => attachment.id === id); if (target) releaseAttachment(target); chat.setAttachments(chat.attachments.filter(attachment => attachment.id !== id)); }} attachError={attachmentsError(chat.attachments)} /></div>
   </>;
 }
 
@@ -157,6 +159,13 @@ export default function App() {
   const propsOpener = useRef(null);
   const [routineVersion, setRoutineVersion] = useState(0);
   const [chatConnection, setChatConnection] = useState(null);
+  // Issue #149: the MCP market exists only in the browser server edition (the desktop shell has
+  // no bridge for it and must never fall back to the HTTP BFF).
+  const mcpSupported = globalThis.qoderbot === undefined;
+  const [showMcp, setShowMcp] = useState(false);
+  const [mcpRefresh, setMcpRefresh] = useState(0);
+  const [mcpPanelError, setMcpPanelError] = useState(null);
+  const [mcpPanelNotice, setMcpPanelNotice] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -191,7 +200,7 @@ export default function App() {
     listController.current?.abort(); sessionController.current?.abort(); listEpoch.current++; sessionEpoch.current++;
     configRef.current = value; setConfig(value); setBots([]); botsRef.current = []; setPreviews({}); setNextPage(null); setUnreadBotIds(new Set()); select(null);
     setShowConfig(false); setShowUpdate(false); setDisconnectedNotice(false);
-    setShowCreate(false); setShowCreateGroup(false); setDeleting(null); setDeletePendingId(null); setBlockedIds([]); setListError(null); setListCache(null);
+    setShowCreate(false); setShowCreateGroup(false); setShowMcp(false); setMcpPanelError(null); setDeleting(null); setDeletePendingId(null); setBlockedIds([]); setListError(null); setListCache(null);
     initializationsRef.current = {}; setInitializations({}); setGroupRosters({});
   }, [select]);
   const reconcileConfig = useCallback(async () => {
@@ -512,8 +521,55 @@ export default function App() {
     onBusinessError: businessError,
   });
   const openMembers = bot => { if (bot?.kind === 'group' && !renamePendingIdsRef.current.includes(bot.id)) groupMembers.open(bot); };
+  const marketplace = useMcpMarketplace({ revision: config?.configured ? config.revision : null, supported: mcpSupported, onBusinessError: businessError, refreshKey: mcpRefresh });
+  const openMcp = useCallback(() => { setMcpPanelError(null); setMcpRefresh(value => value + 1); setShowMcp(true); }, []);
+  const closeMcp = useCallback(() => { marketplace.clearPendingEnable(); setShowMcp(false); }, [marketplace.clearPendingEnable]);
+  // The Bot panel switch and the market page drive the same state and the same operations.
+  const mcpService = marketplace.service;
+  const mcpBot = mcpService?.enabledBots?.find(entry => entry.botId === selected?.id) ?? null;
+  const mcpPanel = mcpSupported && config?.configured && mcpService && selected && selected.kind !== 'group' ? {
+    botName: selected.name,
+    connection: mcpService.connection,
+    enabled: Boolean(mcpBot),
+    sessionSync: mcpBot?.sessionSync ?? null,
+    unknown: marketplace.isUnknown(selected.id),
+    // Only this Bot's own pending disable counts; another Bot's must not leak into this panel.
+    pendingDisable: mcpService.connection.pendingDisableBots?.includes(selected.id) === true,
+    busy: marketplace.busy,
+    error: mcpPanelError,
+    notice: mcpPanelNotice,
+    pinnedCount: marketplace.pinnedCount(selected.id),
+    onRetrySync: () => mcpPanel.onToggle(Boolean(mcpBot)),
+    onToggle: async enabled => {
+      setMcpPanelError(null); setMcpPanelNotice(null);
+      try {
+        if (enabled && mcpService.connection.state !== 'connected') {
+          // Unconnected: open the market; after the check passes only this Bot is enabled.
+          marketplace.requestEnable(selected.id);
+          openMcp();
+          return;
+        }
+        await marketplace.setBot(selected.id, enabled);
+      } catch (error) { setMcpPanelError(error); }
+    },
+    onCheck: async () => {
+      setMcpPanelError(null); setMcpPanelNotice(null);
+      try {
+        const target = marketplace.unknown[selected.id]?.enabled ?? mcpBot != null;
+        const value = await marketplace.checkBot(selected.id, target);
+        const state = value?.enabled ? '开启' : '关闭';
+        // A session found out of sync is reported as such, not as a clean result.
+        if (value?.sessionSync === 'unconfirmed') setMcpPanelNotice(`已核对：云端配置已${state}，但旧会话尚未同步，仍可能使用 GitHub 服务。请重试同步。`);
+        else if (value?.sessionSync === 'rotation_required') setMcpPanelNotice(`已核对：云端配置已${state}，当前会话尚未生效。请重试同步。`);
+        else if (value?.sessionSync === 'rotation_pending') setMcpPanelNotice(`已核对：云端配置已${state}，当前会话将在空闲后自动切换。`);
+        else if (!value?.confirmed) setMcpPanelNotice(value?.archived ? '该 Bot 已归档。'
+          : `已核对：GitHub 服务当前为${state}。如需更改，请重新操作开关。`);
+      } catch (error) { setMcpPanelError(error); }
+    },
+    onOpenMarketplace: openMcp,
+  } : null;
   const closeProps = useCallback(() => { setPropsOpen(false); propsOpener.current?.focus(); }, []);
-  const modal = !config?.configured || showConfig || showUpdate || showCreate || showCreateGroup || deleting || grouping.moving || groupMembers.managing;
+  const modal = !config?.configured || showConfig || showUpdate || showCreate || showCreateGroup || showMcp || deleting || grouping.moving || groupMembers.managing;
   const effectiveConnection = session && chatConnection
     ? chatConnection
     : sessionStale
@@ -541,7 +597,7 @@ export default function App() {
     if (event.key === 'Escape' && drawer) { closeDrawer(); }
     else if (event.key === 'Escape' && propertiesVisible) { closeProps(); }
   }}>
-    {config.configured && <BotSidebar key={config.revision} bots={bots} unreadIds={[...unreadBotIds]} groupRosters={groupRosters} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} inert={narrow && !drawer ? true : undefined} onUpdatePat={() => { setConfigError(null); setShowConfig(true); }} onCheckUpdate={() => setShowUpdate(true)} onDisconnect={() => void disconnect()} configBusy={configBusy} onToggle={() => { if (narrow) closeDrawer(); else setCollapsed(value => !value); }} collapsed={rail} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
+    {config.configured && <BotSidebar key={config.revision} bots={bots} unreadIds={[...unreadBotIds]} groupRosters={groupRosters} previews={previews} selectedPreview={selectedPreview} selectedId={selected?.id} renaming={renaming} onMove={(bot, group) => { if (!renamePendingIdsRef.current.includes(bot.id)) void grouping.move(bot, group); }} onOpenMove={bot => { if (!renamePendingIdsRef.current.includes(bot.id)) grouping.open(bot); }} movingIds={grouping.movingIds} onSelect={select} onCreate={() => setShowCreate(true)} onCreateGroup={() => setShowCreateGroup(true)} onOpenMembers={openMembers} membersIds={groupMembers.pendingIds} onDelete={bot => { if (renamePendingIdsRef.current.includes(bot.id)) return; setDeleting(bot); setDeleteError(blockedIds.includes(bot.id) ? { code: 'DELETE_OUTCOME_UNKNOWN', message: '归档结果待确认，请先核对云端状态', retryable: false } : null); }} onHome={() => select(null)} onOpenMcpMarketplace={mcpSupported ? openMcp : undefined} inert={narrow && !drawer ? true : undefined} onUpdatePat={() => { setConfigError(null); setShowConfig(true); }} onCheckUpdate={() => setShowUpdate(true)} onDisconnect={() => void disconnect()} configBusy={configBusy} onToggle={() => { if (narrow) closeDrawer(); else setCollapsed(value => !value); }} collapsed={rail} loading={listLoading} error={listError} cache={listCache} nextPage={nextPage} onLoadMore={loadMore} onRefresh={() => setListRefresh(value => value + 1)} blockedIds={blockedIds} activeBusy={activeBusy} />}
     <section className="dsb-main" aria-label="聊天区域" data-bot-pill={propertiesSupported && selected ? true : undefined}>
       {narrow && !drawer && <button type="button" className="dsb-mobile-menu" aria-label="打开侧栏" ref={sidebarOpener} onClick={() => setDrawer(true)}><SidebarIcon /></button>}
       {narrow && drawer && <button type="button" className="dsb-drawer-scrim" aria-label="关闭侧栏" tabIndex={-1} onClick={closeDrawer} />}
@@ -555,7 +611,7 @@ export default function App() {
       </div>}
       {environmentError && <p role="alert" className="qb-error qb-environment-error">{environmentError.message}</p>}
       {selected ? session
-        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} onConnection={connectionChanged} onRoutineChanged={routineChanged} onBotMessageResult={botMessageResult} onViewBot={viewBot} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} members={groupRoster} />
+        ? <ChatView key={`${config.revision}:${session.id}`} session={session} revision={config.revision} bot={selected} onError={businessError} onBusy={busyChanged} onPreview={previewChanged} onConnection={connectionChanged} onRoutineChanged={routineChanged} onBotMessageResult={botMessageResult} onViewBot={viewBot} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} initializationError={initializations[selected.id]?.error} recovering={sessionStarting || sessionLoading} onRecover={recoverInitialization} onWelcome={welcomeChanged} onRotated={sessionRotated} restoreDraft={rotatedDraftRef.current} onRestoreDone={restoreDone} members={groupRoster} onOpenMcp={mcpSupported ? openMcp : null} />
         : initializations[selected.id] || selected.welcomeEnabled ? <div className="qb-session-start"><EntityAvatar bot={selected} members={selected.kind === 'group' ? groupRosters[selected.id] ?? selected.members : null} bots={bots} label={`${selected.name}头像`} size={72} /><h2>{selected.name}</h2><WelcomeRecovery status="pending" error={initializations[selected.id]?.error || sessionError || { message: '尚未建立欢迎会话', retryable: true }} busy={sessionStarting || sessionLoading} blocked={sessionStale || !!environmentError || blockedIds.includes(selected.id) || deleting?.id === selected.id} onRecover={recoverInitialization} /></div>
         : <SessionStart bot={selected} members={selected.kind === 'group' ? groupRoster ?? groupRosters[selected.id] ?? selected.members : null} bots={bots} loading={sessionLoading} starting={sessionStarting} error={sessionError} onStart={startSession} onRetry={() => setSessionRefresh(value => value + 1)} cache={sessionCache} stale={sessionStale || !!environmentError} blocked={blockedIds.includes(selected.id) || deleting?.id === selected.id} />
         : <div className="qb-welcome"><WorkspaceMascot /></div>}
@@ -573,6 +629,7 @@ export default function App() {
       membersLoading={groupRosterLoading}
       onOpenMembers={openMembers}
       membersDisabled={blockedIds.includes(selected.id) || grouping.movingIds.includes(selected.id) || groupMembers.pendingIds.includes(selected.id) || renaming.pendingIds.includes(selected.id)}
+      mcp={mcpPanel}
       onClose={closeProps}
     />}
   </main>
@@ -581,6 +638,7 @@ export default function App() {
   {showCreateGroup && config.configured && <CreateGroupDialog key={config.revision} revision={config.revision} bots={bots} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} onCreated={createdGroup} onChecked={checkedBots} onClose={() => setShowCreateGroup(false)} onBusinessError={businessError} />}
   {groupMembers.managing && config.configured && <GroupMembersDialog key={`${config.revision}:${groupMembers.managing.id}`} bot={groupMembers.managing} roster={groupMembers.roster} rosterLoading={groupMembers.rosterLoading} rosterError={groupMembers.rosterError} bots={bots} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} onUpdate={groupMembers.update} onCheck={groupMembers.check} onClose={groupMembers.close} onRetryRoster={groupMembers.reload} busy={groupMembers.busy} error={groupMembers.error} unknown={groupMembers.unknown} />}
   {deleting && config.configured && <DeleteBotDialog bot={deleting} busy={deleteBusy} error={deleteError} onConfirm={deleteBot} onCheck={checkDeletion} onClose={() => setDeleting(null)} />}
+  {showMcp && config.configured && <McpMarketplaceDialog key={`${config.revision}:${showMcp}`} marketplace={marketplace} bots={bots} nextPage={nextPage} loadingBots={listLoading} onLoadMoreBots={loadMore} initialView={marketplace.pendingEnableBotId ? 'manage' : 'home'} onClose={closeMcp} />}
   {showUpdate && config.configured && globalThis.qoderbot !== undefined && <UpdateDialog onClose={() => setShowUpdate(false)} />}
   {grouping.moving && config.configured && <MoveBotDialog key={`${config.revision}:${grouping.moving.id}`} bot={grouping.moving} groups={groups} onMove={grouping.move} onCheck={grouping.check} onClose={grouping.close} busy={grouping.busy} error={grouping.error} unknown={grouping.unknown} nextPage={nextPage} loading={listLoading} onLoadMore={loadMore} />}
   </>;

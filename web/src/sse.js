@@ -48,7 +48,7 @@ export function createSseParser(onFrame) {
   };
 }
 
-function checkedEvent(value, sessionId) {
+export function checkedEvent(value, sessionId) {
   if (!value || typeof value !== 'object' || value.sessionId !== sessionId || typeof value.type !== 'string') throw failure('事件流格式错误');
   const string = text => typeof text === 'string';
   switch (value.type) {
@@ -110,6 +110,20 @@ function checkedEvent(value, sessionId) {
           && string(error.code) && error.code.length && string(error.message) && typeof error.retryable === 'boolean'))) return value;
       break;
     }
+    // v23 MCP activity: a sanitized per-call status. The server never sends tool input, result
+    // payloads or raw error text; a frame carrying anything but this shape is rejected.
+    case 'mcp.tool_use':
+      if (string(value.eventId) && value.eventId.length && string(value.callId) && value.callId.length
+        && ['running', 'pending_confirmation'].includes(value.status)
+        && (value.serviceId === null || string(value.serviceId))
+        && (value.serverName === null || string(value.serverName))
+        && (value.toolName === null || string(value.toolName))) return value;
+      break;
+    case 'mcp.tool_result':
+      if (string(value.eventId) && value.eventId.length && string(value.callId) && value.callId.length
+        && ['completed', 'failed'].includes(value.status)
+        && (value.errorCategory === null || ['auth_invalid', 'repo_forbidden', 'service_unavailable'].includes(value.errorCategory))) return value;
+      break;
     case 'error':
       if (value.error && string(value.error.code) && string(value.error.message) && typeof value.error.retryable === 'boolean') return value;
       break;

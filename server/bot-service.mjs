@@ -440,6 +440,18 @@ export function createBotService() {
       return persist(updated);
     } finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
   };
+  // Issue #149: the shared per-Bot metadata mutex for full-merge Agent writes (MCP catalog).
+  // Same guarantees as rename/group/vault: never blocks Session creation, sending or live streams.
+  const withMetadataMutation = async (context, id, action) => {
+    assertCurrent(context);
+    const guard = guardFor(context, id);
+    if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
+    if (guard.metadataMutation || guard.archiveMutation || guard.unknown) throw new AppError('BOT_UPDATE_CONFLICT');
+    const mutation = {};
+    guard.metadataMutation = mutation;
+    try { return await action(); }
+    finally { if (guard.metadataMutation === mutation) guard.metadataMutation = false; }
+  };
   const checkBotVaults = async (context, id, input) => {
     const vaultIds = validateVaultIdsInput(input);
     const guard = guardFor(context, id);
@@ -976,7 +988,7 @@ export function createBotService() {
   return {
     deleteBot, updateBotName, checkBotName, updateBotGroup, checkBotGroup, bindBotSkill, bindBotMemoryStore, updateBotVaults, checkBotVaults, getBotState, withBotMutation, assertAvailable, assertLive, holdBot, archivedLocally, listBots, listModels, getBotModel, setBotModel, checkBotModel, createBot,
     createGroupBot, getGroupMembers, updateGroupMembers, checkGroupMembers,
-    reserveSession, isSessionPending, ensureBotRelayTools, updateBotModel, migrateBotModels,
+    reserveSession, isSessionPending, ensureBotRelayTools, updateBotModel, migrateBotModels, withMetadataMutation,
     registerBotStream(context, id, stop) {
       if (archivedLocally(context, id)) throw new AppError('BOT_ARCHIVED');
       const guard = guardFor(context, id);

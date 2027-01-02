@@ -13,10 +13,14 @@ const unknownCode = (operation) => ({
   pauseDeployment: 'UPDATE_OUTCOME_UNKNOWN', unpauseDeployment: 'UPDATE_OUTCOME_UNKNOWN',
   archiveDeployment: 'DELETE_OUTCOME_UNKNOWN', createSkill: 'SKILL_CREATE_OUTCOME_UNKNOWN',
   createGroupAgent: 'CREATE_OUTCOME_UNKNOWN', updateAgentMultiagent: 'UPDATE_OUTCOME_UNKNOWN',
-  createMemoryStore: 'MEMORY_STORE_CREATE_UNKNOWN',
+  createMemoryStore: 'MEMORY_STORE_CREATE_UNKNOWN', createInlineSession: 'CREATE_OUTCOME_UNKNOWN',
+  createVault: 'CREATE_OUTCOME_UNKNOWN', createVaultCredential: 'CREATE_OUTCOME_UNKNOWN',
+  updateVaultCredential: 'UPDATE_OUTCOME_UNKNOWN',
   createDream: 'DREAM_CREATE_OUTCOME_UNKNOWN', archiveSession: 'SESSION_ARCHIVE_OUTCOME_UNKNOWN',
 })[operation];
 
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const SESSION_AGENT_FIELDS = new Set(['model', 'mcp_servers', 'tools']);
 function segment(value) {
   if (typeof value !== 'string' || !value || value === '.' || value === '..') throw new AppError('INVALID_INPUT');
   try { return encodeURIComponent(value); } catch { throw new AppError('INVALID_INPUT'); }
@@ -121,6 +125,7 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
           throw error;
         }
         if (stream) return response;
+        if (response.status === 204) return null;
         phase = 'body';
         const data = await response.json();
         return operation === 'cancelSession' ? { status: response.status, data } : data;
@@ -197,6 +202,39 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
         extraHeaders: { 'x-qoder-beta': SESSION_AGENT_PATCH_BETA },
         input: { agent: { model } } }),
     getSession: async (id) => request('/sessions/' + segment(id), { resource: 'session' }),
+    // Issue #149: session-agent-patch beta. Whitelisted partial Agent patch for an existing
+    // Session: {model?, mcp_servers?, tools?} only — never vault_ids (upstream rejects it with 400).
+    updateSessionAgent: (id, agentPatch) => {
+      if (!object(agentPatch) || !Object.keys(agentPatch).length
+        || Object.keys(agentPatch).some(key => !SESSION_AGENT_FIELDS.has(key))) throw new AppError('INVALID_INPUT');
+      return request('/sessions/' + segment(id), { operation: 'updateSession', resource: 'session', method: 'POST',
+        extraHeaders: { 'x-qoder-beta': SESSION_AGENT_PATCH_BETA }, input: { agent: agentPatch } });
+    },
+    // Issue #149: short-lived inline-Agent Session (internal read-only connection probe only).
+    createInlineSession: (agentConfig, environmentId, { title, metadata, vaultIds } = {}) => {
+      if (!object(agentConfig) || typeof environmentId !== 'string' || !environmentId) throw new AppError('INVALID_INPUT');
+      if (vaultIds !== undefined && (!Array.isArray(vaultIds) || vaultIds.length !== 1 || typeof vaultIds[0] !== 'string' || !vaultIds[0])) throw new AppError('INVALID_INPUT');
+      if (metadata !== undefined && !object(metadata)) throw new AppError('INVALID_INPUT');
+      return request('/sessions', { operation: 'createInlineSession', resource: 'session', method: 'POST', vaultBound: true,
+        input: { agent: agentConfig, environment_id: environmentId, ...(title ? { title } : {}),
+          ...(metadata ? { metadata } : {}), vault_ids: vaultIds } });
+    },
+    // Issue #149: Agent partial update carrying exactly the MCP configuration. No Idempotency-Key
+    // and no implicit retry: an unknown outcome is reconciled by a read, never a replay.
+    updateAgentMcp: (id, fields, version) => {
+      if (!object(fields) || Object.keys(fields).some(key => !['mcp_servers', 'tools', 'metadata'].includes(key))
+        || !Array.isArray(fields.mcp_servers) || !Array.isArray(fields.tools) || !object(fields.metadata)
+        || !Number.isSafeInteger(version) || version <= 0) throw new AppError('INVALID_INPUT');
+      return request('/agents/' + segment(id), { operation: 'updateAgent', resource: 'agent', method: 'POST',
+        input: { mcp_servers: fields.mcp_servers, tools: fields.tools, metadata: fields.metadata, version } });
+    },
+    listDeploymentRuns: async (deploymentId, page = null) => {
+      if (typeof deploymentId !== 'string' || !deploymentId) throw new AppError('INVALID_INPUT');
+      return request('/deployments/' + segment(deploymentId) + '/runs' + pagination(page), { resource: 'deployment' });
+    },
+    // Issue #149: read-only member-thread history (group MCP call reconciliation).
+    listThreadEvents: async (sessionId, threadId, page = null) => request('/sessions/' + segment(sessionId) + '/threads/' + segment(threadId) + '/events' + pagination(page, { order: 'desc' }),
+      { resource: 'session' }),
     listEvents: async (sessionId, page) => request('/sessions/' + segment(sessionId) + '/events' + pagination(page, { order: 'desc' }),
       { resource: 'session' }),
     // C023: read-only thread roster for authoritative speaker attribution (C001 superset tolerated).
@@ -260,7 +298,16 @@ export function createQcaClient({ fetchImpl = fetch, baseUrl = DEFAULT_BASE, pat
     // C028: read-only vault discovery. Whitelisted non-sensitive projections happen in
     // vault-service; raw upstream items (which may carry secret fields) never escape.
     listVaults: async (page) => request('/vaults' + pagination(page), { resource: 'vault' }),
+    createVault: async (input) => request('/vaults', { operation: 'createVault', resource: 'vault', method: 'POST', input }),
     listVaultAuthEntries: async (vaultId, page) => request('/vaults/' + segment(vaultId) + '/credentials' + pagination(page), { resource: 'vault' }),
+    // Issue #149: write-only static_bearer credentials inside a dedicated QCA Vault (PAT is
+    // forwarded over HTTPS directly to QCA and never returned, logged or cached locally).
+    createVaultCredential: async (vaultId, input) => request('/vaults/' + segment(vaultId) + '/credentials',
+      { operation: 'createVaultCredential', resource: 'vault', method: 'POST', input }),
+    updateVaultCredential: async (vaultId, credentialId, input) => request('/vaults/' + segment(vaultId) + '/credentials/' + segment(credentialId),
+      { operation: 'updateVaultCredential', resource: 'vault', method: 'POST', input }),
+    deleteVaultCredential: async (vaultId, credentialId) => request('/vaults/' + segment(vaultId) + '/credentials/' + segment(credentialId),
+      { operation: 'deleteVaultCredential', resource: 'vault', method: 'DELETE' }),
     // C025: Dreams require exactly one memory_store input; workspace-level mutex surfaces as 409.
     createDream: (input) => request('/dreams', { operation: 'createDream', resource: 'dream', method: 'POST', input }),
     getDream: async (id) => request('/dreams/' + segment(id), { resource: 'dream' }),

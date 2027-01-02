@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { PlusIcon, SidebarIcon, PeopleIcon, ChevronDownIcon } from '../dsbot-ui/icons.jsx';
+import { PlusIcon, SidebarIcon, PeopleIcon, ChevronDownIcon, PlugIcon } from '../dsbot-ui/icons.jsx';
 import { EntityAvatar } from './GroupAvatar.jsx';
 import { SettingsMenu } from './SettingsMenu.jsx';
 import { relativeSyncTime } from '../sync-time.js';
 import { clampContextMenuPosition } from '../context-menu-position.js';
 
-export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup, onOpenMembers, onDelete, onMove, onOpenMove, onHome, onUpdatePat, onCheckUpdate, onDisconnect, configBusy = false, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], membersIds = [], groupRosters = {}, activeBusy = false, renaming, previews = {}, selectedPreview = null, unreadIds = [] }) {
+export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup, onOpenMcpMarketplace, onOpenMembers, onDelete, onMove, onOpenMove, onHome, onUpdatePat, onCheckUpdate, onDisconnect, configBusy = false, onToggle, collapsed, loading, error, cache, nextPage, onLoadMore, onRefresh, blockedIds = [], movingIds = [], membersIds = [], groupRosters = {}, activeBusy = false, renaming, previews = {}, selectedPreview = null, unreadIds = [] }) {
   // 右键菜单位于视口坐标；折叠态（窄轨放不下菜单）或目标 Bot 已不在列表时视为关闭。
   const [menu, setMenu] = useState(null);
   const [menuStyle, setMenuStyle] = useState(null);
@@ -182,5 +182,5 @@ export function BotSidebar({ bots, selectedId, onSelect, onCreate, onCreateGroup
     {cache?.stale && !collapsed && <p className="qb-note" role="status">离线缓存 · {cache.syncedAt ? <>上次同步：<time dateTime={cache.syncedAt} title={cache.syncedAt}>{relativeSyncTime(cache.syncedAt)}</time></> : '尚未同步'}</p>}
     {nextPage && <button type="button" className="qb-load-older" disabled={loading} onClick={() => void onLoadMore()}>加载更多 Bot</button>}
     {error && <div className="qb-sidebar-error"><p role="alert" className="qb-error">{error.message}</p><button type="button" className="qb-secondary" onClick={onRefresh}>刷新列表</button></div>}
-  </div><footer className="dsb-side-foot"><span className="qb-connected" data-state={connection.state} title={connection.text}><span className="qb-status-dot" />{!collapsed && connection.text}</span>{collapsed && onCreateGroup && <button type="button" className="bt-round" aria-label="新建群聊" title="新建群聊" onClick={onCreateGroup}><PeopleIcon /></button>}{collapsed && <button type="button" className="bt-round" aria-label="新建 Bot" title="创建 Bot" onClick={onCreate}><PlusIcon /></button>}<SettingsMenu disabled={configBusy} open={settingsOpen} onOpenChange={settingsChange} onUpdatePat={onUpdatePat} onCheckUpdate={onCheckUpdate} onDisconnect={onDisconnect} /></footer>{botMenu}</aside>;
+  </div><footer className="dsb-side-foot"><span className="qb-connected" data-state={connection.state} title={connection.text}><span className="qb-status-dot" />{!collapsed && connection.text}</span>{collapsed && onCreateGroup && <button type="button" className="bt-round" aria-label="新建群聊" title="新建群聊" onClick={onCreateGroup}><PeopleIcon /></button>}{collapsed && <button type="button" className="bt-round" aria-label="新建 Bot" title="创建 Bot" onClick={onCreate}><PlusIcon /></button>}{typeof onOpenMcpMarketplace === 'function' && <button type="button" className="bt-round" aria-label="MCP 市场" title="MCP 市场" onClick={() => { cancelEdit(); setMenu(null); setSettingsOpen(false); onOpenMcpMarketplace(); }}><PlugIcon /></button>}<SettingsMenu disabled={configBusy} open={settingsOpen} onOpenChange={settingsChange} onUpdatePat={onUpdatePat} onCheckUpdate={onCheckUpdate} onDisconnect={onDisconnect} /></footer>{botMenu}</aside>;
 }

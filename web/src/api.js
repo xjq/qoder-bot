@@ -40,9 +40,13 @@ const messages = {
   MEMORY_STORE_BIND_UNKNOWN: 'Memory Store 绑定结果待确认，请核对云端 Bot 信息',
   CACHE_ERROR: '本地缓存异常',
   CLOUD_TIMEOUT: '云端请求超时',
+  MCP_SERVICE_NOT_FOUND: 'MCP 市场中不存在该服务',
+  MCP_NOT_CONNECTED: '请先在 MCP 市场连接 GitHub',
+  MCP_AUTH_FAILED: 'GitHub PAT 无效、已过期或权限不足，请核对后重新输入',
+  MCP_CHECK_TIMEOUT: 'GitHub 连接检查未在限定时间内完成，请稍后重试',
   UNSUPPORTED: '当前运行形态不支持应用更新',
 };
-const temporaryCodes = new Set(['CLOUD_RATE_LIMIT', 'CLOUD_ERROR', 'CLOUD_TIMEOUT', 'SYNC_FAILED']);
+const temporaryCodes = new Set(['CLOUD_RATE_LIMIT', 'CLOUD_ERROR', 'CLOUD_TIMEOUT', 'SYNC_FAILED', 'MCP_CHECK_TIMEOUT']);
 
 export class ApiError extends Error {
   constructor(code, message, { status = 0, retryable = false } = {}) {

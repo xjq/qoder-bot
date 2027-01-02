@@ -16,9 +16,10 @@ import { createRoutinesRouter } from './routes/routines.mjs';
 import { createSkillsRouter } from './routes/skills.mjs';
 import { createVaultsRouter } from './routes/vaults.mjs';
 import { createSessionsRouter } from './routes/sessions.mjs';
+import { createMcpRouter } from './routes/mcp.mjs';
 
 export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotationTiming,
-  cacheDir = process.env.QODERBOT_CACHE_DIR ?? join(homedir(), '.qoderbot', 'cache', 'pats') } = {}) {
+  cacheDir = process.env.QODERBOT_CACHE_DIR ?? join(homedir(), '.qoderbot', 'cache', 'pats'), mcpTiming = {} } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', false);
@@ -28,9 +29,9 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotation
     openCache: pat => openPatCache({ cacheDir, pat }),
     clientFor: (pat, signal, timeoutMs = 30000) => createQcaClient({ fetchImpl, baseUrl, pat, signal, timeoutMs }),
     randomUUID, hashPrompt: text => createHash('sha256').update(text).digest('hex'),
-    rotationTiming,
+    rotationTiming, mcpTiming,
   });
-  const { configStore, botService, sessionService, routineService, skillService, vaultService, rotationService, botRelayService } = runtime;
+  const { configStore, botService, sessionService, routineService, skillService, vaultService, rotationService, botRelayService, mcpService } = runtime;
   app.use((req, res, next) => {
     if (['POST', 'DELETE'].includes(req.method) && req.path.toLowerCase().replace(/\/$/, '') === '/api/config') {
       const candidate = runtime.beginConfiguration(req.method);
@@ -56,10 +57,11 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotation
   app.use('/api/config', createConfigRouter({ runtime }));
   app.use('/api/environment', createEnvironmentRouter({ business }));
   app.use('/api/models', createModelsRouter({ business, runtime }));
-  app.use('/api/bots', createBotsRouter({ business, botService, sessionService, runtime }));
+  app.use('/api/bots', createBotsRouter({ business, botService, sessionService, runtime, mcpService }));
   app.use('/api/bots', createRoutinesRouter({ business, runtime }));
   app.use('/api/bots', createSkillsRouter({ business, runtime }));
   app.use('/api/vaults', createVaultsRouter({ business, vaultService }));
+  app.use('/api/mcp', createMcpRouter({ business, mcpService }));
   app.use('/api/sessions', createSessionsRouter({ business, botService, sessionService, routineService, skillService, rotationService, botRelayService }));
   app.use((req, res) => res.status(404).json(errorEnvelope(new AppError('INVALID_INPUT'))));
   app.use(async (error, req, res, next) => {
@@ -81,6 +83,7 @@ export function createApp({ fetchImpl = fetch, baseUrl, allowedOrigins, rotation
   app.locals.routineService = routineService;
   app.locals.skillService = skillService;
   app.locals.vaultService = vaultService;
+  app.locals.mcpService = mcpService;
   app.locals.shutdown = runtime.shutdown;
   return app;
 }

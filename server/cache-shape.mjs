@@ -29,6 +29,35 @@ function projectVaultIds(value) {
     || value.some(id => typeof id !== 'string' || !id) || new Set(value).size !== value.length) throw new AppError('CACHE_ERROR');
   return [...value];
 }
+// Issue #149: the MCP connection record is a token-free projection (service id, state, vault
+// reference, public GitHub identity and bookkeeping). Any other field — in particular a token,
+// secret or raw credential — fails the projection and is never persisted.
+const MCP_STATES = ['connected', 'disconnected', 'credential_missing'];
+const SESSION_SYNC = ['effective', 'rotated', 'rotation_pending', 'rotation_required', 'rotation_failed', 'no_session', 'not_effective', 'unconfirmed'];
+function projectMcpIdentity(value) {
+  if (value === null || value === undefined) return null;
+  if (!object(value) || Object.keys(value).some(key => key !== 'login' && key !== 'displayName')
+    || typeof value.login !== 'string' || !value.login || value.login.length > 100
+    || value.displayName !== null && typeof value.displayName !== 'string') throw new AppError('CACHE_ERROR');
+  return { login: value.login, displayName: value.displayName };
+}
+export function projectMcpConnection(value) {
+  if (!object(value) || Object.keys(value).some(key => !['serviceId', 'state', 'vaultId', 'vaultDisplayName', 'dedicated',
+    'identity', 'verifiedAt', 'updatedAt', 'pendingDisableBots', 'pendingSessionSync', 'pendingDisconnectBots'].includes(key))
+    || typeof value.serviceId !== 'string' || !value.serviceId || !MCP_STATES.includes(value.state)) throw new AppError('CACHE_ERROR');
+  if (value.vaultId !== null && value.vaultId !== undefined && (typeof value.vaultId !== 'string' || !value.vaultId)) throw new AppError('CACHE_ERROR');
+  const pending = value.pendingDisableBots ?? [];
+  if (!Array.isArray(pending) || pending.length > 500 || pending.some(id => typeof id !== 'string' || !id)) throw new AppError('CACHE_ERROR');
+  const disconnecting = value.pendingDisconnectBots ?? [];
+  if (!Array.isArray(disconnecting) || disconnecting.length > 500 || disconnecting.some(id => typeof id !== 'string' || !id)) throw new AppError('CACHE_ERROR');
+  const sync = value.pendingSessionSync ?? {};
+  if (!object(sync) || Object.values(sync).some(status => !SESSION_SYNC.includes(status))) throw new AppError('CACHE_ERROR');
+  return { serviceId: value.serviceId, state: value.state, vaultId: value.vaultId ?? null,
+    vaultDisplayName: value.vaultDisplayName === null || value.vaultDisplayName === undefined ? null : string(value.vaultDisplayName),
+    dedicated: value.dedicated === true, identity: projectMcpIdentity(value.identity),
+    verifiedAt: nullableString(value.verifiedAt ?? null), updatedAt: nullableString(value.updatedAt ?? null),
+    pendingDisableBots: [...pending], pendingSessionSync: { ...sync }, pendingDisconnectBots: [...new Set(disconnecting)] };
+}
 export function projectBot(value) {
   if (!object(value) || typeof value.name !== 'string') throw new AppError('CACHE_ERROR');
   const avatar = value.avatar;
@@ -177,6 +206,18 @@ const PAGE_PROJECTORS = {
     return value;
   },
   userMessage: projectPageMessage,
+  // Issue #149: sanitized per-call MCP activity anchors alongside a history page.
+  mcpActivities: (value) => {
+    if (!Array.isArray(value) || value.length > 2000) throw new AppError('CACHE_ERROR');
+    return value.map((item) => {
+      if (!object(item) || Object.keys(item).some(key => !['callId', 'serviceId', 'toolName', 'status', 'errorCategory', 'afterEventId', 'useEventId', 'resultEventId'].includes(key))
+        || typeof item.callId !== 'string' || !item.callId
+        || !['running', 'pending_confirmation', 'completed', 'failed'].includes(item.status)) throw new AppError('CACHE_ERROR');
+      nullableString(item.afterEventId); nullableString(item.toolName); nullableString(item.resultEventId);
+      return { callId: item.callId, serviceId: item.serviceId ?? null, toolName: item.toolName ?? null, status: item.status,
+        errorCategory: item.errorCategory ?? null, afterEventId: item.afterEventId ?? null, useEventId: item.useEventId ?? null, resultEventId: item.resultEventId ?? null };
+    });
+  },
 };
 export function projectPage(value) {
   if (!object(value)) throw new AppError('CACHE_ERROR');

@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from './errors.mjs';
-import { object, string, projectBot, projectSession, projectMessage, projectPage } from './cache-shape.mjs';
+import { object, string, projectBot, projectSession, projectMessage, projectPage, projectMcpConnection } from './cache-shape.mjs';
 
 export function openPatCache({ cacheDir, pat } = {}) {
   if (typeof pat !== 'string' || !pat.trim()) throw new AppError('PAT_REQUIRED');
@@ -33,6 +33,7 @@ export function openPatCache({ cacheDir, pat } = {}) {
         latest_event_id TEXT, synced_at TEXT NOT NULL, page_json TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS sync_state (scope TEXT PRIMARY KEY, last_synced_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS mcp_connections (service_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);
     `);
   } catch {
     try { database?.close(); } catch { /* Preserve the sanitized open error. */ }
@@ -180,6 +181,22 @@ export function openPatCache({ cacheDir, pat } = {}) {
         if (!row) return null;
         const page = filterPage(projectPage(JSON.parse(row.page_json)));
         return page === HIDDEN ? null : page;
+      });
+    },
+    // Issue #149: one token-free MCP marketplace connection record per service. Platforms whose
+    // cache lacks these accessors fall back to an in-memory per-cache map in mcp-service.
+    readMcpConnection(serviceId) {
+      return guard(() => {
+        const row = database.prepare('SELECT payload_json FROM mcp_connections WHERE service_id = ?').get(string(serviceId));
+        return row ? projectMcpConnection(JSON.parse(row.payload_json)) : null;
+      });
+    },
+    writeMcpConnection(record) {
+      return transaction(() => {
+        const safe = projectMcpConnection(record);
+        database.prepare(`INSERT INTO mcp_connections (service_id, payload_json) VALUES (?, ?)
+          ON CONFLICT(service_id) DO UPDATE SET payload_json = excluded.payload_json`).run(safe.serviceId, JSON.stringify(safe));
+        return safe;
       });
     },
     readBot(botId) { return guard(() => readBot(string(botId))); },

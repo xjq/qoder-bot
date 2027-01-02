@@ -7,7 +7,36 @@ export const initialChatState = {
   // only (the Bot's own confirmation reply is the durable record); each is shown right after
   // the message that was last when it arrived.
   relayResults: [],
+  // v23: sanitized GitHub MCP calls, each anchored to the message of its turn.
+  mcpActivities: [],
 };
+
+// One record per call id: a tool-use frame creates it, the matching result frame completes it.
+// Replayed frames (reconnect, history reload) merge into the existing record instead of
+// adding a second one, so a call is never shown twice.
+export function mergeMcpActivities(current, incoming) {
+  const merged = new Map(current.map(activity => [activity.callId, activity]));
+  for (const activity of incoming) {
+    const previous = merged.get(activity.callId);
+    const next = previous ? { ...previous }
+      : { callId: activity.callId, serviceId: null, toolName: null, status: 'running', errorCategory: null, afterEventId: null, useEventId: null, resultEventId: null };
+    for (const key of ['serviceId', 'toolName', 'afterEventId', 'useEventId', 'resultEventId']) {
+      if (activity[key] !== undefined && activity[key] !== null) next[key] = activity[key];
+    }
+    // A call only moves forward: a replayed tool-use frame never reopens a finished call.
+    const finished = activity.status === 'completed' || activity.status === 'failed';
+    if (!previous || finished) {
+      next.status = activity.status;
+      next.errorCategory = activity.errorCategory ?? null;
+    }
+    merged.set(activity.callId, next);
+  }
+  return [...merged.values()];
+}
+const lastMessageId = messages => messages.filter(message => !temporary(message)).at(-1)?.id ?? null;
+const activityFromFrame = (event, anchor) => event.type === 'mcp.tool_use'
+  ? { callId: event.callId, serviceId: event.serviceId, toolName: event.toolName, status: event.status, useEventId: event.eventId, afterEventId: anchor }
+  : { callId: event.callId, status: event.status, errorCategory: event.errorCategory, resultEventId: event.eventId, afterEventId: anchor };
 
 const mergeImages = (previous, next) => {
   if (!Array.isArray(next?.images) || !Array.isArray(previous?.images)) return next;
@@ -77,6 +106,7 @@ export function chatReducer(state, action) {
         status: action.first && !state.statusKnown ? page.session.status : state.status,
         seenIds: [...new Set([...state.seenIds, ...page.items.map(item => item.id)])],
         terminatedIds: state.terminatedIds.filter(id => !page.items.some(item => item.id === id)),
+        mcpActivities: mergeMcpActivities(state.mcpActivities, page.mcpActivities ?? []),
       };
     }
     case 'timeline.loaded': {
@@ -172,6 +202,13 @@ export function chatReducer(state, action) {
           turnPending: event.status === 'idle' ? false : state.turnPending,
           completedSinceSend: event.status === 'idle' && state.turnPending ? true : state.completedSinceSend,
         };
+        case 'mcp.tool_use': case 'mcp.tool_result': {
+          // Defensive mirror of the server rule: only a catalog service's call is shown, and a
+          // result only completes a call already on screen. Anything else just advances the cursor.
+          const known = state.mcpActivities.some(activity => activity.callId === event.callId);
+          if (event.type === 'mcp.tool_use' ? event.serviceId === null : !known) return next;
+          return { ...next, mcpActivities: mergeMcpActivities(state.mcpActivities, [activityFromFrame(event, lastMessageId(state.messages))]) };
+        }
         case 'error': {
           // v17 GROUP_NO_MEMBER_REPLY is a per-round sanitized notice written after the idle
           // frame while the stream stays open: it must not stop reconnection or block sending.

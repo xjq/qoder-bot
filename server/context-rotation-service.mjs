@@ -270,11 +270,63 @@ export function createContextRotationService({ botService, sessionService, memor
     } finally { context.release(); }
   };
   // Stream taps: never throw into the chat stream, never expose watermark values to the UI.
+  // Issue #149: session replacement after a Vault-binding change (MCP catalog enable/disable).
+  // A session keeps the credentials of its creation-time snapshot; the replacement is created
+  // from the Bot's current binding once the old session is confirmed idle with no in-flight send
+  // or cancel. Live streams finish the switch from noteIdle; callers may retry with
+  // flushVaultRotations. Never replays a write: every half-success is reconciled by reads.
+  const requestVaultRotation = async (context, botId, sessionId) => {
+    const key = keyFor(context, botId, sessionId);
+    let record = records.get(key);
+    if (!record) {
+      record = { phase: 'awaiting_idle', reason: 'vault_change', dreamId: null, cooldownUntil: 0, oldArchived: false, newSessionId: null, newStoreId: null };
+      records.set(key, record);
+    }
+    if (!record.active) {
+      if (!record.newStoreId && !record.oldArchived) {
+        // The replacement mounts the Bot's dedicated memory store (C024 pointer, bound once if absent).
+        const raw = await context.client.getAgent(botId);
+        assertCurrent(context);
+        if (raw?.id !== botId) throw new AppError('CLOUD_ERROR');
+        record.newStoreId = parseMemoryStorePointer(raw.metadata) ?? await memoryStoreService.ensureBinding(context, botId);
+      }
+      await attemptRotation(context, botId, sessionId, key, record);
+    }
+    const current = records.get(key);
+    if (!current || current !== record) return 'rotated';
+    return ['awaiting_idle', 'rotating'].includes(current.phase) ? 'rotation_pending' : 'rotation_failed';
+  };
+  const flushVaultRotations = context => {
+    if (closed || !context.isCurrent()) return Promise.resolve();
+    const revision = context.revision;
+    const cacheId = context.cache.id;
+    return Promise.all([...records].filter(([key, record]) => record.reason === 'vault_change'
+      && ['awaiting_idle', 'rotating'].includes(record.phase) && JSON.parse(key)[0] === cacheId)
+      .map(([key, record]) => (async () => {
+        let taskContext;
+        try { taskContext = createContext({ revision }); } catch { return; }
+        try {
+          const [, botId, sessionId] = JSON.parse(key);
+          if (!record.active && !record.newStoreId && !record.oldArchived) {
+            record.newStoreId = await memoryStoreService.ensureBinding(taskContext, botId);
+          }
+          await attemptRotation(taskContext, botId, sessionId, key, record);
+        } catch { /* Retry on the next flush or idle signal; never surface into a caller. */ }
+        finally { taskContext.release(); }
+      })()));
+  };
+  // Read-only: is a Vault-change switch actually scheduled for this session? Callers must not
+  // tell the user a session "will switch when idle" unless this is true.
+  const hasVaultRotation = (context, botId, sessionId) => {
+    const record = records.get(keyFor(context, botId, sessionId));
+    return Boolean(record && record.reason === 'vault_change');
+  };
   const noteMessages = (context, botId, sessionId) => {
     try {
       if (closed || !context.isCurrent()) return;
       const key = keyFor(context, botId, sessionId);
       const record = records.get(key);
+      if (record && record.reason === 'vault_change') return;
       if (record) {
         if (record.phase === 'cooldown' && record.cooldownUntil <= Date.now()) records.delete(key);
         else {
@@ -308,7 +360,7 @@ export function createContextRotationService({ botService, sessionService, memor
     } catch { /* Monitoring must never break the chat stream. */ }
   };
   return {
-    noteMessages, noteIdle,
+    noteMessages, noteIdle, requestVaultRotation, flushVaultRotations, hasVaultRotation,
     registerStream(context, sessionId, notify) {
       const key = streamKeyFor(context, sessionId);
       if (!notifiers.has(key)) notifiers.set(key, new Set());
